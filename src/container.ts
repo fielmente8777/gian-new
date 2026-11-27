@@ -1,7 +1,7 @@
 import type { Config } from "./config/index.js";
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
-import { AiCreditsModule } from "./modules/ai-credits/index.js";
+import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
 import { AuthModule } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
 import { HealthModule } from "./modules/health/index.js";
@@ -11,6 +11,7 @@ import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
+import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
@@ -144,6 +145,40 @@ export class Container {
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
       schedule: config.app.NODE_ENV !== "test",
     });
+    // Trade Directory outreach is paid from the same credit wallet as AI (ai-credits)
+    const creditActor = { email: "trade-directory@system", ip: null };
+    const tradeDirectory = new TradeDirectoryModule({
+      config: config.tradeDirectory,
+      openai: config.openai,
+      logger: this.logger,
+      mailer,
+      whatsapp,
+      auth: auth.authenticate,
+      publicUrl: config.app.PUBLIC_URL,
+      schedule: config.app.NODE_ENV !== "test",
+      hotels: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        const email = profile?.hotelEmail ?? (await users.port.findOwnerByNdid(ndid))?.email ?? null;
+        return { hotelName: profile?.hotelName ?? null, email };
+      },
+      userName: async (userId) => {
+        const user = await users.port.findById(userId);
+        return user?.displayName ?? user?.userName ?? null;
+      },
+      credits: {
+        deduct: async (ndid, amount, key, reason) => {
+          try {
+            await aiCredits.port.wallets.adjust({ ndid, direction: "deduct", amount, reason, idempotencyKey: key }, creditActor);
+          } catch (err) {
+            if (err instanceof InsufficientCreditsError) throw new NotEnoughCreditsError(amount);
+            throw err;
+          }
+        },
+        refund: async (ndid, amount, key, reason) => {
+          await aiCredits.port.wallets.adjust({ ndid, direction: "add", amount, reason, idempotencyKey: key }, creditActor);
+        },
+      },
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -158,10 +193,12 @@ export class Container {
       clientArchive: clientArchive.port,
       clientTrash: clientArchive.trash,
       hotelNotifications: hotelNotifications.port,
+      reportSettings: hotelNotifications.reports,
       billing: billing.port,
       metaPages: metaPages.port,
       reminders: reminders.port,
       aiCredits: aiCredits.port,
+      tradeDirectory: tradeDirectory.port,
     });
     superAdmins = () => admin.superAdminEmails();
 
@@ -179,6 +216,7 @@ export class Container {
       reminders,
       aiCredits,
       newsletter,
+      tradeDirectory,
       admin,
     ];
   }

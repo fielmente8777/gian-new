@@ -7,7 +7,12 @@ import type { AdminRecord } from "../types/admin.types.js";
 const name = z.string().trim().max(120);
 const role = z.enum(["super_admin", "admin"]);
 const status = z.enum(["active", "disabled"]);
-const advancedPermissions = z.array(z.enum(ADMIN_ADVANCED_PERMISSIONS));
+// "trade_directory.manage" was an advanced permission before it became a base one: a saved list may still
+// hold it, so it is dropped here instead of failing the save
+const advancedPermissions = z.preprocess(
+  (v) => (Array.isArray(v) ? v.filter((p) => p !== "trade_directory.manage") : v),
+  z.array(z.enum(ADMIN_ADVANCED_PERMISSIONS)),
+);
 const propertyCode = z.string().trim().min(1, "Enter both codes for each property").max(128);
 const assignedProperties = z.array(z.object({ ndid: propertyCode, hid: propertyCode }));
 

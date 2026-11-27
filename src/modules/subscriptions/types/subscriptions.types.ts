@@ -231,7 +231,8 @@ export interface SubscriptionBillingPort {
   activate(ndid: string, period: ActivatePeriod, now: Date): Promise<void>;
   setAutoRenewal(ndid: string, autoRenewal: AutoRenewal | null, autoRenew: boolean, now: Date): Promise<void>;
   findNdidByAutoRenewal(gatewaySubscriptionId: string): Promise<string | null>;
-  stats(now: Date): Promise<SubscriptionBillingStats>;
+  /** `excludeNdids`: hotels left out (the test accounts) */
+  stats(now: Date, filter?: { excludeNdids?: string[] }): Promise<SubscriptionBillingStats>;
 }
 
 /** Days before the end at which a subscription counts as "ending". */

@@ -471,7 +471,7 @@ export class TestAiCredits {
     const module = new AiCreditsModule({
       logger: pino({ level: "silent" }),
       mailer,
-      openai: { OPENAI_ADMIN_KEY: undefined },
+      openai: { OPENAI_ADMIN_KEY: undefined, OPENAI_API_KEY: undefined, OPENAI_CHAT_MODEL: "gpt-4o-mini" },
       recipients: async () => options.recipients ?? ["boss@eazotel.com"],
       consoleUrl: "https://admin.example.test",
       schedule: false,

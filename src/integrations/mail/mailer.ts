@@ -14,6 +14,10 @@ export interface MailMessage {
   subject: string;
   text: string;
   html?: string;
+  /** where replies go (e.g. the hotel's own address for Trade Directory outreach) */
+  replyTo?: string;
+  /** sender name shown instead of MAIL_FROM's ("Essence of Nature via Eazotel"); the address stays ours */
+  fromName?: string;
   attachments?: MailAttachment[];
 }
 
@@ -33,7 +37,15 @@ export class SmtpMailer implements Mailer {
 
   async send(message: MailMessage): Promise<void> {
     const transporter = await this.getTransporter();
-    await transporter.sendMail({ from: this.config.MAIL_FROM, ...message });
+    const { fromName, ...rest } = message;
+    await transporter.sendMail({ from: SmtpMailer.from(this.config.MAIL_FROM, fromName), ...rest });
+  }
+
+  /** MAIL_FROM with another display name; the address (and so SPF / DKIM) never changes */
+  static from(mailFrom: string, name?: string): string | { name: string; address: string } {
+    if (!name) return mailFrom;
+    const address = /<([^>]+)>/.exec(mailFrom)?.[1] ?? mailFrom.trim();
+    return { name: name.replace(/["<>\r\n]/g, "").slice(0, 80), address };
   }
 
   /** Loaded on first use, so a machine that only prints emails to the logs never needs nodemailer. */

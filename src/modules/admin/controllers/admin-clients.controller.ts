@@ -9,12 +9,15 @@ import {
   type ClientServiceParams,
   type ClientPropertyParams,
   type SaveNotificationsBody,
+  type SaveReportSettingsBody,
+  type ClientSetupQuery,
   type SetClientServiceBody,
   type UpdateClientBody,
   type BulkClientsBody,
 } from "../dtos/admin-clients.dto.js";
 import { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 import type { AdminBulkClientsService } from "../services/admin-bulk-clients.service.js";
+import type { AdminClientContactsService } from "../services/admin-client-contacts.service.js";
 import type { AdminClientsService } from "../services/admin-clients.service.js";
 
 /** /api/v1/admin/clients/*: the clients screens of the admin console. */
@@ -22,8 +25,33 @@ export class AdminClientsController extends BaseController {
   constructor(
     private readonly clients: AdminClientsService,
     private readonly bulkClients: AdminBulkClientsService,
+    private readonly contacts: AdminClientContactsService,
   ) {
     super();
+  }
+
+  async setup(req: Request, res: Response): Promise<void> {
+    const query = req.validated?.query as ClientSetupQuery;
+    this.ok(res, await this.contacts.setupPage(AdminAuthenticateMiddleware.of(req), query));
+  }
+
+  async getContacts(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as ClientParams;
+    this.ok(res, await this.contacts.contacts(AdminAuthenticateMiddleware.of(req), ndid));
+  }
+
+  async getReportSettings(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as ClientParams;
+    this.ok(res, await this.contacts.getReportSettings(AdminAuthenticateMiddleware.of(req), ndid));
+  }
+
+  async saveReportSettings(req: Request, res: Response): Promise<void> {
+    const { ndid, hid } = req.validated?.params as ClientPropertyParams;
+    const { monthly, emails } = req.body as SaveReportSettingsBody;
+    this.ok(
+      res,
+      await this.contacts.saveReportSettings(AdminAuthenticateMiddleware.of(req), ndid, hid, { monthly, emails }, req.ip),
+    );
   }
 
   async bulk(req: Request, res: Response): Promise<void> {

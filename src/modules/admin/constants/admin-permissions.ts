@@ -3,7 +3,15 @@
  * given to an admin one by one by a super admin. Super-only permissions can never be given:
  * the only way to get them is the super_admin role. A super admin always has all of them.
  */
-export const ADMIN_BASE_PERMISSIONS = ["clients.view", "clients.edit", "subscriptions.view", "credits.view"] as const;
+export const ADMIN_BASE_PERMISSIONS = [
+  "clients.view",
+  "clients.edit",
+  "subscriptions.view",
+  "credits.view",
+  // the Trade Directory: import and edit partners, approve client access, see and stop outreach
+  // (every admin, not only super admins: owner's decision 2026-11-26)
+  "trade_directory.manage",
+] as const;
 
 export const ADMIN_ADVANCED_PERMISSIONS = [
   "subscriptions.manage",

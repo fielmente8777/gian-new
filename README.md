@@ -1,5 +1,8 @@
 # gian-new — Eazotel core API
 
+> **Before any change, read [SERVER-SAFETY.md](SERVER-SAFETY.md).** Every feature and fix must follow its rules,
+> so the server never crashes and outside services are never flooded.
+
 The **single backend** for Eazotel: the dashboard (web), the **Android app**, hotel websites, booking engines and the onboarding app all talk to it, and nothing else. **TypeScript, class based, one self-contained folder per module, shipped as a Docker image.**
 It replaces both of today's backends, module by module, until neither nexon nor gian has to run:
 

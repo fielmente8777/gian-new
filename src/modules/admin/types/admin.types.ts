@@ -54,6 +54,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.restored",
   "client.service_changed",
   "client.notifications_changed",
+  "client.report_settings_changed",
   "client.team_phone_changed",
   "client.owner_phone_filled",
   "subscription.paused",
@@ -95,6 +96,18 @@ export const ADMIN_AUDIT_ACTIONS = [
   "credits.settings_changed",
   "credits.openai_topup_added",
   "credits.openai_topup_edited",
+  "trade_directory.partner_added",
+  "trade_directory.partner_edited",
+  "trade_directory.partner_status_changed",
+  "trade_directory.partner_deleted",
+  "trade_directory.partner_merged",
+  "trade_directory.partners_bulk_changed",
+  "trade_directory.partners_exported",
+  "trade_directory.category_added",
+  "trade_directory.category_edited",
+  "trade_directory.import_started",
+  "trade_directory.access_decided",
+  "trade_directory.outreach_cancelled",
 ] as const;
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
