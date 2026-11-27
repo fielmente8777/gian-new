@@ -1,5 +1,5 @@
 import { ObjectIds } from "../../../shared/database/object-id.js";
-import type { AdminAdvancedPermission } from "../constants/admin-permissions.js";
+import { ADMIN_ADVANCED_PERMISSIONS, type AdminAdvancedPermission } from "../constants/admin-permissions.js";
 import { AdminUserModel, type AdminUserDocument } from "../models/admin-user.model.js";
 import type { AdminRecord, AdminUserStore, NewAdmin, NewTeamMember, TeamMemberChanges } from "../types/admin.types.js";
 
@@ -77,7 +77,10 @@ export class AdminUserRepository implements AdminUserStore {
       role: doc.role,
       status: doc.status,
       googleId: doc.googleId ?? null,
-      advancedPermissions: (doc.advancedPermissions ?? []) as AdminAdvancedPermission[],
+      // only permissions that are still advanced (one that became a base permission is left out)
+      advancedPermissions: (doc.advancedPermissions ?? []).filter((p): p is AdminAdvancedPermission =>
+        (ADMIN_ADVANCED_PERMISSIONS as readonly string[]).includes(p),
+      ),
       assignedProperties: (doc.assignedProperties ?? []).map(({ ndid, hid }) => ({ ndid, hid })),
       lastLoginAt: doc.lastLoginAt ?? null,
     };

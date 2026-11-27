@@ -7,6 +7,7 @@ import { adminConfig } from "../modules/admin/config/admin.config.js";
 import { clientServicesConfig } from "../modules/client-services/config/client-services.config.js";
 import { authConfig } from "../modules/auth/config/auth.config.js";
 import { newsletterConfig } from "../modules/newsletter/config/newsletter.config.js";
+import { tradeDirectoryConfig } from "../modules/trade-directory/config/trade-directory.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
 import { databaseConfig } from "./database.config.js";
@@ -30,6 +31,7 @@ export const configSections = {
   admin: adminConfig,
   clientServices: clientServicesConfig,
   newsletter: newsletterConfig,
+  tradeDirectory: tradeDirectoryConfig,
 } as const;
 
 export type Config = ConfigOf<typeof configSections>;

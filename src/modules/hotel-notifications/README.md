@@ -43,3 +43,12 @@ gian sends them: digits with the country code (a 10-digit number gets `91`).
 These sit below the master switches in client-services. While a client's Leads switch is off,
 or its subscription is paused, expired or has ended, no alert goes out whatever these say. The
 admin console shows that as `leadsDelivered: false`.
+
+## Monthly report email (`reports` port)
+
+`dashboard_report_settings`, owned by gian (`services/dashboardReport/dashboardReportStore.ts`),
+one document per property: `{ ndid, hid, monthly, emails, sections, updatedAt, updatedBy }`.
+gian emails the whole-dashboard PDF on the 1st of each month to `emails`, or, when that is
+null, to the hotel email and the account holder. `monthly: false` stops it. Staff edit it from
+the admin console (`/admin/clients/:ndid/report-settings`); only `monthly`, `emails`,
+`updatedAt` and `updatedBy` are written, so the sections the hotel chose stay.

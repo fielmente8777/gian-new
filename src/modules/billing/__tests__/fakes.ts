@@ -271,6 +271,7 @@ export class InMemoryPayments implements PaymentStore {
         (p) =>
           (!q.ndid || p.ndid === q.ndid) &&
           (!q.ndids || q.ndids.includes(p.ndid)) &&
+          !q.excludeNdids?.includes(p.ndid) &&
           (!q.status || p.status === q.status),
       )
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -291,8 +292,13 @@ export class InMemoryPayments implements PaymentStore {
   async lastSuccessful(ndid: string) {
     return this.rows.filter((p) => p.ndid === ndid && p.status === "SUCCESS").at(-1) ?? null;
   }
-  async revenue(): Promise<RevenueSummary> {
-    const paid = this.rows.filter((p) => p.status === "SUCCESS");
+  async revenue(_now?: Date, filter: { ndids?: string[]; excludeNdids?: string[] } = {}): Promise<RevenueSummary> {
+    const paid = this.rows.filter(
+      (p) =>
+        p.status === "SUCCESS" &&
+        (!filter.ndids || filter.ndids.includes(p.ndid)) &&
+        !filter.excludeNdids?.includes(p.ndid),
+    );
     const sum = paid.reduce((s, p) => s + p.amount, 0);
     return {
       thisMonthPaise: sum,

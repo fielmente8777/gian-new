@@ -17,6 +17,8 @@ export type {
   PaymentListItem,
   PaymentPage,
   PaymentQuery,
+  NdidFilter,
+  RevenueSummary,
   PaymentStatus,
   PlanInput,
   PlanLimits,

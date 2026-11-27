@@ -239,6 +239,73 @@ export const clientNotificationsSchema = z.object({
   properties: z.array(propertyAlertsSchema).meta({ description: "only the properties this person may see" }),
 });
 
+export class ClientSetupQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+    after: ndid.optional().meta({ description: "`nextCursor` from the previous page" }),
+    search: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .transform((value) => value || undefined),
+    onlyIssues: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((v) => v === "true")
+      .meta({ description: "only properties whose report or WhatsApp alerts need fixing" }),
+    status: z.enum(["all", "active", "inactive", "test"]).default("all").meta({
+      description:
+        "active = a running subscription (only these get the monthly report); inactive = ended, stopped or none; " +
+        "test = Eazotel's own test accounts",
+    }),
+  });
+}
+export type ClientSetupQuery = z.infer<typeof ClientSetupQueryDto.schema>;
+
+export const clientSetupPageSchema = z.looseObject({}).meta({
+  description:
+    "items: [{ ndid, hotelName, hotelEmail, hotelPhone, ownerEmail, properties: [{ hid, name, report (with sendsTo), " +
+    "alerts (every source), whatsappNumbers, whatsappSourcesOn, issues }] }], nextCursor, scanned",
+});
+
+export class SaveReportSettingsDto extends BaseDto {
+  static override readonly schema = z.object({
+    monthly: z.boolean().meta({ description: "false stops the monthly dashboard report email" }),
+    emails: unique(alertEmail).meta({
+      description: "who gets it; empty = gian's defaults (the hotel email and the account holder)",
+    }),
+  });
+}
+export type SaveReportSettingsBody = z.infer<typeof SaveReportSettingsDto.schema>;
+
+const contactSuggestionSchema = z.object({
+  value: z.string(),
+  label: z.string(),
+  source: z.enum(["hotel", "owner", "team", "alerts", "report"]),
+});
+
+export const clientContactsSchema = z.object({
+  hotelName: z.string().nullable(),
+  emails: z.array(contactSuggestionSchema).meta({ description: "the client's own addresses, its own first" }),
+  phones: z.array(contactSuggestionSchema).meta({ description: "+ and digits with the country code" }),
+});
+
+export const clientReportSettingsSchema = z.object({
+  defaultEmails: z.array(z.string()).meta({ description: "who gets the report while no one is chosen" }),
+  properties: z.array(
+    z.object({
+      hid: z.string(),
+      name: z.string().nullable(),
+      saved: z.boolean(),
+      monthly: z.boolean(),
+      emails: z.array(z.string()).nullable(),
+      updatedAt: z.string().nullable(),
+      updatedBy: z.string().nullable(),
+    }),
+  ),
+});
+
 export class BulkClientsDto extends BaseDto {
   static override readonly schema = z.object({
     action: z.enum(BULK_CLIENT_ACTIONS).meta({

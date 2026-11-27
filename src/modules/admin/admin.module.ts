@@ -16,8 +16,12 @@ import {
 import type { AiCreditsPort } from "../ai-credits/index.js";
 import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
-import type { HotelNotificationsPort } from "../hotel-notifications/index.js";
+import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
+import type { TradeDirectoryPort } from "../trade-directory/index.js";
+import { AdminTradeDirectoryController } from "./controllers/admin-trade-directory.controller.js";
+import { AdminTradeDirectoryRoutes } from "./routes/admin-trade-directory.routes.js";
+import { AdminTradeDirectoryService } from "./services/admin-trade-directory.service.js";
 import type { RenewalReminderService } from "../renewal-reminders/index.js";
 import type { SubscriptionsPort } from "../subscriptions/index.js";
 import type { ProfilesPort } from "../profiles/index.js";
@@ -55,6 +59,7 @@ import { AdminAiCreditsService } from "./services/admin-ai-credits.service.js";
 import { AdminAuditService } from "./services/admin-audit.service.js";
 import { AdminAuthService } from "./services/admin-auth.service.js";
 import { AdminBillingService } from "./services/admin-billing.service.js";
+import { AdminClientContactsService } from "./services/admin-client-contacts.service.js";
 import {
   AdminClientsService,
   type ClientAccountIssuer,
@@ -99,6 +104,8 @@ export interface AdminModuleDeps {
   clientTrash: ClientTrashPort;
   /** each property's own lead alerts (hotel-notifications module) */
   hotelNotifications: HotelNotificationsPort;
+  /** each property's monthly dashboard report email (hotel-notifications module); in memory when left out (tests) */
+  reportSettings?: ReportSettingsPort;
   /** plans, prices, offers and payments (billing module) */
   billing: BillingPort;
   /** Facebook pages from the Meta sign-ins and the client each one's leads go to (meta-pages module) */
@@ -107,6 +114,8 @@ export interface AdminModuleDeps {
   reminders: RenewalReminderService;
   /** client AI wallets, prices and the OpenAI pool (ai-credits module) */
   aiCredits: AiCreditsPort;
+  /** travel agent / partner directory (trade-directory module); its routes are left out when absent (tests) */
+  tradeDirectory?: TradeDirectoryPort;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -145,10 +154,12 @@ export class AdminModule implements AppModule {
       clientArchive,
       clientTrash,
       hotelNotifications,
+      reportSettings = new MemoryReportSettings(),
       billing,
       metaPages,
       reminders,
       aiCredits,
+      tradeDirectory,
       overrides = {},
     } = deps;
 
@@ -223,7 +234,14 @@ export class AdminModule implements AppModule {
         loginLimit,
       ),
       new AdminTeamRoutes(new AdminTeamController(team), this.authenticate),
-      new AdminClientsRoutes(new AdminClientsController(clients, bulkClients), this.authenticate),
+      new AdminClientsRoutes(
+        new AdminClientsController(
+          clients,
+          bulkClients,
+          new AdminClientContactsService(clients, users, hotelNotifications, reportSettings, audit, subscriptions),
+        ),
+        this.authenticate,
+      ),
       new AdminTeamPhonesRoutes(
         new AdminTeamPhonesController(
           new AdminTeamPhonesService(profiles, users, hotelNotifications, clientTrash, audit),
@@ -231,7 +249,7 @@ export class AdminModule implements AppModule {
         this.authenticate,
       ),
       new AdminSubscriptionsRoutes(new AdminSubscriptionsController(subscriptionsAdmin), this.authenticate),
-      new AdminBillingRoutes(new AdminBillingController(new AdminBillingService(billing, audit)), this.authenticate),
+      new AdminBillingRoutes(new AdminBillingController(new AdminBillingService(billing, audit, testAccounts)), this.authenticate),
       new AdminMetaPagesRoutes(
         new AdminMetaPagesController(new AdminMetaPagesService(metaPages, profiles, audit)),
         this.authenticate,
@@ -245,6 +263,14 @@ export class AdminModule implements AppModule {
         new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids())),
         this.authenticate,
       ),
+      ...(tradeDirectory
+        ? [
+            new AdminTradeDirectoryRoutes(
+              new AdminTradeDirectoryController(new AdminTradeDirectoryService(tradeDirectory, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
       new AdminAuditRoutes(new AdminAuditController(audit), this.authenticate),
     ).router;
   }

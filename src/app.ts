@@ -23,6 +23,13 @@ export interface AppDeps {
 export const API_PREFIX = "/api/v1";
 
 /**
+ * POST routes that may carry an HTML email design (Trade Directory email campaigns), and the
+ * body size they allow. A design is at most 500,000 characters (trade-directory MAX_DESIGN_CHARS).
+ */
+const LARGE_BODY_PATHS = new Set([`${API_PREFIX}/trade-directory/outreach`]);
+const LARGE_BODY_LIMIT = "600kb";
+
+/**
  * The Express application: middleware order + where each module's routers go.
  * No network or database work here, so tests can build it with fake modules.
  *
@@ -47,14 +54,15 @@ export class App {
     app.use(RequestLogger.create(logger));
     // an API: allow pages on other origins to read responses (booking widgets, hotel sites)
     app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-    app.use(
-      express.json({
-        limit: config.JSON_BODY_LIMIT,
-        // webhooks (Razorpay) sign the exact bytes they send, so keep them
-        verify: (req, _res, buf) => {
-          (req as express.Request).rawBody = buf;
-        },
-      }),
+    const keepRawBody = (req: unknown, _res: unknown, buf: Buffer) => {
+      // webhooks (Razorpay) sign the exact bytes they send, so keep them
+      (req as express.Request).rawBody = buf;
+    };
+    const jsonBody = express.json({ limit: config.JSON_BODY_LIMIT, verify: keepRawBody });
+    // the few routes that carry an HTML email design get a bigger body; everything else keeps the small limit
+    const largeJsonBody = express.json({ limit: LARGE_BODY_LIMIT, verify: keepRawBody });
+    app.use((req, res, next) =>
+      (req.method === "POST" && LARGE_BODY_PATHS.has(req.path) ? largeJsonBody : jsonBody)(req, res, next),
     );
     app.use(express.urlencoded({ extended: false, limit: config.JSON_BODY_LIMIT }));
     const limiter = RateLimiter.perMinute(config.RATE_LIMIT_MAX);

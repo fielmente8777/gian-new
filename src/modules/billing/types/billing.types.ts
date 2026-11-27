@@ -228,6 +228,15 @@ export interface PaymentRecord {
 
 export type NewPayment = Omit<PaymentRecord, "id" | "appliedAt" | "failureReason">;
 
+/**
+ * Which hotels a report counts: only `ndids` (when given) and never `excludeNdids`. The admin
+ * console uses it to keep Eazotel's own test accounts out of revenue, and to show them alone.
+ */
+export interface NdidFilter {
+  ndids?: string[];
+  excludeNdids?: string[];
+}
+
 export interface PaymentQuery {
   page: number;
   pageSize: number;
@@ -235,6 +244,8 @@ export interface PaymentQuery {
   ndid?: string;
   /** only these hotels (an admin's assigned clients); undefined = all */
   ndids?: string[];
+  /** never these hotels (test accounts on the live list) */
+  excludeNdids?: string[];
   from?: Date;
   to?: Date;
   /** only paid ones made through gian-new or gian */
@@ -313,7 +324,7 @@ export interface PaymentStore {
   /** whether the hotel ever paid */
   hasPaid(ndid: string): Promise<boolean>;
   lastSuccessful(ndid: string): Promise<PaymentRecord | null>;
-  revenue(now: Date): Promise<RevenueSummary>;
+  revenue(now: Date, filter?: NdidFilter): Promise<RevenueSummary>;
 }
 
 // ─── invoices ──────────────────────────────────────────────────────────────────────────

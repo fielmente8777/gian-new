@@ -54,7 +54,11 @@ export class InMemoryProfiles implements ProfilesPort {
           !needle ||
           r.ndid === search ||
           Boolean(orNdids?.includes(r.ndid)) ||
-          [r.hotelName, r.domain, r.hotelEmail].some((v) => v?.toLowerCase().includes(needle)),
+          // every word, in any order, as the repository does
+          needle
+            .split(/\s+/)
+            .filter(Boolean)
+            .every((word) => [r.hotelName, r.domain, r.hotelEmail].some((v) => v?.toLowerCase().includes(word))),
       );
     const items = matching.slice(0, limit);
     return { items, nextCursor: matching.length > limit ? (items.at(-1)?.ndid ?? null) : null };

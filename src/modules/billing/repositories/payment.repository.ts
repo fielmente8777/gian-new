@@ -6,6 +6,7 @@ import type {
   PaymentKind,
   PaymentListItem,
   PaymentPage,
+  NdidFilter,
   PaymentQuery,
   PaymentRecord,
   PaymentStatus,
@@ -125,9 +126,10 @@ export class PaymentRepository implements PaymentStore {
     }
   }
 
-  async list({ page, pageSize, status, ndid, ndids, from, to, source }: PaymentQuery): Promise<PaymentPage> {
+  async list({ page, pageSize, status, ndid, ndids, excludeNdids, from, to, source }: PaymentQuery): Promise<PaymentPage> {
     const match: Record<string, unknown> = {};
-    if (ndids) match.ndid = { $in: ndids };
+    const byNdid = PaymentRepository.ndidMatch({ ndids, excludeNdids });
+    if (byNdid) match.ndid = byNdid;
     if (status) match.status = status === "created" ? { $in: ["created", "CREATED"] } : status;
     if (ndid) match.ndid = ndid;
     if (source === "gian-new") match.source = "gian-new";
@@ -199,7 +201,16 @@ export class PaymentRepository implements PaymentStore {
     return doc ? PaymentRepository.toRecord(doc) : null;
   }
 
-  async revenue(now: Date): Promise<RevenueSummary> {
+  /** { $in, $nin } for a filter, or null when it doesn't narrow anything */
+  static ndidMatch(filter: NdidFilter | undefined): Record<string, string[]> | null {
+    if (!filter) return null;
+    const match: Record<string, string[]> = {};
+    if (filter.ndids) match.$in = filter.ndids;
+    if (filter.excludeNdids?.length) match.$nin = filter.excludeNdids;
+    return Object.keys(match).length ? match : null;
+  }
+
+  async revenue(now: Date, filter?: NdidFilter): Promise<RevenueSummary> {
     const monthStart = PaymentRepository.istMonthStart(now, 0);
     const lastMonthStart = PaymentRepository.istMonthStart(now, -1);
     const yearStart = PaymentRepository.istMonthStart(now, -11);
@@ -220,7 +231,7 @@ export class PaymentRepository implements PaymentStore {
         hotels: { n: number }[];
         byMonth: { _id: string; paise: number; n: number }[];
       }>([
-        { $match: { status: paidStatus } },
+        { $match: { status: paidStatus, ...(PaymentRepository.ndidMatch(filter) ? { ndid: PaymentRepository.ndidMatch(filter) } : {}) } },
         { $addFields: { at: when, amount: { $ifNull: ["$amount", 0] } } },
         {
           $facet: {
