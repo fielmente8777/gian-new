@@ -110,7 +110,7 @@ export class SubscriptionBillingRepository implements SubscriptionBillingPort {
   }
 
   /** One aggregation: every subscription classified once, then counted. */
-  async stats(now: Date): Promise<SubscriptionBillingStats> {
+  async stats(now: Date, filter?: { excludeNdids?: string[] }): Promise<SubscriptionBillingStats> {
     const soon = new Date(now.getTime() + 30 * DAY_MS);
     const [result] = await this.subscriptions
       .aggregate<{
@@ -120,6 +120,7 @@ export class SubscriptionBillingRepository implements SubscriptionBillingPort {
         byPlan: { _id: string | null; n: number }[];
         mrr: { paise: number }[];
       }>([
+        ...(filter?.excludeNdids?.length ? [{ $match: { ndid: { $nin: filter.excludeNdids } } }] : []),
         {
           $addFields: {
             trialOnly: {

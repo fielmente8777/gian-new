@@ -44,6 +44,7 @@ describe("admin billing", () => {
   const auditLog = new InMemoryAuditLog();
   const mailbox = new FakeMailbox();
   const billing = TestBillingPort.create();
+  const users = new InMemoryUsers();
 
   const call = (method: string, path: string, who: AdminRecord, body?: unknown) =>
     fetch(base + path, {
@@ -88,7 +89,7 @@ describe("admin billing", () => {
       events: new EventBus(logger),
       mailer: mailbox,
       profiles: new InMemoryProfiles(),
-      users: new InMemoryUsers(),
+      users,
       clientAccounts: new FakeClientAccounts(),
       serviceControl: TestServiceControl.create(subscriptions).control,
       subscriptions,
@@ -105,6 +106,7 @@ describe("admin billing", () => {
         auditLog,
         refreshTokens: new InMemoryRefreshTokens(),
         google: new FakeGoogle(),
+        testAccountsCacheMs: 0,
       },
     });
     const server = new App({ config: config.app, logger, modules: [admin] }).express.listen(0);
@@ -184,6 +186,58 @@ describe("admin billing", () => {
       relisted.items.find((p: { orderId: string }) => p.orderId === "order_old").invoice.number,
       invoice.number,
     );
+  });
+
+  it("keeps test accounts out of revenue and the payments list, and shows them apart", async () => {
+    const paid = (ndid: string, orderId: string, amount: number) => {
+      const now = new Date();
+      return billing.payments.create({
+        ndid,
+        orderId,
+        paymentId: `pay_${orderId}`,
+        planId: billing.catalogueStore.plansList.find((p) => p.code === "PRO")!.id,
+        amount,
+        currency: "INR",
+        status: "SUCCESS",
+        method: null,
+        paidAt: now,
+        createdAt: now,
+        source: null,
+        kind: null,
+        terms: null,
+        quote: null,
+        offerCode: null,
+        periodStart: null,
+        periodEnd: null,
+        autoRenewRequested: false,
+        createdBy: null,
+      });
+    };
+    // the team's own dashboard: its owner logs in with an @eazotel.com email
+    users.add({ email: "qa-owner@eazotel.com", ndid: "eazotel-test", isAdmin: true });
+    users.add({ email: "owner@realhotel.test", ndid: "real-hotel", isAdmin: true });
+    const before = (await json(await call("GET", `${BILLING}/overview`, boss))).data.revenue.allTimePaise;
+    await paid("eazotel-test", "order_test", 943_882);
+    await paid("real-hotel", "order_real", 100_000);
+
+    const overview = (await json(await call("GET", `${BILLING}/overview`, boss))).data;
+    assert.equal(overview.revenue.allTimePaise - before, 100_000, "only the real hotel counts as revenue");
+    assert.equal(overview.test.accounts, 1);
+    assert.equal(overview.test.revenue.allTimePaise, 943_882);
+
+    const live = (await json(await call("GET", `${BILLING}/payments?pageSize=100`, boss))).data;
+    const ids = live.items.map((p: { orderId: string }) => p.orderId);
+    assert.ok(ids.includes("order_real"));
+    assert.ok(!ids.includes("order_test"), "the live list leaves the test account out");
+
+    const test = (await json(await call("GET", `${BILLING}/payments?kind=test`, boss))).data;
+    assert.deepEqual(
+      test.items.map((p: { orderId: string }) => p.orderId),
+      ["order_test"],
+    );
+
+    const own = (await json(await call("GET", `${BILLING}/payments?ndid=eazotel-test`, boss))).data;
+    assert.equal(own.total, 1, "a test client's own page still lists its payments");
   });
 
   it("changes a plan's price and apps, logging old and new values", async () => {

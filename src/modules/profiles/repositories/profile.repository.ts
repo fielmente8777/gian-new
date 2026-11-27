@@ -33,12 +33,16 @@ export class ProfileRepository {
     if (excludeNdids?.length) conditions.push({ ndid: { $nin: excludeNdids } });
     if (after) conditions.push({ ndid: { $gt: after } });
     if (search) {
-      const pattern = new RegExp(escapeRegex(search), "i");
+      // every word typed must appear (in any order) in the name, domain or hotel email:
+      // "antilla villa" finds "Hotel Villa Antilla"
+      const words = search.split(/\s+/).filter(Boolean).slice(0, 6);
+      const eachWord = words.map((word) => {
+        const pattern = new RegExp(escapeRegex(word), "i");
+        return { $or: [{ hotelName: pattern }, { domain: pattern }, { hotelEmail: pattern }] };
+      });
       conditions.push({
         $or: [
-          { hotelName: pattern },
-          { domain: pattern },
-          { hotelEmail: pattern },
+          ...(eachWord.length ? [{ $and: eachWord }] : []),
           { ndid: search },
           { uId: search },
           ...(orNdids?.length ? [{ ndid: { $in: orNdids } }] : []),

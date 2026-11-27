@@ -1,5 +1,5 @@
 import type { SubscriptionBillingPort, SubscriptionBillingStats } from "../../subscriptions/index.js";
-import type { PaymentPage, PaymentQuery, PaymentStore, RevenueSummary } from "../types/billing.types.js";
+import type { NdidFilter, PaymentPage, PaymentQuery, PaymentStore, RevenueSummary } from "../types/billing.types.js";
 
 export interface BillingOverview {
   revenue: RevenueSummary;
@@ -14,10 +14,19 @@ export class BillingReportsService {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  async overview(): Promise<BillingOverview> {
+  /** `excludeNdids`: hotels whose money and subscriptions are not counted (test accounts) */
+  async overview(filter: { excludeNdids?: string[] } = {}): Promise<BillingOverview> {
     const now = this.now();
-    const [revenue, subscriptions] = await Promise.all([this.paymentStore.revenue(now), this.subscriptions.stats(now)]);
+    const [revenue, subscriptions] = await Promise.all([
+      this.paymentStore.revenue(now, filter),
+      this.subscriptions.stats(now, filter),
+    ]);
     return { revenue, subscriptions };
+  }
+
+  /** Revenue of these hotels only (the test accounts, shown apart). */
+  revenue(filter: NdidFilter): Promise<RevenueSummary> {
+    return this.paymentStore.revenue(this.now(), filter);
   }
 
   payments(query: PaymentQuery): Promise<PaymentPage> {

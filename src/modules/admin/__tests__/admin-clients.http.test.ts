@@ -21,7 +21,7 @@ import { AdminModule } from "../admin.module.js";
 import { adminConfig } from "../config/admin.config.js";
 import type { AdminRecord } from "../types/admin.types.js";
 import { InMemoryHotelNotifications } from "../../hotel-notifications/__tests__/fakes.js";
-import { SourceAlertsDefaults } from "../../hotel-notifications/index.js";
+import { MemoryReportSettings, SourceAlertsDefaults } from "../../hotel-notifications/index.js";
 import { TestMetaPages } from "../../meta-pages/__tests__/fakes.js";
 import { InMemoryClientArchive, InMemoryClientTrash } from "../../client-archive/__tests__/fakes.js";
 import { FakeClientAccounts, FakeMailbox, InMemoryAdmins, InMemoryAuditLog, InMemoryChallenges } from "./fakes.js";
@@ -53,6 +53,7 @@ describe("admin clients", () => {
   const clientArchive = new InMemoryClientArchive();
   const clientTrash = new InMemoryClientTrash();
   const hotelNotifications = new InMemoryHotelNotifications();
+  let reportSettings = new MemoryReportSettings();
   const { store: clientServices, mailbox: digests, control: serviceControl } = TestServiceControl.create(subscriptions);
   const mailbox = new FakeMailbox();
 
@@ -101,6 +102,7 @@ describe("admin clients", () => {
       clientArchive,
       clientTrash,
       hotelNotifications,
+      reportSettings: { list: (...a) => reportSettings.list(...a), save: (...a) => reportSettings.save(...a) },
       billing: TestBillingPort.create().port,
       metaPages: TestMetaPages.create().port,
       reminders: TestReminders.create(subscriptions, mailbox).port,
@@ -415,6 +417,139 @@ describe("admin clients", () => {
       const { google: _google, ...missing } = all();
       assert.equal(await bad({ sources: missing }), 400);
       assert.equal(hotelNotifications.saved.size, 0);
+    });
+  });
+
+  describe("contacts and the monthly report", () => {
+    const REPORT = (ndid: string) => `${CLIENTS}/${ndid}/report-settings`;
+    beforeEach(() => {
+      hotelNotifications.saved.clear();
+      reportSettings = new MemoryReportSettings();
+      const amaltas = profiles.rows.get("aaa")!;
+      profiles.rows.set("aaa", { ...amaltas, hotelEmail: "Reservas@Amaltas.test", hotelPhone: "+91 98765 00102" });
+      users.add({ email: "riya@amaltas.test", ndid: "aaa", displayName: "Riya", phone: "9876500103" });
+    });
+
+    it("suggests the client's own email and numbers first, each once, numbers with +country code", async () => {
+      await call("PUT", `${CLIENTS}/aaa/notifications/11111111`, boss, {
+        sources: Object.fromEntries(
+          ["webform", "eazbot", "whatsapp", "facebook", "google"].map((s) => [
+            s,
+            { email: true, emails: ["sales@amaltas.test"], whatsapp: true, phones: ["919876500102"] },
+          ]),
+        ),
+      });
+      const { data } = await json(await call("GET", `${CLIENTS}/aaa/contacts`, boss));
+      assert.equal(data.hotelName, "Amaltas Resort");
+      assert.deepEqual(data.emails[0], { value: "reservas@amaltas.test", label: "Hotel email", source: "hotel" });
+      assert.ok(data.emails.some((e: { value: string; source: string }) => e.value === "riya@amaltas.test" && e.source === "team"));
+      assert.ok(data.emails.some((e: { value: string; source: string }) => e.value === "sales@amaltas.test" && e.source === "alerts"));
+      assert.deepEqual(data.phones[0], { value: "+919876500102", label: "Hotel phone", source: "hotel" });
+      assert.equal(
+        data.phones.filter((p: { value: string }) => p.value === "+919876500102").length,
+        1,
+        "the hotel phone saved in the alerts too is listed once",
+      );
+      assert.ok(data.phones.some((p: { value: string }) => p.value === "+919876500103"), "a 10-digit team number as Indian");
+      assert.equal((await call("GET", `${CLIENTS}/bbb/contacts`, staff)).status, 404, "outside an admin's properties");
+    });
+
+    it("shows the monthly report on with gian's defaults until saved, then saves, logs and keeps scope", async () => {
+      let { data } = await json(await call("GET", REPORT("aaa"), boss));
+      assert.deepEqual(data.defaultEmails, ["reservas@amaltas.test", "owner@amaltas.test"]);
+      assert.deepEqual(
+        data.properties.map((p: { hid: string; saved: boolean; monthly: boolean; emails: unknown }) => [p.hid, p.saved, p.monthly, p.emails]),
+        [
+          ["11111111", false, true, null],
+          ["22222222", false, true, null],
+        ],
+      );
+
+      const res = await call("PUT", `${REPORT("aaa")}/11111111`, boss, {
+        monthly: true,
+        emails: [" GM@Amaltas.test ", "gm@amaltas.test", "riya@amaltas.test"],
+      });
+      assert.equal(res.status, 200);
+      data = (await json(res)).data;
+      assert.deepEqual(data.properties[0].emails, ["gm@amaltas.test", "riya@amaltas.test"]);
+      assert.equal(data.properties[0].updatedBy, "admin:boss@eazotel.com");
+      const logged = auditLog.rows.filter((r) => r.action === "client.report_settings_changed");
+      assert.equal(logged.length, 1);
+      assert.deepEqual(logged[0]?.changes, { emails: { from: null, to: ["gm@amaltas.test", "riya@amaltas.test"] } });
+
+      await call("PUT", `${REPORT("aaa")}/11111111`, boss, { monthly: true, emails: ["gm@amaltas.test", "riya@amaltas.test"] });
+      assert.equal(auditLog.rows.filter((r) => r.action === "client.report_settings_changed").length, 1, "same again: not logged");
+
+      assert.equal((await call("PUT", `${REPORT("aaa")}/11111111`, staff, { monthly: false, emails: [] })).status, 404);
+      assert.equal((await call("PUT", `${REPORT("aaa")}/11111111`, boss, { monthly: true, emails: ["nope"] })).status, 400);
+    });
+  });
+
+  describe("reports and alerts setup screen", () => {
+    const SETUP = `${CLIENTS}/setup`;
+    beforeEach(() => {
+      hotelNotifications.saved.clear();
+      reportSettings = new MemoryReportSettings();
+      const amaltas = profiles.rows.get("aaa")!;
+      profiles.rows.set("aaa", { ...amaltas, hotelEmail: "desk@amaltas.test", hotelPhone: "+919876500102" });
+      const midori = profiles.rows.get("bbb")!;
+      profiles.rows.set("bbb", { ...midori, hotelEmail: null, hotelPhone: null });
+    });
+
+    it("lists every property with who gets the report and the WhatsApp numbers, and what is wrong", async () => {
+      const { data } = await json(await call("GET", SETUP, boss));
+      const amaltas = data.items.find((c: { ndid: string }) => c.ndid === "aaa");
+      const first = amaltas.properties[0];
+      assert.deepEqual(first.report.sendsTo, ["desk@amaltas.test", "owner@amaltas.test"], "the defaults");
+      assert.deepEqual(first.whatsappNumbers, ["+919876500102"]);
+      assert.equal(first.whatsappSourcesOn, 5);
+      assert.deepEqual(first.issues, ["alerts_not_saved"]);
+
+      const midori = data.items.find((c: { ndid: string }) => c.ndid === "bbb").properties[0];
+      assert.ok(midori.issues.includes("whatsapp_no_number"), "no hotel phone and no extra number");
+      assert.ok(midori.issues.includes("report_no_recipient"), "no hotel email and no account holder");
+    });
+
+    it("shows each client's subscription; only active ones will get the report; filters by it", async () => {
+      subscriptions.rows.clear();
+      subscriptions.add("aaa", "Amaltas Resort", 20);
+      const { data } = await json(await call("GET", SETUP, boss));
+      const amaltas = data.items.find((c: { ndid: string }) => c.ndid === "aaa");
+      const corbett = data.items.find((c: { ndid: string }) => c.ndid === "ccc");
+      assert.equal(amaltas.subscription.status, "active");
+      assert.equal(amaltas.properties[0].report.willSend, true);
+      assert.equal(corbett.subscription.status, "none");
+      assert.equal(corbett.properties[0].report.willSend, false, "no subscription: no monthly report");
+
+      const active = (await json(await call("GET", `${SETUP}?status=active`, boss))).data;
+      assert.deepEqual(active.items.map((c: { ndid: string }) => c.ndid), ["aaa"]);
+      const inactive = (await json(await call("GET", `${SETUP}?status=inactive`, boss))).data;
+      assert.ok(!inactive.items.some((c: { ndid: string }) => c.ndid === "aaa"));
+      subscriptions.rows.clear();
+    });
+
+    it("Needs attention leaves out properties that are fine, and an admin sees only theirs", async () => {
+      await call("PUT", `${CLIENTS}/aaa/notifications/11111111`, boss, {
+        sources: Object.fromEntries(
+          ["webform", "eazbot", "whatsapp", "facebook", "google"].map((s) => [
+            s,
+            { email: true, emails: [], whatsapp: true, phones: [] },
+          ]),
+        ),
+      });
+      const { data } = await json(await call("GET", `${SETUP}?onlyIssues=true`, boss));
+      const amaltas = data.items.find((c: { ndid: string }) => c.ndid === "aaa");
+      assert.deepEqual(
+        amaltas.properties.map((p: { hid: string }) => p.hid),
+        ["22222222"],
+        "11111111 is saved, has a number and a report recipient",
+      );
+
+      const mine = (await json(await call("GET", SETUP, staff))).data;
+      assert.deepEqual(
+        mine.items.map((c: { ndid: string; properties: { hid: string }[] }) => [c.ndid, c.properties.map((p) => p.hid)]),
+        [["aaa", ["22222222"]]],
+      );
     });
   });
 

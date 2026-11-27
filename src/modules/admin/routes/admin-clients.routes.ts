@@ -15,6 +15,11 @@ import {
   ClientPropertyParamsDto,
   clientNotificationsSchema,
   SaveNotificationsDto,
+  SaveReportSettingsDto,
+  clientContactsSchema,
+  ClientSetupQueryDto,
+  clientSetupPageSchema,
+  clientReportSettingsSchema,
   clientServicesSchema,
   SetClientServiceDto,
   openedAccountSchema,
@@ -53,6 +58,20 @@ export class AdminClientsRoutes extends BaseRoutes {
       },
       auth.require("clients.view"),
       c.bulk,
+    );
+    this.get(
+      "/setup",
+      {
+        summary: "Every client's monthly report email and WhatsApp lead alerts, for one screen",
+        description:
+          "Real hotels within the person's properties, ordered by ndid. `onlyIssues`: only properties with the report " +
+          "off or going to nobody, no WhatsApp number, WhatsApp alerts off everywhere, or alerts never saved " +
+          "(reads at most 200 clients per request; carry on with nextCursor).",
+        query: ClientSetupQueryDto,
+        response: { schema: clientSetupPageSchema },
+      },
+      auth.require("clients.view"),
+      c.setup,
     );
     this.get(
       "/trash",
@@ -193,6 +212,47 @@ export class AdminClientsRoutes extends BaseRoutes {
       },
       auth.require("clients.edit"),
       c.saveNotifications,
+    );
+    this.get(
+      "/:ndid/contacts",
+      {
+        summary: "The client's own emails and WhatsApp numbers, to suggest while typing",
+        description:
+          "Hotel email and phone, the account holder, active team members, and addresses already used in its lead " +
+          "alerts and monthly report. Each once; numbers as + and digits.",
+        params: ClientParamsDto,
+        response: { schema: clientContactsSchema },
+        errors: { 404: "CLIENT_NOT_FOUND" },
+      },
+      auth.require("clients.view"),
+      c.getContacts,
+    );
+    this.get(
+      "/:ndid/report-settings",
+      {
+        summary: "Each property's monthly dashboard report email",
+        description:
+          "dashboard_report_settings, which gian reads on the 1st of the month. `emails` null = the defaults " +
+          "(`defaultEmails`).",
+        params: ClientParamsDto,
+        response: { schema: clientReportSettingsSchema },
+        errors: { 404: "CLIENT_NOT_FOUND" },
+      },
+      auth.require("clients.view"),
+      c.getReportSettings,
+    );
+    this.put(
+      "/:ndid/report-settings/:hid",
+      {
+        summary: "Save one property's monthly report email",
+        description: "The switch and up to 10 recipients; the report's chosen sections stay. Logged.",
+        params: ClientPropertyParamsDto,
+        body: SaveReportSettingsDto,
+        response: { schema: clientReportSettingsSchema },
+        errors: { 404: "CLIENT_NOT_FOUND, PROPERTY_NOT_FOUND" },
+      },
+      auth.require("clients.edit"),
+      c.saveReportSettings,
     );
   }
 }

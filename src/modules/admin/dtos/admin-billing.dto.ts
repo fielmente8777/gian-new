@@ -235,6 +235,9 @@ export class PaymentListQueryDto extends BaseDto {
     status: z.enum(["created", "SUCCESS", "FAILED"]).optional(),
     ndid: ndid.optional(),
     source: z.enum(["gian-new", "gian"]).optional(),
+    kind: z.enum(["live", "test"]).default("live").meta({
+      description: "live = real hotels; test = Eazotel's own test accounts (owner login on ADMIN_TEST_EMAIL_DOMAINS)",
+    }),
     from: z.iso.date().optional().meta({ description: "first day, India time" }),
     to: z.iso.date().optional().meta({ description: "last day, India time" }),
   });
@@ -242,7 +245,9 @@ export class PaymentListQueryDto extends BaseDto {
 export type PaymentListQueryParams = z.infer<typeof PaymentListQueryDto.schema>;
 
 const loose = (description: string) => z.looseObject({}).meta({ description });
-export const billingOverviewSchema = loose("revenue (paise) and subscription counts");
+export const billingOverviewSchema = loose(
+  "revenue (paise) and subscription counts of real hotels; `test` = what Eazotel's own test accounts paid, never counted",
+);
 export const adminCatalogueSchema = loose("every plan (archived too), app, the settings and every offer");
 export const paymentPageSchema = loose("items (with hotelName, planCode) and total");
 export const catalogueItemSchema = loose("the saved plan, app, settings or offer");

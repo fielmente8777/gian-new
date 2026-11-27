@@ -14,12 +14,25 @@ import type {
   PaymentPage,
   PaymentQuery,
   PlanInput,
+  RevenueSummary,
   SettingsInput,
 } from "../../billing/index.js";
 import type { AdminAuditAction, AdminRecord, AuditChanges } from "../types/admin.types.js";
 import type { AdminAuditService } from "./admin-audit.service.js";
 import { ClientNotFoundError } from "../errors/admin.errors.js";
 import { AdminPermissions } from "./admin-permissions.service.js";
+import type { AdminTestAccounts } from "./admin-test-accounts.js";
+
+/** live = real hotels (the default); test = Eazotel's own test accounts */
+export type PaymentKind = "live" | "test";
+
+/**
+ * The overview without test accounts, like a payment gateway's live mode, and what the test
+ * accounts paid shown apart so it is never mistaken for revenue.
+ */
+export type AdminBillingOverview = BillingOverview & {
+  test: { accounts: number; revenue: Pick<RevenueSummary, "allTimePaise" | "thisMonthPaise" | "paymentsThisMonth"> };
+};
 
 /** A payment row with its invoice, once issued. */
 export type PaymentRow = PaymentListItem & { invoice: { id: string; number: string } | null };
@@ -46,18 +59,55 @@ export class AdminBillingService {
   constructor(
     private readonly billing: BillingPort,
     private readonly audit: AdminAuditService,
+    private readonly testAccounts: Pick<AdminTestAccounts, "ndids"> = { ndids: async () => [] },
   ) {}
 
-  overview(): Promise<BillingOverview> {
-    return this.billing.reports.overview();
+  async overview(): Promise<AdminBillingOverview> {
+    const test = await this.testAccounts.ndids();
+    const [live, testRevenue] = await Promise.all([
+      this.billing.reports.overview({ excludeNdids: test }),
+      test.length
+        ? this.billing.reports.revenue({ ndids: test })
+        : Promise.resolve({ allTimePaise: 0, thisMonthPaise: 0, paymentsThisMonth: 0 }),
+    ]);
+    return {
+      ...live,
+      test: {
+        accounts: test.length,
+        revenue: {
+          allTimePaise: testRevenue.allTimePaise,
+          thisMonthPaise: testRevenue.thisMonthPaise,
+          paymentsThisMonth: testRevenue.paymentsThisMonth,
+        },
+      },
+    };
   }
 
-  /** An admin with assigned properties sees only those clients' payments. */
-  async payments(admin: AdminRecord, query: Omit<PaymentQuery, "ndids">): Promise<{ items: PaymentRow[]; total: number }> {
+  /**
+   * An admin with assigned properties sees only those clients' payments. `kind` live (the
+   * default) leaves the test accounts out; test shows only them.
+   */
+  async payments(
+    admin: AdminRecord,
+    query: Omit<PaymentQuery, "ndids" | "excludeNdids"> & { kind?: PaymentKind },
+  ): Promise<{ items: PaymentRow[]; total: number }> {
+    // one client's own payments (its page) show whatever kind it is
+    const { kind: asked = "live", ...rest } = query;
+    const kind: PaymentKind | null = rest.ndid ? null : asked;
     const scope = AdminPermissions.propertyScope(admin);
-    if (scope && query.ndid && !scope.has(query.ndid)) return { items: [], total: 0 };
+    if (scope && rest.ndid && !scope.has(rest.ndid)) return { items: [], total: 0 };
     if (scope?.size === 0) return { items: [], total: 0 };
-    const page: PaymentPage = await this.billing.reports.payments({ ...query, ...(scope ? { ndids: [...scope.keys()] } : {}) });
+    const test = await this.testAccounts.ndids();
+    let ndids = scope ? [...scope.keys()] : undefined;
+    if (kind === "test") {
+      ndids = (ndids ?? test).filter((n) => test.includes(n));
+      if (!ndids.length) return { items: [], total: 0 };
+    }
+    const page: PaymentPage = await this.billing.reports.payments({
+      ...rest,
+      ...(ndids ? { ndids } : {}),
+      ...(kind === "live" && test.length ? { excludeNdids: test } : {}),
+    });
     const invoices = await this.billing.invoices.numbersFor(page.items.map((p) => p.orderId));
     return { ...page, items: page.items.map((p) => ({ ...p, invoice: invoices.get(p.orderId) ?? null })) };
   }
