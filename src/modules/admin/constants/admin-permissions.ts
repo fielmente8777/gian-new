@@ -26,6 +26,8 @@ export const ADMIN_ADVANCED_PERMISSIONS = [
   "meta_pages.manage",
   // move clients to the trash (hidden, subscription paused, nothing deleted) and restore them
   "clients.trash",
+  // gian's paid "Check mailboxes" (Amazon, US$0.01 an address): on / off and daily limits
+  "email_checks.manage",
 ] as const;
 
 export const ADMIN_SUPER_PERMISSIONS = ["team.manage", "audit.view", "clients.delete"] as const;
