@@ -118,6 +118,8 @@ Every real change goes to the audit log as `client.updated`, with old and new va
 
 `admin_audit_logs` records logins (including refused ones and why) and every team change, with old and new values. `GET /admin/audit-log` reads it newest first, filtered by `action` or `email`, and pages with `before`=`nextCursor`. Nothing in the API can edit or delete a line.
 
+`GET /admin/audit-log/:id` (the console's details popup) returns one line plus the client behind it when the line is about one (`client.*`, `subscription.*`, Meta page links, AI credits per client, Trade Directory access/outreach). A line keeps only the ndid, so the properties (hids) are looked up: from the profile when the client still exists (`status: "live"`), from the archived `Zucks_profile` copy in `deleted_client_records` plus the `deleted_clients` record when it was deleted (`"deleted"`, with who, when, why, records archived, deletionId), else from what the line recorded (`"unknown"`). Since 2026-11-28 `client.deleted` lines also store `details.properties` ([{ hid, name }]).
+
 Every entry also goes to the server logs. If saving one fails, the error is logged and the staff member's action still counts as done, so that log is the backup record.
 
 ## Creating the first super admins
@@ -151,6 +153,14 @@ Super admins only (`clients.delete` can't be given to an admin), for demo and wr
 
 To undo, copy the `doc`s of one `deletionId` back into their `collection`. There's no button for this yet.
 
+**The archive is still client data.** Until it is purged, every record of a deleted client is still in the database (in `deleted_client_records`). The activity popup shows this and can purge it (`clients.delete`, i.e. super admins):
+
+| Route | What it does |
+| --- | --- |
+| `GET /admin/client-deletions?status=stored\|purged\|all` | The console's Archive page: every deletion newest first (from `deleted_clients`, plus any archive copies without a summary), with hids, who/when/why, records removed, copies still kept, and per collection removed vs still kept. `totals` count all deletions. Three reads whatever the number of deletions |
+| `GET /admin/client-deletions/:deletionId/leftovers` | Records still under the ndid in the live collections (searches every collection, a few seconds) and the archived copies kept |
+| `DELETE /admin/client-deletions/:deletionId/archive` `{ confirmName }` | Deletes that deletion's archived copies for good (can't be restored after). The properties (hids) are first copied onto the `deleted_clients` summary, which stays with `archivePurgedAt` / `archivePurgedBy` as proof. Logged as `client.archive_purged` |
+
 **Left behind:** a few collections link to a client some other way, such as WhatsApp messages and widgets (by account), chatbot conversations, onboarding and google_properties. Their rows stay, with nothing pointing to them.
 
 ## Subscriptions
@@ -162,6 +172,7 @@ Super admins, and admins given `subscriptions.manage`, manage each client's subs
 | `GET /admin/plans` | The plans (TRIAL, BASIC, PRO, ENTERPRISE) |
 | `GET /admin/subscriptions?state=&search=&sort=hotel\|plan\|endDate\|state&order=asc\|desc&page=&pageSize=` | One page of subscriptions, plus `total` and `counts` per state, in one database round trip |
 | `GET /admin/subscriptions/:ndid` | One subscription, and which services run |
+| `GET /admin/subscriptions/:ndid/renewals` | When it was renewed and for which period, newest first (the client page's Renewals). The subscription keeps only its first start and current end, so this merges staff renewals (`subscription.renewed` lines: old → new end; since 2026-11-28 also `details.periodStart` / `periodEnd` / `months`) with paid purchases and renewals (payments carry their own period). Older staff lines: the period starts at the old end, or on the renewal day when it had ended |
 | `POST /admin/subscriptions/:ndid/pause` `{ reason? }` | End date → now (the hotel dashboard shows its renew page), the days left are kept. The chatbot hides; new lead alerts are held |
 | `POST /admin/subscriptions/:ndid/resume` | Gives the kept days back; services return |
 | `POST /admin/subscriptions/:ndid/renew` `{ months \| until, planId?, note? }` | Months add to the current end (or today). Clears any pause or expiry. Records no payment: put the reference in `note` |

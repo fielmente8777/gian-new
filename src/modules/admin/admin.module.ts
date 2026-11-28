@@ -29,6 +29,7 @@ import type { UsersPort } from "../users/index.js";
 import type { AdminConfig } from "./config/admin.config.js";
 import { AdminAiCreditsController } from "./controllers/admin-ai-credits.controller.js";
 import { AdminAuditController } from "./controllers/admin-audit.controller.js";
+import { AdminClientDeletionsController } from "./controllers/admin-client-deletions.controller.js";
 import { AdminBillingController } from "./controllers/admin-billing.controller.js";
 import { AdminAuthController } from "./controllers/admin-auth.controller.js";
 import { AdminClientsController } from "./controllers/admin-clients.controller.js";
@@ -47,6 +48,7 @@ import { AdminLoginChallengeRepository } from "./repositories/admin-login-challe
 import { AdminUserRepository } from "./repositories/admin-user.repository.js";
 import { AdminAiCreditsRoutes } from "./routes/admin-ai-credits.routes.js";
 import { AdminAuditRoutes } from "./routes/admin-audit.routes.js";
+import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.routes.js";
 import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
 import { AdminAuthRoutes } from "./routes/admin-auth.routes.js";
 import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
@@ -59,6 +61,9 @@ import { AdminTeamPhonesRoutes } from "./routes/admin-team-phones.routes.js";
 import { AdminEmailChecksRoutes } from "./routes/admin-email-checks.routes.js";
 import { AdminRoutes } from "./routes/admin.routes.js";
 import { AdminAiCreditsService } from "./services/admin-ai-credits.service.js";
+import { AdminAuditDetailService } from "./services/admin-audit-detail.service.js";
+import { AdminClientDeletionsService } from "./services/admin-client-deletions.service.js";
+import { AdminSubscriptionHistoryService } from "./services/admin-subscription-history.service.js";
 import { AdminAuditService } from "./services/admin-audit.service.js";
 import { AdminAuthService } from "./services/admin-auth.service.js";
 import { AdminBillingService } from "./services/admin-billing.service.js";
@@ -252,7 +257,13 @@ export class AdminModule implements AppModule {
         ),
         this.authenticate,
       ),
-      new AdminSubscriptionsRoutes(new AdminSubscriptionsController(subscriptionsAdmin), this.authenticate),
+      new AdminSubscriptionsRoutes(
+        new AdminSubscriptionsController(
+          subscriptionsAdmin,
+          new AdminSubscriptionHistoryService(this.stores.auditLog, billing),
+        ),
+        this.authenticate,
+      ),
       new AdminBillingRoutes(new AdminBillingController(new AdminBillingService(billing, audit, testAccounts)), this.authenticate),
       new AdminMetaPagesRoutes(
         new AdminMetaPagesController(new AdminMetaPagesService(metaPages, profiles, audit)),
@@ -279,7 +290,14 @@ export class AdminModule implements AppModule {
             ),
           ]
         : []),
-      new AdminAuditRoutes(new AdminAuditController(audit), this.authenticate),
+      new AdminAuditRoutes(
+        new AdminAuditController(audit, new AdminAuditDetailService(this.stores.auditLog, profiles, clientArchive)),
+        this.authenticate,
+      ),
+      new AdminClientDeletionsRoutes(
+        new AdminClientDeletionsController(new AdminClientDeletionsService(clientArchive, audit)),
+        this.authenticate,
+      ),
     ).router;
   }
 

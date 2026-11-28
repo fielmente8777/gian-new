@@ -50,6 +50,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.updated",
   "client.account_opened",
   "client.deleted",
+  "client.archive_purged",
   "client.trashed",
   "client.restored",
   "client.service_changed",
@@ -149,6 +150,81 @@ export interface AdminAuditPage {
   nextCursor: string | null;
 }
 
+/** One property of the client an audit line is about. */
+export interface AuditClientProperty {
+  hid: string;
+  name: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+}
+
+/**
+ * The client an audit line is about, looked up when the line is opened:
+ *   live     the client exists today (its current properties)
+ *   deleted  the client was deleted; found in the deletion archive
+ *   unknown  neither: only what the line itself recorded
+ */
+export interface AuditClient {
+  ndid: string;
+  status: "live" | "deleted" | "unknown";
+  hotelName: string | null;
+  hotelEmail: string | null;
+  properties: AuditClientProperty[];
+  deletion: {
+    deletionId: string | null;
+    deletedAt: Date | null;
+    by: string | null;
+    reason: string | null;
+    /** records removed from the live collections and copied to the archive */
+    total: number;
+    /** copies still kept in the archive (deleted_client_records) today; 0 once purged */
+    archived: number;
+    /** when the archive was deleted for good, and by whom; null while it is kept */
+    archivePurgedAt: Date | null;
+    archivePurgedBy: string | null;
+  } | null;
+}
+
+/**
+ * One time a subscription got a new period: a staff renewal (the console's Renew button, from
+ * the activity log) or a paid purchase / renewal (from the payments).
+ */
+export interface SubscriptionRenewal {
+  /** when it was renewed: the click, or when the payment was applied */
+  at: Date;
+  source: "staff" | "payment";
+  /** staff: renew; payment: new | renew | change | auto_renew (null for gian's older checkout) */
+  kind: string | null;
+  /** staff email; for a payment, who made the payment link (null = the hotel paid itself) */
+  by: string | null;
+  periodStart: Date | null;
+  periodEnd: Date | null;
+  /** the end date before a staff renewal */
+  previousEnd: Date | null;
+  plan: string | null;
+  months: number | null;
+  note: string | null;
+  orderId: string | null;
+}
+
+/** What is left of a deleted client, checked across the whole database. */
+export interface DeletionLeftovers {
+  deletionId: string;
+  ndid: string;
+  hotelName: string | null;
+  /** records still in the live collections under this ndid (should be none) */
+  live: { collections: { collection: string; count: number }[]; total: number };
+  /** copies kept in the archive (deleted_client_records) */
+  archived: number;
+}
+
+/** One audit line with the client behind it (null when the line isn't about a client). */
+export interface AdminAuditDetail {
+  entry: AdminAuditEntry;
+  client: AuditClient | null;
+}
+
 /** One login waiting for its email code. Only a hash of the code is kept. */
 export interface OtpChallenge {
   id: string;
@@ -187,6 +263,9 @@ export interface AdminUserStore {
 export interface AdminAuditStore {
   create(entry: NewAdminAuditEntry, at: Date): Promise<void>;
   list(query: AdminAuditQuery): Promise<AdminAuditPage>;
+  findById(id: string): Promise<AdminAuditEntry | null>;
+  /** Lines about one client (targetId = ndid) with these actions, newest first. */
+  listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number): Promise<AdminAuditEntry[]>;
 }
 
 export interface OtpChallengeStore {
