@@ -114,7 +114,7 @@ export class TradeDirectoryModule implements AppModule {
     });
     this.port = { directory, imports, outreach, categories: this.catalog, analyzer };
 
-    this.router = new TradeDirectoryRoutes(new TradeDirectoryController(directory, imports, outreach, deps.hotels, this.catalog, deps.userName), deps.auth).router;
+    this.router = new TradeDirectoryRoutes(new TradeDirectoryController(directory, imports, outreach, deps.hotels, this.catalog, deps.userName, config.TRADE_DIRECTORY_CLIENT_EDIT), deps.auth).router;
     this.legacyRouter = new TradeDirectoryPublicRoutes(this.partners, optOut, RateLimiter.create({ windowMs: 60_000, limit: 20 })).router;
   }
 

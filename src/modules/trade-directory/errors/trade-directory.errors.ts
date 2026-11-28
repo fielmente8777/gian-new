@@ -110,6 +110,12 @@ export class OutreachNotFoundError extends NotFoundError {
   }
 }
 
+export class DirectoryEditOffError extends ForbiddenError {
+  constructor() {
+    super("Contacts of Eazotel's directory can't be edited. Ask Eazotel's team to correct it.", { code: "DIRECTORY_EDIT_OFF" });
+  }
+}
+
 export class TooManySelectedError extends UnprocessableError {
   constructor(count: number, max: number) {
     super(`That covers ${count.toLocaleString("en-IN")} contacts; one action can change at most ${max.toLocaleString("en-IN")}. Narrow the filter.`, {

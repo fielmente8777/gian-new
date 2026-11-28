@@ -18,7 +18,7 @@ import type {
   StartImportBody,
   WhatsappContactsQuery,
 } from "../dtos/trade-directory.dto.js";
-import { DirectoryAccessRequiredError } from "../errors/trade-directory.errors.js";
+import { DirectoryAccessRequiredError, DirectoryEditOffError } from "../errors/trade-directory.errors.js";
 import type { PoolQuery } from "../repositories/partner.repository.js";
 import type { DirectoryService } from "../services/directory.service.js";
 import type { ImportService } from "../services/import.service.js";
@@ -43,6 +43,8 @@ export class TradeDirectoryController extends BaseController {
     private readonly hotels: HotelLookup,
     private readonly catalog: CategoryCatalog,
     private readonly userName: UserNameLookup = async () => null,
+    /** hotels may correct directory contacts (TRADE_DIRECTORY_CLIENT_EDIT, off by default) */
+    private readonly clientEdit = false,
   ) {
     super();
   }
@@ -108,6 +110,7 @@ export class TradeDirectoryController extends BaseController {
 
   /** a correction to a contact of Eazotel's directory: live at once, and staff review it */
   async editDirectory(req: Request, res: Response): Promise<void> {
+    if (!this.clientEdit) throw new DirectoryEditOffError();
     const { id } = req.validated?.params as PartnerParams;
     const ndid = req.auth!.ndid;
     const approved = (await this.directory.accessOf(ndid)).status === "approved";
