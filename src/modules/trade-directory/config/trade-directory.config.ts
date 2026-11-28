@@ -11,6 +11,9 @@ const credits = z.coerce.number().int().min(0).max(1000).default(0);
 const schema = z.object({
   // true: a client's "Request access" is approved at once; false: staff approve it in the console
   TRADE_DIRECTORY_AUTO_APPROVE: bool,
+  // true: hotels may correct contacts of Eazotel's directory (PATCH /trade-directory/directory/:id).
+  // Off (owner, 2026-11-28): only Eazotel staff edit the directory; hotels still edit their own contacts.
+  TRADE_DIRECTORY_CLIENT_EDIT: bool,
   // signs the "stop emails" link in outreach emails. Without it the email channel stays off.
   // Make one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   TRADE_DIRECTORY_OPTOUT_SECRET: z.string().min(32).optional(),
