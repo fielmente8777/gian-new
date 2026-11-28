@@ -97,7 +97,7 @@ export class TradeDirectoryRoutes extends BaseRoutes {
           "to staff review with who changed it (hotel and person).",
         params: PartnerParamsDto,
         body: DirectoryEditDto,
-        errors: { 403: "DIRECTORY_ACCESS_REQUIRED", 404: "PARTNER_NOT_FOUND" },
+        errors: { 403: "DIRECTORY_ACCESS_REQUIRED, DIRECTORY_EDIT_OFF (TRADE_DIRECTORY_CLIENT_EDIT is off)", 404: "PARTNER_NOT_FOUND" },
       },
       signedIn,
       c.editDirectory,
