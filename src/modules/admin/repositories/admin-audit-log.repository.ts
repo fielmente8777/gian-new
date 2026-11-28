@@ -3,6 +3,7 @@ import type { FilterQuery } from "mongoose";
 import { ObjectIds } from "../../../shared/database/object-id.js";
 import { AdminAuditLogModel, type AdminAuditLogDocument } from "../models/admin-audit-log.model.js";
 import type {
+  AdminAuditAction,
   AdminAuditEntry,
   AdminAuditPage,
   AdminAuditQuery,
@@ -29,6 +30,20 @@ export class AdminAuditLogRepository implements AdminAuditStore {
       .exec();
     const items = docs.slice(0, limit).map((doc) => this.toEntry(doc));
     return { items, nextCursor: docs.length > limit ? (items.at(-1)?.id ?? null) : null };
+  }
+
+  async listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number): Promise<AdminAuditEntry[]> {
+    const docs = await AdminAuditLogModel.find({ targetId, action: { $in: [...actions] } })
+      .sort({ _id: -1 })
+      .limit(limit)
+      .lean<AdminAuditLogDocument[]>()
+      .exec();
+    return docs.map((doc) => this.toEntry(doc));
+  }
+
+  async findById(id: string): Promise<AdminAuditEntry | null> {
+    const doc = await AdminAuditLogModel.findById(ObjectIds.parse(id)).lean<AdminAuditLogDocument>().exec();
+    return doc ? this.toEntry(doc) : null;
   }
 
   ensureIndexes(): Promise<void> {

@@ -37,5 +37,7 @@ const adminAuditLogSchema = new Schema<AdminAuditLogDocument>(
 adminAuditLogSchema.index({ action: 1, _id: -1 });
 adminAuditLogSchema.index({ actorEmail: 1, _id: -1 });
 adminAuditLogSchema.index({ targetEmail: 1, _id: -1 });
+// one client's lines (its renewals on the client page)
+adminAuditLogSchema.index({ targetId: 1, _id: -1 });
 
 export const AdminAuditLogModel = model<AdminAuditLogDocument>("AdminAuditLog", adminAuditLogSchema);

@@ -23,6 +23,63 @@ export interface DeletionMeta {
   reason: string | null;
 }
 
+/** One property (hid) of a deleted client, as its archived profile had it. */
+export interface ArchivedProperty {
+  hid: string;
+  name: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+}
+
+/** A deleted client as the archive remembers it: who deleted it, when, and its properties. */
+export interface ArchivedClient {
+  ndid: string;
+  deletionId: string | null;
+  hotelName: string | null;
+  hotelEmail: string | null;
+  /** email of the staff member; null when no deletion record was kept */
+  by: string | null;
+  reason: string | null;
+  deletedAt: Date | null;
+  /** records copied to the archive at deletion */
+  total: number;
+  /** copies still kept in deleted_client_records today (0 once the archive is purged) */
+  archived: number;
+  /** when the archived copies were deleted for good, and by whom; null while they are kept */
+  archivePurgedAt: Date | null;
+  archivePurgedBy: string | null;
+  properties: ArchivedProperty[];
+}
+
+/** One collection of a deletion: records removed then, and copies still kept now. */
+export interface ArchivedCollection {
+  collection: string;
+  atDeletion: number;
+  archived: number;
+}
+
+/** A deletion on the archive page: the client, and what of it is still kept, per collection. */
+export interface DeletionListItem extends ArchivedClient {
+  collections: ArchivedCollection[];
+}
+
+export type DeletionListFilter = "stored" | "purged" | "all";
+
+export interface DeletionList {
+  items: DeletionListItem[];
+  /** over every deletion, whatever the filter */
+  totals: {
+    deletions: number;
+    /** deletions whose copies are still in the archive */
+    stored: number;
+    /** deletions whose archive was deleted for good */
+    purged: number;
+    /** copies kept in the archive, all deletions together */
+    archivedRecords: number;
+  };
+}
+
 /**
  * Finds every record of a client across the shared database and deletes them, keeping a copy
  * of each in deleted_client_records first, so a mistake can be undone.
@@ -30,6 +87,20 @@ export interface DeletionMeta {
 export interface ClientArchivePort {
   preview(ndid: string): Promise<DeletionPreview>;
   archiveAndDelete(ndid: string, meta: DeletionMeta): Promise<DeletionResult>;
+  /**
+   * The deleted client from the archive (that deletion when `deletionId` is given, else the
+   * latest). Null when this ndid was never deleted.
+   */
+  findDeleted(ndid: string, deletionId?: string | null): Promise<ArchivedClient | null>;
+  /** The same, found by the deletion's id alone. */
+  findByDeletionId(deletionId: string): Promise<ArchivedClient | null>;
+  /**
+   * Deletes the archived copies of one deletion for good (they can't be restored after this)
+   * and notes when and by whom on the deletion's summary. Returns how many copies went.
+   */
+  purgeArchive(deletionId: string, by: string): Promise<number>;
+  /** Every deletion, newest first, with what of it is still kept (the console's Archive page). */
+  listDeletions(filter: DeletionListFilter): Promise<DeletionList>;
 }
 
 // ─── trash (temporary delete) ──────────────────────────────────────────────────────────

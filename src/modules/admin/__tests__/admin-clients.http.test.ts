@@ -37,6 +37,8 @@ const privateKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKe
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = async (res: Response): Promise<any> => res.json();
 const CLIENTS = "/api/v1/admin/clients";
+const AUDIT = "/api/v1/admin/audit-log";
+const DELETIONS = "/api/v1/admin/client-deletions";
 
 describe("admin clients", () => {
   let base: string;
@@ -608,6 +610,160 @@ describe("admin clients", () => {
 
     it("404 for a client that doesn't exist", async () => {
       assert.equal((await call("DELETE", `${CLIENTS}/nope`, boss, { confirmName: "x" })).status, 404);
+    });
+
+    it("the activity line opens with the deleted client's ndid, properties (hids) and the deletion", async () => {
+      clientArchive.archivedProperties.set("aaa", [
+        { hid: "11111111", name: "Amaltas Jaipur", city: "Jaipur", state: "Rajasthan", country: "India" },
+        { hid: "22222222", name: null, city: null, state: null, country: null },
+      ]);
+      await call("DELETE", `${CLIENTS}/aaa`, boss, { confirmName: "Amaltas Resort", reason: "left" });
+      const line = auditLog.rows.find((r) => r.action === "client.deleted")!;
+      // the line itself now keeps the hids too
+      assert.deepEqual(
+        (line.details?.properties as { hid: string }[]).map((p) => p.hid),
+        ["11111111", "22222222"],
+      );
+
+      profiles.rows.delete("aaa"); // the real archive removes the profile; the fake leaves it
+      const res = await call("GET", `${AUDIT}/${line.id}`, boss);
+      assert.equal(res.status, 200);
+      const { entry, client } = (await json(res)).data;
+      assert.equal(entry.action, "client.deleted");
+      assert.equal(client.status, "deleted");
+      assert.equal(client.ndid, "aaa");
+      assert.equal(client.hotelName, "Amaltas Resort");
+      assert.deepEqual(
+        client.properties.map((p: { hid: string }) => p.hid),
+        ["11111111", "22222222"],
+      );
+      assert.equal(client.properties[0].city, "Jaipur");
+      assert.equal(client.deletion.by, "boss@eazotel.com");
+      assert.equal(client.deletion.reason, "left");
+      assert.equal(client.deletion.total, 44);
+      assert.ok(client.deletion.deletionId);
+      assert.ok(client.deletion.deletedAt);
+    });
+
+    it("the archive can be checked, then deleted for good, and the hids stay as proof", async () => {
+      clientArchive.archivedProperties.set("aaa", [
+        { hid: "11111111", name: "Amaltas Jaipur", city: "Jaipur", state: null, country: null },
+      ]);
+      await call("DELETE", `${CLIENTS}/aaa`, boss, { confirmName: "Amaltas Resort" });
+      profiles.rows.delete("aaa");
+      const deleted = auditLog.rows.find((r) => r.action === "client.deleted")!;
+      const deletionId = String(deleted.details?.deletionId);
+
+      // after the delete: nothing left in the live collections, every record still in the archive
+      let { client } = (await json(await call("GET", `${AUDIT}/${deleted.id}`, boss))).data;
+      assert.equal(client.deletion.archived, 44);
+      assert.equal(client.deletion.archivePurgedAt, null);
+      const before = (await json(await call("GET", `${DELETIONS}/${deletionId}/leftovers`, boss))).data;
+      assert.equal(before.live.total, 0);
+      assert.equal(before.archived, 44);
+
+      // super admins only, the hotel's name typed, a real deletion
+      assert.equal((await call("DELETE", `${DELETIONS}/${deletionId}/archive`, staff, { confirmName: "Amaltas Resort" })).status, 403);
+      const wrong = await call("DELETE", `${DELETIONS}/${deletionId}/archive`, boss, { confirmName: "Amaltas" });
+      assert.equal(wrong.status, 400);
+      assert.equal((await json(wrong)).error.code, "CONFIRMATION_MISMATCH");
+      const missing = await call("DELETE", `${DELETIONS}/nope/archive`, boss, { confirmName: "x" });
+      assert.equal(missing.status, 404);
+      assert.equal((await json(missing)).error.code, "DELETION_NOT_FOUND");
+
+      const res = await call("DELETE", `${DELETIONS}/${deletionId}/archive`, boss, { confirmName: " amaltas  resort " });
+      assert.equal(res.status, 200);
+      assert.equal((await json(res)).data.removed, 44);
+      const purged = auditLog.rows.find((r) => r.action === "client.archive_purged");
+      assert.equal(purged?.targetId, "aaa");
+      assert.equal(purged?.details?.records, 44);
+      assert.equal(purged?.details?.deletionId, deletionId);
+
+      ({ client } = (await json(await call("GET", `${AUDIT}/${deleted.id}`, boss))).data);
+      assert.equal(client.status, "deleted");
+      assert.equal(client.deletion.archived, 0);
+      assert.equal(client.deletion.archivePurgedBy, "boss@eazotel.com");
+      assert.ok(client.deletion.archivePurgedAt);
+      assert.deepEqual(
+        client.properties.map((p: { hid: string }) => p.hid),
+        ["11111111"],
+      );
+      assert.equal((await json(await call("GET", `${DELETIONS}/${deletionId}/leftovers`, boss))).data.archived, 0);
+    });
+
+    it("the archive page lists each deletion with what is still kept, per collection", async () => {
+      await call("DELETE", `${CLIENTS}/aaa`, boss, { confirmName: "Amaltas Resort", reason: "left" });
+      const deletionId = String(auditLog.rows.find((r) => r.action === "client.deleted")?.details?.deletionId);
+
+      const stored = (await json(await call("GET", DELETIONS, boss))).data;
+      const row = stored.items.find((i: { deletionId: string }) => i.deletionId === deletionId);
+      assert.ok(row, "a new deletion is listed as stored");
+      assert.equal(stored.items[0].deletionId, deletionId, "newest first");
+      assert.equal(row.hotelName, "Amaltas Resort");
+      assert.equal(row.reason, "left");
+      assert.equal(row.archived, 44);
+      assert.deepEqual(row.collections[0], { collection: "ContactUs", atDeletion: 40, archived: 40 });
+      assert.ok(stored.totals.stored >= 1);
+      assert.ok(stored.totals.archivedRecords >= 44);
+
+      assert.equal((await call("GET", DELETIONS, staff)).status, 403);
+
+      await call("DELETE", `${DELETIONS}/${deletionId}/archive`, boss, { confirmName: "Amaltas Resort" });
+      const after = (await json(await call("GET", DELETIONS, boss))).data;
+      assert.ok(!after.items.some((i: { deletionId: string }) => i.deletionId === deletionId), "gone from stored");
+      const purged = (await json(await call("GET", `${DELETIONS}?status=purged`, boss))).data;
+      const gone = purged.items.find((i: { deletionId: string }) => i.deletionId === deletionId);
+      assert.equal(gone.archived, 0);
+      assert.equal(gone.archivePurgedBy, "boss@eazotel.com");
+      assert.ok(gone.collections.every((c: { archived: number }) => c.archived === 0));
+      assert.equal(after.totals.archivedRecords, stored.totals.archivedRecords - 44);
+    });
+  });
+
+  describe("activity detail", () => {
+    const line = async (entry: Parameters<InMemoryAuditLog["create"]>[0]) => {
+      await auditLog.create(entry, new Date());
+      return auditLog.rows.at(-1)!.id;
+    };
+
+    it("a live client comes with its current properties", async () => {
+      const id = await line({ action: "client.updated", actorEmail: boss.email, targetId: "bbb", details: { hotelName: "Midori Hotel" } });
+      const { client } = (await json(await call("GET", `${AUDIT}/${id}`, boss))).data;
+      assert.equal(client.status, "live");
+      assert.equal(client.hotelName, "Midori Hotel");
+      assert.equal(client.deletion, null);
+      assert.deepEqual(
+        client.properties.map((p: { hid: string }) => p.hid),
+        ["33333333"],
+      );
+    });
+
+    it("no client for a line about staff, and what the line recorded when nothing else is left", async () => {
+      const login = await line({ action: "login.success", actorEmail: boss.email, targetId: boss.id });
+      assert.equal((await json(await call("GET", `${AUDIT}/${login}`, boss))).data.client, null);
+
+      const gone = await line({
+        action: "client.deleted",
+        actorEmail: boss.email,
+        targetId: "never-archived",
+        details: { hotelName: "Old Hotel", properties: [{ hid: "99999999", name: "Old Hotel Manali" }] },
+      });
+      const { client } = (await json(await call("GET", `${AUDIT}/${gone}`, boss))).data;
+      assert.equal(client.status, "unknown");
+      assert.equal(client.hotelName, "Old Hotel");
+      assert.deepEqual(client.properties, [{ hid: "99999999", name: "Old Hotel Manali", city: null, state: null, country: null }]);
+    });
+
+    it("404 for an id that isn't in the log, 400 for a malformed one, and only for who may see the log", async () => {
+      const missing = await call("GET", `${AUDIT}/ffffffffffffffffffffffff`, boss);
+      assert.equal(missing.status, 404);
+      assert.equal((await json(missing)).error.code, "AUDIT_ENTRY_NOT_FOUND");
+      assert.equal((await call("GET", `${AUDIT}/nope`, boss)).status, 400);
+
+      const id = await line({ action: "client.updated", actorEmail: boss.email, targetId: "bbb" });
+      const denied = await call("GET", `${AUDIT}/${id}`, staff);
+      assert.equal(denied.status, 403);
+      assert.equal((await json(denied)).error.code, "PERMISSION_DENIED");
     });
   });
 

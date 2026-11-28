@@ -11,12 +11,22 @@ import {
   type SubscriptionParams,
 } from "../dtos/admin-subscriptions.dto.js";
 import { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
+import type { AdminSubscriptionHistoryService } from "../services/admin-subscription-history.service.js";
 import type { AdminSubscriptionsService } from "../services/admin-subscriptions.service.js";
 
 /** /api/v1/admin/plans and /api/v1/admin/subscriptions: the subscriptions screens of the admin console. */
 export class AdminSubscriptionsController extends BaseController {
-  constructor(private readonly subscriptions: AdminSubscriptionsService) {
+  constructor(
+    private readonly subscriptions: AdminSubscriptionsService,
+    private readonly history: AdminSubscriptionHistoryService,
+  ) {
     super();
+  }
+
+  /** When the subscription was renewed and for which period (staff renewals and payments). */
+  async renewals(req: Request, res: Response): Promise<void> {
+    const items = await this.history.renewals(AdminAuthenticateMiddleware.of(req), this.ndid(req));
+    this.ok(res, SubscriptionResponseDto.renewals(items));
   }
 
   async apps(_req: Request, res: Response): Promise<void> {

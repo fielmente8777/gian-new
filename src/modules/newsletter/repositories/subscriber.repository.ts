@@ -55,6 +55,10 @@ export class SubscriberRepository implements SubscriberStore {
       await this.collection.createIndex({ ndid: 1, email: 1 }, { unique: true, name: "ndid_email_unique" });
       return null;
     } catch {
+      // Until then a plain index on the same two fields, or every lookup by address reads the
+      // client's whole list. Other key order, so it never clashes with the unique index once
+      // that can be built.
+      await this.collection.createIndex({ email: 1, ndid: 1 }, { name: "email_ndid" });
       return "Newsletters has duplicate { ndid, email } rows: run scripts/migrate-newsletters.ts to merge them";
     }
   }

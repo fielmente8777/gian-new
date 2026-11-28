@@ -3,6 +3,7 @@ import { z } from "zod";
 import { BaseDto } from "../../../shared/http/base-dto.js";
 import type { AppRecord, PlanRecord, SubscriptionPage, SubscriptionRecord } from "../../subscriptions/index.js";
 import type { SubscriptionView } from "../services/admin-subscriptions.service.js";
+import type { SubscriptionRenewal } from "../types/admin.types.js";
 
 const ndid = z.string().trim().min(1).max(64);
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid plan id");
@@ -180,7 +181,38 @@ export const subscriptionViewSchema = z.object({
   emailed: z.number().optional().meta({ description: "leads in the catch-up email this action sent" }),
 });
 
+export const renewalsSchema = z.object({
+  items: z.array(
+    z.object({
+      at: z.iso.datetime().meta({ description: "when it was renewed (the click, or when the payment was applied)" }),
+      source: z.enum(["staff", "payment"]),
+      kind: z.string().nullable().meta({ description: "staff: renew; payment: new | renew | change | auto_renew" }),
+      by: z.string().nullable().meta({ description: "staff email; null for a payment the hotel made itself" }),
+      periodStart: z.iso.datetime().nullable(),
+      periodEnd: z.iso.datetime().nullable(),
+      previousEnd: z.iso.datetime().nullable().meta({ description: "the end date before a staff renewal" }),
+      plan: z.string().nullable(),
+      months: z.number().int().nullable(),
+      note: z.string().nullable(),
+      orderId: z.string().nullable(),
+    }),
+  ),
+});
+
 export class SubscriptionResponseDto {
+  static renewals(items: SubscriptionRenewal[]): z.infer<typeof renewalsSchema> {
+    const iso = (d: Date | null) => d?.toISOString() ?? null;
+    return {
+      items: items.map((r) => ({
+        ...r,
+        at: r.at.toISOString(),
+        periodStart: iso(r.periodStart),
+        periodEnd: iso(r.periodEnd),
+        previousEnd: iso(r.previousEnd),
+      })),
+    };
+  }
+
   static apps(apps: AppRecord[]): z.infer<typeof appListSchema> {
     return { apps };
   }

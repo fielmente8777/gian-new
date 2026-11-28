@@ -323,6 +323,8 @@ export class AdminClientsService {
       targetEmail: profile.hotelEmail,
       details: {
         hotelName: profile.hotelName,
+        // the hids stay readable from the log even if the archive is cleaned up one day
+        properties: profile.properties.map(({ hid, name }) => ({ hid, name })),
         deletionId: result.deletionId,
         records: result.total,
         collections: Object.fromEntries(result.collections.map((c) => [c.collection, c.count])),
