@@ -4,6 +4,7 @@ import {
   ChangePlanDto,
   appListSchema,
   planListSchema,
+  renewalsSchema,
   SetAppsDto,
   RenewSubscriptionDto,
   StopSubscriptionDto,
@@ -75,6 +76,21 @@ export class AdminSubscriptionsRoutes extends BaseRoutes {
       },
       view,
       c.get,
+    );
+    this.get(
+      "/subscriptions/:ndid/renewals",
+      {
+        summary: "When the subscription was renewed, and for which period, newest first",
+        description:
+          "Staff renewals (from the activity log) and paid purchases / renewals (from the payments). " +
+          "Staff renewals logged before 2026-11-28 have only the old and new end date; their period " +
+          "start is the old end, or the renewal day when it had already ended.",
+        params: SubscriptionParamsDto,
+        response: { schema: renewalsSchema },
+        errors: { 404: "CLIENT_NOT_FOUND" },
+      },
+      view,
+      c.renewals,
     );
     this.post(
       "/subscriptions/:ndid/pause",

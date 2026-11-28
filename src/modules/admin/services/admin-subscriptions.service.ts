@@ -153,8 +153,9 @@ export class AdminSubscriptionsService {
   ): Promise<SubscriptionView> {
     const before = await this.findVisible(admin, ndid);
     if (planId && !(await this.subscriptions.plans()).some((p) => p.id === planId)) throw new PlanNotFoundError();
-    const until =
-      "until" in term ? term.until : AdminSubscriptionsService.addMonths(this.renewFrom(before), term.months);
+    // the new period: from the current end (today when it has ended; paused days given back first)
+    const from = this.renewFrom(before);
+    const until = "until" in term ? term.until : AdminSubscriptionsService.addMonths(from, term.months);
     let after = await this.subscriptions.renew(ndid, until, planId, this.now());
     if (after && extendApps && after.apps.length > 0) {
       const apps = after.apps.map((a) => ({ appId: a.appId, endDate: until, isTrial: false }));
@@ -162,6 +163,10 @@ export class AdminSubscriptionsService {
     }
     return this.finish(admin, "subscription.renewed", before, after, ip, {
       note,
+      // the exact period, for the client page's renewal history
+      periodStart: from.toISOString(),
+      periodEnd: until.toISOString(),
+      ...("months" in term ? { months: term.months } : {}),
       ...(extendApps && before.apps.length ? { appsExtended: before.apps.length } : {}),
     });
   }

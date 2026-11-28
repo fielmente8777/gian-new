@@ -54,6 +54,18 @@ export class ClientNotFoundError extends NotFoundError {
   }
 }
 
+export class DeletionNotFoundError extends NotFoundError {
+  constructor() {
+    super("There is no client deletion with this id", { code: "DELETION_NOT_FOUND" });
+  }
+}
+
+export class AuditEntryNotFoundError extends NotFoundError {
+  constructor() {
+    super("This activity entry does not exist", { code: "AUDIT_ENTRY_NOT_FOUND" });
+  }
+}
+
 export class PropertyNotFoundError extends NotFoundError {
   constructor() {
     super("One of these properties does not exist", { code: "PROPERTY_NOT_FOUND" });

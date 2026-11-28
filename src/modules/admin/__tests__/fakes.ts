@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import type { MailMessage, Mailer } from "../../../integrations/mail/mailer.js";
 import type {
+  AdminAuditAction,
   AdminAuditEntry,
   AdminAuditQuery,
   AdminAuditStore,
@@ -160,6 +161,17 @@ export class InMemoryAuditLog implements AdminAuditStore {
       .filter((row) => !email || row.actorEmail === email || row.targetEmail === email);
     const items = matching.slice(0, limit);
     return { items, nextCursor: matching.length > limit ? (items.at(-1)?.id ?? null) : null };
+  }
+
+  async findById(id: string) {
+    return this.rows.find((row) => row.id === id) ?? null;
+  }
+
+  async listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number) {
+    return [...this.rows]
+      .reverse()
+      .filter((row) => row.targetId === targetId && actions.includes(row.action))
+      .slice(0, limit);
   }
 }
 

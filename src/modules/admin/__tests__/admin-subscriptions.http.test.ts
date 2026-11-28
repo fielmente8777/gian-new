@@ -51,6 +51,7 @@ describe("admin subscriptions", () => {
   const mailbox = new FakeMailbox();
   const subscriptions = new InMemorySubscriptions();
   const { store, mailbox: digests, control } = TestServiceControl.create(subscriptions);
+  const billing = TestBillingPort.create();
 
   const call = (method: string, path: string, who: AdminRecord, body?: unknown) =>
     fetch(base + path, {
@@ -99,7 +100,7 @@ describe("admin subscriptions", () => {
       clientArchive: new InMemoryClientArchive(),
       clientTrash: new InMemoryClientTrash(),
       hotelNotifications: new InMemoryHotelNotifications(),
-      billing: TestBillingPort.create().port,
+      billing: billing.port,
       metaPages: TestMetaPages.create().port,
       reminders: TestReminders.create(subscriptions, mailbox).port,
       aiCredits: TestAiCredits.create().port,
@@ -242,6 +243,82 @@ describe("admin subscriptions", () => {
       const again = (await json(await call("POST", `${SUBS}/aaa/pause`, boss, {}))).data;
       assert.equal(again.subscription.staffStop.daysLeftWhenPaused, 20);
       assert.equal(auditLog.rows.length, 1);
+    });
+  });
+
+  describe("renewal history", () => {
+    it("lists staff renewals (with the exact period) and paid periods, newest first", async () => {
+      // logged before the exact period was kept: only the old and new end date
+      await auditLog.create(
+        {
+          action: "subscription.renewed",
+          actorEmail: "old@eazotel.com",
+          targetId: "aaa",
+          changes: { endDate: { from: "2026-01-10", to: "2026-02-10" } },
+        },
+        new Date("2026-01-05T10:00:00Z"),
+      );
+      billing.payments.rows.push({
+        id: "pay1",
+        ndid: "aaa",
+        orderId: "order_1",
+        paymentId: "pay_1",
+        planId: PLANS[1]!.id,
+        amount: 299_900,
+        currency: "INR",
+        status: "SUCCESS",
+        method: "upi",
+        paidAt: new Date("2026-03-01T09:00:00Z"),
+        createdAt: new Date("2026-03-01T08:59:00Z"),
+        source: "gian-new",
+        kind: "renew",
+        terms: { planId: PLANS[1]!.id, planCode: "PRO", cycleMonths: 3, addonCodes: [], seats: 0 },
+        quote: null,
+        offerCode: null,
+        periodStart: new Date("2026-03-10T00:00:00Z"),
+        periodEnd: new Date("2026-06-10T00:00:00Z"),
+        appliedAt: new Date("2026-03-01T09:00:05Z"),
+        autoRenewRequested: false,
+        failureReason: null,
+        createdBy: null,
+        claimedAt: null,
+      });
+      const renewed = (await json(await call("POST", `${SUBS}/aaa/renew`, boss, { months: 1, note: "UPI 123" }))).data;
+
+      const res = await call("GET", `${SUBS}/aaa/renewals`, boss);
+      assert.equal(res.status, 200);
+      const { items } = (await json(res)).data;
+      assert.deepEqual(
+        items.map((r: { source: string; by: string | null }) => [r.source, r.by]),
+        [
+          ["staff", "boss@eazotel.com"],
+          ["payment", null],
+          ["staff", "old@eazotel.com"],
+        ],
+      );
+      // today's renewal: the exact period, from the old end (20 days ahead) to the new end
+      const [now, paid, old] = items;
+      assert.equal(now.months, 1);
+      assert.equal(now.note, "UPI 123");
+      assert.equal(now.periodEnd, renewed.subscription.endDate);
+      assert.ok(Math.abs(daysUntil(now.periodStart) - 20) <= 1, `starts at the old end, got ${now.periodStart}`);
+      assert.ok(Math.abs(daysUntil(now.previousEnd) - 20) <= 1);
+      // the payment's own period
+      assert.equal(paid.kind, "renew");
+      assert.equal(paid.months, 3);
+      assert.equal(paid.periodStart, "2026-03-10T00:00:00.000Z");
+      assert.equal(paid.periodEnd, "2026-06-10T00:00:00.000Z");
+      // the old line: the period starts at the old end (it hadn't ended when renewed)
+      assert.equal(old.periodStart, "2026-01-10T00:00:00.000Z");
+      assert.equal(old.periodEnd, "2026-02-10T00:00:00.000Z");
+      billing.payments.rows.length = 0;
+    });
+
+    it("staff see only their assigned clients' history", async () => {
+      assert.equal((await call("GET", `${SUBS}/aaa/renewals`, staff)).status, 200);
+      const other = await call("GET", `${SUBS}/bbb/renewals`, staff);
+      assert.equal(other.status, 404);
+      assert.equal((await json(other)).error.code, "CLIENT_NOT_FOUND");
     });
   });
 
