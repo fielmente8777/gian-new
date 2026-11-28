@@ -39,8 +39,10 @@ import { AdminSubscriptionsController } from "./controllers/admin-subscriptions.
 import { AdminRefreshCookie } from "./controllers/admin-refresh-cookie.js";
 import { AdminTeamController } from "./controllers/admin-team.controller.js";
 import { AdminTeamPhonesController } from "./controllers/admin-team-phones.controller.js";
+import { AdminEmailChecksController } from "./controllers/admin-email-checks.controller.js";
 import { AdminAuthenticateMiddleware } from "./middlewares/admin-authenticate.middleware.js";
 import { AdminAuditLogRepository } from "./repositories/admin-audit-log.repository.js";
+import { EmailCheckSettingsRepository } from "./repositories/email-check-settings.repository.js";
 import { AdminLoginChallengeRepository } from "./repositories/admin-login-challenge.repository.js";
 import { AdminUserRepository } from "./repositories/admin-user.repository.js";
 import { AdminAiCreditsRoutes } from "./routes/admin-ai-credits.routes.js";
@@ -54,6 +56,7 @@ import { AdminZohoRoutes } from "./routes/admin-zoho.routes.js";
 import { AdminSubscriptionsRoutes } from "./routes/admin-subscriptions.routes.js";
 import { AdminTeamRoutes } from "./routes/admin-team.routes.js";
 import { AdminTeamPhonesRoutes } from "./routes/admin-team-phones.routes.js";
+import { AdminEmailChecksRoutes } from "./routes/admin-email-checks.routes.js";
 import { AdminRoutes } from "./routes/admin.routes.js";
 import { AdminAiCreditsService } from "./services/admin-ai-credits.service.js";
 import { AdminAuditService } from "./services/admin-audit.service.js";
@@ -75,6 +78,7 @@ import { AdminBulkClientsService } from "./services/admin-bulk-clients.service.j
 import { AdminInviteMailer } from "./services/admin-invite.mailer.js";
 import { AdminTeamService } from "./services/admin-team.service.js";
 import { AdminTeamPhonesService } from "./services/admin-team-phones.service.js";
+import { AdminEmailChecksService } from "./services/admin-email-checks.service.js";
 import { AdminTestAccounts } from "./services/admin-test-accounts.js";
 import { AdminTokenService } from "./services/admin-token.service.js";
 import type { AdminAuditStore, AdminUserStore, OtpChallengeStore } from "./types/admin.types.js";
@@ -261,6 +265,10 @@ export class AdminModule implements AppModule {
       ),
       new AdminAiCreditsRoutes(
         new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids())),
+        this.authenticate,
+      ),
+      new AdminEmailChecksRoutes(
+        new AdminEmailChecksController(new AdminEmailChecksService(new EmailCheckSettingsRepository(), profiles, audit)),
         this.authenticate,
       ),
       ...(tradeDirectory

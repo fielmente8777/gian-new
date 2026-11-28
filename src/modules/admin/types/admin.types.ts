@@ -108,6 +108,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "trade_directory.import_started",
   "trade_directory.access_decided",
   "trade_directory.outreach_cancelled",
+  "email_checks.settings_changed",
 ] as const;
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 
