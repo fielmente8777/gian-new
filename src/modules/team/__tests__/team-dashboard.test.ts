@@ -82,6 +82,25 @@ describe("TeamDashboardService (the hotel dashboard's Add several)", () => {
     assert.ok((await users.listByNdid(NDID)).some((u) => u.email === "a@x.test"));
   });
 
+  it("the hotel's log shows only its own team, never Eazotel staff", async () => {
+    const { service, ctx, owner, helper, activity } = setup();
+    const at = new Date();
+    await activity.create(
+      [
+        { ndid: NDID, hid: null, actor: { kind: "staff", id: "s1", email: "ops@eazotel.com", name: null }, source: "admin", action: "team.member_added", summary: "Added", details: null, ip: null, at },
+        { ndid: NDID, hid: null, actor: { kind: "staff", id: null, email: "ops@eazotel.com", name: null }, source: "dashboard", action: "dashboard.action", summary: null, details: null, ip: null, at },
+        { ndid: NDID, hid: null, actor: { kind: "member", id: owner.id, email: "owner@hotel.com", name: null }, source: "dashboard", action: "member.signed_in", summary: null, details: null, ip: null, at },
+        { ndid: NDID, hid: null, actor: { kind: "member", id: helper.id, email: "lead@hotel.com", name: null }, source: "dashboard", action: "dashboard.action", summary: null, details: null, ip: null, at },
+      ],
+      at,
+    );
+    const me = ctx(owner.id, true, []);
+    const all = await service.list(me, 50);
+    assert.deepEqual(all.items.map((i) => i.actor.kind), ["member", "member"]);
+    const one = await service.list(me, 50, undefined, helper.id);
+    assert.deepEqual(one.items.map((i) => i.actor.email), ["lead@hotel.com"]);
+  });
+
   it("someone without Team management can't add anyone", async () => {
     const { service, ctx, helper } = setup();
     await assert.rejects(service.addOptions(ctx(helper.id, false, [{ hid: "11111111", perms: ["cms"] }])), {

@@ -169,6 +169,8 @@ export interface ActivityQuery {
   beforeAt?: Date;
   /** only lines by this kind of actor */
   actorKind?: ActivityActor["kind"];
+  /** only lines by this person (their Zucks_users id) */
+  actorId?: string;
 }
 
 export interface ActivityStore {

@@ -21,8 +21,8 @@ export class TeamController extends BaseController {
   }
 
   async activity(req: Request, res: Response): Promise<void> {
-    const { limit, before } = req.validated?.query as ActivityListQuery;
-    const page = await this.team.list(req.auth!, limit, before);
+    const { limit, before, member } = req.validated?.query as ActivityListQuery;
+    const page = await this.team.list(req.auth!, limit, before, member);
     // the ndid and the IP stay on the server
     this.ok(res, { ...page, items: page.items.map(({ ndid: _n, ip: _ip, ...line }) => line) });
   }

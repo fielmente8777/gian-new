@@ -42,6 +42,7 @@ export class ActivityListQueryDto extends BaseDto {
   static override readonly schema = z.object({
     limit: z.coerce.number().int().min(1).max(100).default(50),
     before: z.string().regex(/^[a-f\d]{24}$/i).optional(),
+    member: z.string().regex(/^[a-f\d]{24}$/i).optional().meta({ description: "only this team member's activity (user id)" }),
   });
 }
 export type ActivityListQuery = z.infer<typeof ActivityListQueryDto.schema>;

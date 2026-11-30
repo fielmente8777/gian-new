@@ -85,7 +85,7 @@ export class InMemoryActivity implements ActivityStore {
     }
   }
 
-  async list({ ndid, limit, before, beforeAt, actorKind }: ActivityQuery) {
+  async list({ ndid, limit, before, beforeAt, actorKind, actorId }: ActivityQuery) {
     const all = [...this.rows]
       .reverse()
       .filter(
@@ -93,7 +93,8 @@ export class InMemoryActivity implements ActivityStore {
           r.ndid === ndid &&
           (!before || r.id < before) &&
           (!beforeAt || r.at.getTime() < beforeAt.getTime()) &&
-          (!actorKind || r.actor.kind === actorKind),
+          (!actorKind || r.actor.kind === actorKind) &&
+          (!actorId || r.actor.id === actorId),
       );
     const items = all.slice(0, limit);
     return { items, nextCursor: all.length > limit ? items.at(-1)!.id : null };
