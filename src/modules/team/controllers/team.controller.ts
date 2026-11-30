@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
-import type { ActivityListQuery, ReportActivityBody, WelcomeEmailBody } from "../dtos/team.dto.js";
+import type { ActivityListQuery, AddMembersBody, ReportActivityBody, WelcomeEmailBody } from "../dtos/team.dto.js";
 import type { TeamDashboardService } from "../services/team-dashboard.service.js";
 
 /** /api/v1/team: the hotel dashboard's calls. Every call is scoped to the signed-in client. */
@@ -25,5 +25,14 @@ export class TeamController extends BaseController {
     const page = await this.team.list(req.auth!, limit, before);
     // the ndid and the IP stay on the server
     this.ok(res, { ...page, items: page.items.map(({ ndid: _n, ip: _ip, ...line }) => line) });
+  }
+
+  async addOptions(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.team.addOptions(req.auth!));
+  }
+
+  async addMembers(req: Request, res: Response): Promise<void> {
+    const { rows, sendWelcome, checkOnly } = req.body as AddMembersBody;
+    this.ok(res, await this.team.addMembers(req.auth!, rows, { sendWelcome, checkOnly }, req.ip));
   }
 }

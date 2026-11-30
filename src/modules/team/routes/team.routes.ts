@@ -6,6 +6,9 @@ import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { TeamController } from "../controllers/team.controller.js";
 import {
   ActivityListQueryDto,
+  AddMembersDto,
+  addMembersResultSchema,
+  addOptionsSchema,
   activityPageSchema,
   ReportActivityDto,
   WelcomeEmailDto,
@@ -14,7 +17,7 @@ import {
 
 /** /api/v1/team/*: the hotel dashboard's team welcome email and activity log. */
 export class TeamRoutes extends BaseRoutes {
-  constructor(c: TeamController, auth: AuthenticateMiddleware, limits: { welcome: RequestHandler; report: RequestHandler }) {
+  constructor(c: TeamController, auth: AuthenticateMiddleware, limits: { welcome: RequestHandler; report: RequestHandler; add: RequestHandler }) {
     super("/team", { tag: "Team" });
     const signedIn = auth.require();
 
@@ -47,6 +50,35 @@ export class TeamRoutes extends BaseRoutes {
       limits.report,
       signedIn,
       c.report,
+    );
+    this.get(
+      "/members/options",
+      {
+        summary: "What the signed-in user may give a new team member",
+        description:
+          "Admins: every property and area. A team member with Team management: only their own properties, and only " +
+          "the areas they have themselves.",
+        response: { schema: addOptionsSchema },
+        errors: { 403: "PERMISSION_DENIED" },
+      },
+      signedIn,
+      c.addOptions,
+    );
+    this.post(
+      "/members",
+      {
+        summary: "Add one or many team members (the dashboard's Add several table)",
+        description:
+          "Every row is checked first; any problem and nothing is saved (`rejected`, a message per row and field). " +
+          "Members are stored exactly like nexon's /user/create. Each gets the sign-in email (queued; gian sends it). " +
+          "`checkOnly` only checks. At most 100 rows.",
+        body: AddMembersDto,
+        response: { schema: addMembersResultSchema },
+        errors: { 400: "TEAM_MEMBER_INVALID", 403: "PERMISSION_DENIED" },
+      },
+      limits.add,
+      signedIn,
+      c.addMembers,
     );
     this.get(
       "/activity",

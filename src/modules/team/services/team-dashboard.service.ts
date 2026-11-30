@@ -1,15 +1,31 @@
 import type { AuthContext } from "../../auth/index.js";
 import type { UsersPort } from "../../users/index.js";
-import { TeamManageDeniedError, TeamMemberIsAdminError, TeamMemberNotFoundError } from "../errors/team.errors.js";
+import { TEAM_ACCESS_AREAS, type TeamAccessAreaId } from "../constants/team-access.js";
+import {
+  TeamManageDeniedError,
+  TeamMemberInvalidError,
+  TeamMemberIsAdminError,
+  TeamMemberNotFoundError,
+} from "../errors/team.errors.js";
 import type {
   ActivityActor,
   ActivityEntry,
   ActivityStore,
+  AddMembersResult,
   ClientProperty,
   NewActivityEntry,
+  NewMemberInput,
   WelcomeRequestOutcome,
 } from "../types/team.types.js";
-import type { TeamMembersService } from "./team-members.service.js";
+import { MAX_ROWS_PER_ADD, type TeamMembersService } from "./team-members.service.js";
+
+/** What the signed-in dashboard user may give a new member, and the form's limits. */
+export interface TeamAddOptions {
+  hotelName: string | null;
+  properties: ClientProperty[];
+  areas: { id: TeamAccessAreaId; label: string }[];
+  maxRows: number;
+}
 
 /** What the hotel dashboard may write to the activity log. Anything else is refused. */
 export const DASHBOARD_ACTIVITY_ACTIONS = [
@@ -66,6 +82,50 @@ export class TeamDashboardService {
     const hotel = await this.hotels(ctx.ndid);
     const actor = await this.actor(ctx);
     return this.members.requestWelcome(member, hotel?.hotelName ?? null, hotel?.properties ?? [], actor, resend);
+  }
+
+  /**
+   * What this user may give: an admin every property and area; a team member with Team
+   * management only the properties they work on and the areas they have themselves (the
+   * same rule as the dashboard's single "Add user" form).
+   */
+  async addOptions(ctx: AuthContext): Promise<TeamAddOptions> {
+    if (!TeamDashboardService.canManageTeam(ctx)) throw new TeamManageDeniedError();
+    const hotel = await this.hotels(ctx.ndid);
+    const all = hotel?.properties ?? [];
+    const areas = TEAM_ACCESS_AREAS.map(({ id, label, keys }) => ({ id, label, keys: keys as readonly string[] }));
+    if (ctx.isAdmin)
+      return {
+        hotelName: hotel?.hotelName ?? null,
+        properties: all,
+        areas: areas.map(({ id, label }) => ({ id, label })),
+        maxRows: MAX_ROWS_PER_ADD,
+      };
+    const mine = new Set(ctx.props.map((p) => p.hid));
+    const have = new Set([...ctx.perms, ...ctx.props.flatMap((p) => p.perms)]);
+    return {
+      hotelName: hotel?.hotelName ?? null,
+      properties: all.filter((p) => mine.has(p.hid)),
+      areas: areas.filter((a) => a.keys.some((k) => have.has(k))).map(({ id, label }) => ({ id, label })),
+      maxRows: MAX_ROWS_PER_ADD,
+    };
+  }
+
+  /** The dashboard's "Add several" table: every row checked first, nothing saved if one is wrong. */
+  async addMembers(
+    ctx: AuthContext,
+    rows: NewMemberInput[],
+    options: { sendWelcome: boolean; checkOnly: boolean },
+    ip?: string,
+  ): Promise<AddMembersResult> {
+    const allowed = await this.addOptions(ctx);
+    const areaIds = new Set<string>(allowed.areas.map((a) => a.id));
+    for (const row of rows)
+      for (const location of row.locations)
+        if (location.areas.some((a) => !areaIds.has(a)))
+          throw new TeamMemberInvalidError("You can only give access you have yourself");
+    const actor = await this.actor(ctx);
+    return this.members.add(ctx.ndid, allowed.hotelName, allowed.properties, rows, options, actor, ip);
   }
 
   /** At most 20 events per call (the dashboard sends them in small batches). */
