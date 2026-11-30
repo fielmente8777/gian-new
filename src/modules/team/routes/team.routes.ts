@@ -84,7 +84,10 @@ export class TeamRoutes extends BaseRoutes {
       "/activity",
       {
         summary: "The account's activity log, newest first",
-        description: "Admins and users with Team management. Page with `before`=`nextCursor`.",
+        description:
+          "Only what the hotel's own team did: lines by Eazotel staff (the admin console, or staff inside the " +
+          "account) are left out; those are for the admin console. `member` = one person. Admins and users with " +
+          "Team management. Page with `before`=`nextCursor`.",
         query: ActivityListQueryDto,
         response: { schema: activityPageSchema },
         errors: { 403: "PERMISSION_DENIED" },

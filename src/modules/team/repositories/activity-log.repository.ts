@@ -36,12 +36,13 @@ export class ActivityLogRepository implements ActivityStore {
     );
   }
 
-  async list({ ndid, limit, before, beforeAt, actorKind }: ActivityQuery): Promise<{ items: ActivityEntry[]; nextCursor: string | null }> {
+  async list({ ndid, limit, before, beforeAt, actorKind, actorId }: ActivityQuery): Promise<{ items: ActivityEntry[]; nextCursor: string | null }> {
     const filter: Record<string, unknown> = { ndid };
     const cursor = before ? ObjectIds.parse(before) : null;
     if (cursor) filter._id = { $lt: cursor };
     if (beforeAt) filter.at = { $lt: beforeAt };
     if (actorKind) filter["actor.kind"] = actorKind;
+    if (actorId) filter["actor.id"] = actorId;
     const docs = (await this.lines
       .find(filter)
       .sort({ _id: -1 })

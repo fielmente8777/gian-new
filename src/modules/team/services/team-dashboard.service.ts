@@ -149,9 +149,25 @@ export class TeamDashboardService {
     return lines.length;
   }
 
-  async list(ctx: AuthContext, limit: number, before?: string): Promise<{ items: ActivityEntry[]; nextCursor: string | null }> {
+  /**
+   * The hotel's own log: only what the hotel's own team did (actor.kind "member"). Anything
+   * Eazotel staff did, in the admin console or inside the account, is for the admin console
+   * only (owner's decision 2026-11-30). memberId narrows it to one person.
+   */
+  async list(
+    ctx: AuthContext,
+    limit: number,
+    before?: string,
+    memberId?: string,
+  ): Promise<{ items: ActivityEntry[]; nextCursor: string | null }> {
     if (!TeamDashboardService.canManageTeam(ctx)) throw new TeamManageDeniedError();
-    return this.activity.list({ ndid: ctx.ndid, limit, ...(before ? { before } : {}) });
+    return this.activity.list({
+      ndid: ctx.ndid,
+      limit,
+      actorKind: "member",
+      ...(before ? { before } : {}),
+      ...(memberId ? { actorId: memberId } : {}),
+    });
   }
 
   /** The signed-in user, or the Eazotel staff member who opened this account from the console. */
