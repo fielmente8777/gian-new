@@ -1,7 +1,9 @@
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
+import { TEAM_ACCESS_AREA_IDS } from "../constants/team-access.js";
 import { DASHBOARD_ACTIVITY_ACTIONS } from "../services/team-dashboard.service.js";
+import { MAX_ROWS_PER_ADD } from "../services/team-members.service.js";
 
 /** Small, flat details only: no documents, no bodies (SERVER-SAFETY.md §3). */
 const details = z
@@ -44,6 +46,29 @@ export class ActivityListQueryDto extends BaseDto {
 }
 export type ActivityListQuery = z.infer<typeof ActivityListQueryDto.schema>;
 
+/** Loose on purpose: every field is checked per row and answered as `problems`. */
+export class AddMembersDto extends BaseDto {
+  static override readonly schema = z.object({
+    rows: z
+      .array(
+        z.object({
+          name: z.string().max(200),
+          email: z.string().max(300),
+          phone: z.string().max(40),
+          password: z.string().max(200),
+          locations: z
+            .array(z.object({ hid: z.string().trim().min(1).max(32), areas: z.array(z.enum(TEAM_ACCESS_AREA_IDS)).max(30) }))
+            .max(50),
+        }),
+      )
+      .min(1)
+      .max(MAX_ROWS_PER_ADD),
+    sendWelcome: z.boolean().default(true),
+    checkOnly: z.boolean().default(false),
+  });
+}
+export type AddMembersBody = z.infer<typeof AddMembersDto.schema>;
+
 // ── responses ───────────────────────────────────────────────────────────────
 
 export const welcomeOutcomeSchema = z.object({
@@ -71,4 +96,18 @@ export const activityEntrySchema = z.object({
 export const activityPageSchema = z.object({
   items: z.array(activityEntrySchema),
   nextCursor: z.string().nullable(),
+});
+
+export const addOptionsSchema = z.object({
+  hotelName: z.string().nullable(),
+  properties: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
+  areas: z.array(z.object({ id: z.string(), label: z.string() })),
+  maxRows: z.number().int(),
+});
+
+export const addMembersResultSchema = z.object({
+  rejected: z.boolean(),
+  problems: z.array(z.object({ row: z.number().int(), field: z.string(), message: z.string() })),
+  created: z.array(z.object({ row: z.number().int(), id: z.string(), email: z.string(), welcomeEmail: z.string() })),
+  failed: z.array(z.object({ row: z.number().int(), email: z.string(), message: z.string() })),
 });
