@@ -101,7 +101,7 @@ export const activityPageSchema = z.object({
 export const addOptionsSchema = z.object({
   hotelName: z.string().nullable(),
   properties: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
-  areas: z.array(z.object({ id: z.string(), label: z.string() })),
+  areas: z.array(z.object({ id: z.string(), label: z.string(), keys: z.array(z.string()) })),
   maxRows: z.number().int(),
 });
 

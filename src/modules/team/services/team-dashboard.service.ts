@@ -23,7 +23,8 @@ import { MAX_ROWS_PER_ADD, type TeamMembersService } from "./team-members.servic
 export interface TeamAddOptions {
   hotelName: string | null;
   properties: ClientProperty[];
-  areas: { id: TeamAccessAreaId; label: string }[];
+  /** keys: the saved flags each area turns on, so the dashboard can copy an existing member's access */
+  areas: { id: TeamAccessAreaId; label: string; keys: string[] }[];
   maxRows: number;
 }
 
@@ -93,12 +94,12 @@ export class TeamDashboardService {
     if (!TeamDashboardService.canManageTeam(ctx)) throw new TeamManageDeniedError();
     const hotel = await this.hotels(ctx.ndid);
     const all = hotel?.properties ?? [];
-    const areas = TEAM_ACCESS_AREAS.map(({ id, label, keys }) => ({ id, label, keys: keys as readonly string[] }));
+    const areas = TEAM_ACCESS_AREAS.map(({ id, label, keys }) => ({ id, label, keys: [...keys] as string[] }));
     if (ctx.isAdmin)
       return {
         hotelName: hotel?.hotelName ?? null,
         properties: all,
-        areas: areas.map(({ id, label }) => ({ id, label })),
+        areas,
         maxRows: MAX_ROWS_PER_ADD,
       };
     const mine = new Set(ctx.props.map((p) => p.hid));
@@ -106,7 +107,7 @@ export class TeamDashboardService {
     return {
       hotelName: hotel?.hotelName ?? null,
       properties: all.filter((p) => mine.has(p.hid)),
-      areas: areas.filter((a) => a.keys.some((k) => have.has(k))).map(({ id, label }) => ({ id, label })),
+      areas: areas.filter((a) => a.keys.some((k) => have.has(k))),
       maxRows: MAX_ROWS_PER_ADD,
     };
   }
