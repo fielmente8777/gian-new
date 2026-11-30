@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { FULL_ACCESS_SCOPE, OWNER_ROLE } from "../constants/access-scope.js";
+import { FULL_ACCESS_SCOPE, OWNER_ROLE, TEAM_MEMBER_ROLE } from "../constants/access-scope.js";
 import { UserMapper } from "../mappers/user.mapper.js";
 import type { UserRepository } from "../repositories/user.repository.js";
-import type { CreateOwnerInput, UserRecord, UsersPort } from "../types/users.types.js";
+import type {
+  CreateOwnerInput,
+  CreateTeamMemberInput,
+  TeamLocationInput,
+  TeamMemberUpdate,
+  UserRecord,
+  UsersPort,
+} from "../types/users.types.js";
 
 /** Business rules for dashboard users. The public face of the users module (UsersPort). */
 export class UsersService implements UsersPort {
@@ -70,6 +77,54 @@ export class UsersService implements UsersPort {
       onboarding: false,
     });
     return UserMapper.toRecord(doc);
+  }
+
+  emailsInUse(emails: string[]): Promise<string[]> {
+    return this.users.emailsInUse(emails);
+  }
+
+  /**
+   * A hotel team member, field for field what nexon's /user/create (test_add_user) stores:
+   * role "admin", isAdmin false, an empty account-level accessScope, and per property
+   * { hid, accessScope }. No isActive (nexon reads a missing one as active).
+   */
+  async createTeamMember(input: CreateTeamMemberInput): Promise<UserRecord> {
+    const doc = await this.users.create({
+      ndid: input.ndid,
+      emailId: input.email,
+      phone: input.phone,
+      displayName: input.name,
+      userName: input.name,
+      accesskey: input.legacyPasswordHash,
+      createdAt: UsersService.pythonTimestamp(new Date()),
+      role: TEAM_MEMBER_ROLE,
+      isAdmin: false,
+      accessScope: {},
+      assigned_location: UsersService.locations(input.locations),
+    });
+    return UserMapper.toRecord(doc);
+  }
+
+  async updateTeamMember(id: string, ndid: string, changes: TeamMemberUpdate): Promise<UserRecord | null> {
+    const set: Record<string, unknown> = {};
+    if (changes.name !== undefined) Object.assign(set, { displayName: changes.name, userName: changes.name });
+    if (changes.phone !== undefined) set.phone = changes.phone;
+    if (changes.locations !== undefined) set.assigned_location = UsersService.locations(changes.locations);
+    if (changes.legacyPasswordHash !== undefined) set.accesskey = changes.legacyPasswordHash;
+    if (Object.keys(set).length === 0) {
+      const current = await this.users.findById(id);
+      return current && current.ndid === ndid ? UserMapper.toRecord(current) : null;
+    }
+    const doc = await this.users.updateTeamMember(id, ndid, set);
+    return doc ? UserMapper.toRecord(doc) : null;
+  }
+
+  removeTeamMember(id: string, ndid: string): Promise<boolean> {
+    return this.users.deleteTeamMember(id, ndid);
+  }
+
+  private static locations(locations: TeamLocationInput[]) {
+    return locations.map((l) => ({ hid: l.hid, accessScope: { ...l.accessScope } }));
   }
 
   async linkGoogleAccount(id: string, googleId: string): Promise<void> {

@@ -1,0 +1,37 @@
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../../shared/errors/http-errors.js";
+
+// Stable codes: the admin console and the dashboard switch on `code`, never on the message.
+
+export class TeamMemberNotFoundError extends NotFoundError {
+  constructor() {
+    super("This person is not on the client's team", { code: "TEAM_MEMBER_NOT_FOUND" });
+  }
+}
+
+/** Admins (the account holder and co-owners) see everything; they are managed in the hotel dashboard. */
+export class TeamMemberIsAdminError extends ConflictError {
+  constructor() {
+    super("The account holder and admins can't be changed or removed here", { code: "TEAM_MEMBER_IS_ADMIN" });
+  }
+}
+
+export class TeamMemberOutOfScopeError extends ForbiddenError {
+  constructor() {
+    super("This person also works on properties you are not assigned to, so you can't remove them", {
+      code: "TEAM_MEMBER_OUT_OF_SCOPE",
+    });
+  }
+}
+
+export class TeamMemberInvalidError extends BadRequestError {
+  constructor(message: string) {
+    super(message, { code: "TEAM_MEMBER_INVALID" });
+  }
+}
+
+/** The dashboard user may not manage the team (not an admin, no "Team management" access). */
+export class TeamManageDeniedError extends ForbiddenError {
+  constructor() {
+    super("You can't manage this account's team", { code: "PERMISSION_DENIED" });
+  }
+}

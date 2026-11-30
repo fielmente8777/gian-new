@@ -167,10 +167,15 @@ export class InMemoryAuditLog implements AdminAuditStore {
     return this.rows.find((row) => row.id === id) ?? null;
   }
 
-  async listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number) {
+  async listForTarget(targetId: string, actions: readonly AdminAuditAction[] | null, limit: number, before?: Date) {
     return [...this.rows]
       .reverse()
-      .filter((row) => row.targetId === targetId && actions.includes(row.action))
+      .filter(
+        (row) =>
+          row.targetId === targetId &&
+          (!actions || actions.includes(row.action)) &&
+          (!before || row.at.getTime() < before.getTime()),
+      )
       .slice(0, limit);
   }
 }
