@@ -36,3 +36,6 @@ export const FULL_ACCESS_SCOPE: Readonly<Record<AccessScopeKey, boolean>> = Obje
 
 /** Role nexon gives the account owner. */
 export const OWNER_ROLE = "superadmin";
+
+/** Role nexon's /user/create gives a team member (the hotel dashboard always sends "admin", with isAdmin false). */
+export const TEAM_MEMBER_ROLE = "admin";

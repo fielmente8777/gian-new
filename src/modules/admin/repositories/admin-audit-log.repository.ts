@@ -32,8 +32,16 @@ export class AdminAuditLogRepository implements AdminAuditStore {
     return { items, nextCursor: docs.length > limit ? (items.at(-1)?.id ?? null) : null };
   }
 
-  async listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number): Promise<AdminAuditEntry[]> {
-    const docs = await AdminAuditLogModel.find({ targetId, action: { $in: [...actions] } })
+  async listForTarget(
+    targetId: string,
+    actions: readonly AdminAuditAction[] | null,
+    limit: number,
+    before?: Date,
+  ): Promise<AdminAuditEntry[]> {
+    const filter: FilterQuery<AdminAuditLogDocument> = { targetId };
+    if (actions) filter.action = { $in: [...actions] };
+    if (before) filter.at = { $lt: before };
+    const docs = await AdminAuditLogModel.find(filter)
       .sort({ _id: -1 })
       .limit(limit)
       .lean<AdminAuditLogDocument[]>()

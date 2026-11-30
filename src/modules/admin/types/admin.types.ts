@@ -58,6 +58,10 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.report_settings_changed",
   "client.team_phone_changed",
   "client.owner_phone_filled",
+  "client.team_member_added",
+  "client.team_member_updated",
+  "client.team_member_removed",
+  "client.team_welcome_sent",
   "subscription.paused",
   "subscription.resumed",
   "subscription.renewed",
@@ -265,7 +269,13 @@ export interface AdminAuditStore {
   list(query: AdminAuditQuery): Promise<AdminAuditPage>;
   findById(id: string): Promise<AdminAuditEntry | null>;
   /** Lines about one client (targetId = ndid) with these actions, newest first. */
-  listForTarget(targetId: string, actions: readonly AdminAuditAction[], limit: number): Promise<AdminAuditEntry[]>;
+  /** Lines about one target, newest first. actions null = every action; before = only lines older than this time. */
+  listForTarget(
+    targetId: string,
+    actions: readonly AdminAuditAction[] | null,
+    limit: number,
+    before?: Date,
+  ): Promise<AdminAuditEntry[]>;
 }
 
 export interface OtpChallengeStore {

@@ -18,7 +18,11 @@ import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
+import type { TeamPort } from "../team/index.js";
 import type { TradeDirectoryPort } from "../trade-directory/index.js";
+import { AdminClientTeamController } from "./controllers/admin-client-team.controller.js";
+import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
+import { AdminClientTeamService } from "./services/admin-client-team.service.js";
 import { AdminTradeDirectoryController } from "./controllers/admin-trade-directory.controller.js";
 import { AdminTradeDirectoryRoutes } from "./routes/admin-trade-directory.routes.js";
 import { AdminTradeDirectoryService } from "./services/admin-trade-directory.service.js";
@@ -125,6 +129,8 @@ export interface AdminModuleDeps {
   aiCredits: AiCreditsPort;
   /** travel agent / partner directory (trade-directory module); its routes are left out when absent (tests) */
   tradeDirectory?: TradeDirectoryPort;
+  /** hotel dashboard teams, welcome emails and the hotel activity log (team module); its routes are left out when absent (tests) */
+  team?: TeamPort;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -169,6 +175,7 @@ export class AdminModule implements AppModule {
       reminders,
       aiCredits,
       tradeDirectory,
+      team: hotelTeam,
       overrides = {},
     } = deps;
 
@@ -251,6 +258,14 @@ export class AdminModule implements AppModule {
         ),
         this.authenticate,
       ),
+      ...(hotelTeam
+        ? [
+            new AdminClientTeamRoutes(
+              new AdminClientTeamController(new AdminClientTeamService(profiles, hotelTeam, this.stores.auditLog, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
       new AdminTeamPhonesRoutes(
         new AdminTeamPhonesController(
           new AdminTeamPhonesService(profiles, users, hotelNotifications, clientTrash, audit),

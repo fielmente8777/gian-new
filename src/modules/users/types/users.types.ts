@@ -37,6 +37,31 @@ export interface CreateOwnerInput {
   legacyPasswordHash: string;
 }
 
+/** One property a team member may open, and every access flag stored for it (nexon writes all 22). */
+export interface TeamLocationInput {
+  hid: string;
+  accessScope: Record<string, boolean>;
+}
+
+/** A hotel team member, written in the shape nexon's /user/create writes. */
+export interface CreateTeamMemberInput {
+  ndid: string;
+  email: string;
+  name: string;
+  phone: string | null;
+  /** nexon's `accesskey`: SHA-256 hex of the password */
+  legacyPasswordHash: string;
+  locations: TeamLocationInput[];
+}
+
+/** What can change on a team member. The email and the tenant never change. */
+export interface TeamMemberUpdate {
+  name?: string;
+  phone?: string | null;
+  locations?: TeamLocationInput[];
+  legacyPasswordHash?: string;
+}
+
 /**
  * What other modules may do with users. Auth depends on this interface, not on the
  * users module's classes (README §3.4), so tests can pass an in-memory fake.
@@ -61,6 +86,14 @@ export interface UsersPort {
   /** Account holders (oldest admin of each tenant) with no phone stored, at most `limit`. */
   ownersWithoutPhone(limit: number): Promise<UserRecord[]>;
   createOwner(input: CreateOwnerInput): Promise<UserRecord>;
+  /** Of these emails, the ones any account already logs in with (any case), lower-cased. */
+  emailsInUse(emails: string[]): Promise<string[]>;
+  /** A team member (role admin, isAdmin false) of an existing tenant. The caller checks the email is free. */
+  createTeamMember(input: CreateTeamMemberInput): Promise<UserRecord>;
+  /** Only a team member of this tenant, never an admin or the account holder. Null when there is none. */
+  updateTeamMember(id: string, ndid: string, changes: TeamMemberUpdate): Promise<UserRecord | null>;
+  /** Deletes a team member of this tenant (never an admin). True when one was deleted. */
+  removeTeamMember(id: string, ndid: string): Promise<boolean>;
   linkGoogleAccount(id: string, googleId: string): Promise<void>;
   /** nexon's password hash (`accesskey`). Only the auth module reads or writes it. */
   getLegacyPasswordHash(id: string): Promise<string | null>;

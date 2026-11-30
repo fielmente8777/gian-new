@@ -15,6 +15,7 @@ import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-dir
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
+import { TeamModule } from "./modules/team/index.js";
 import { UsersModule } from "./modules/users/index.js";
 import { Database } from "./shared/database/database.js";
 import { EventBus } from "./shared/events/event-bus.js";
@@ -179,6 +180,19 @@ export class Container {
         },
       },
     });
+    const team = new TeamModule({
+      config: config.team,
+      logger: this.logger,
+      mailer,
+      auth: auth.authenticate,
+      users: users.port,
+      hotels: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        return profile
+          ? { hotelName: profile.hotelName, properties: profile.properties.map((p) => ({ hid: p.hid, name: p.name })) }
+          : null;
+      },
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -199,6 +213,7 @@ export class Container {
       reminders: reminders.port,
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
+      team: team.port,
     });
     superAdmins = () => admin.superAdminEmails();
 
@@ -217,6 +232,7 @@ export class Container {
       aiCredits,
       newsletter,
       tradeDirectory,
+      team,
       admin,
     ];
   }
