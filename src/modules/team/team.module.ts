@@ -84,6 +84,8 @@ export class TeamModule implements AppModule {
       welcome: RateLimiter.create({ windowMs: 60_000, limit: 30 }),
       // the dashboard batches its events; 60 calls a minute per address is far above normal use
       report: RateLimiter.create({ windowMs: 60_000, limit: 60 }),
+      // a bulk add is up to 100 people; 10 calls a minute (checks included) is plenty
+      add: RateLimiter.create({ windowMs: 60_000, limit: 10 }),
     }).router;
   }
 
