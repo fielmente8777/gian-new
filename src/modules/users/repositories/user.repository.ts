@@ -80,6 +80,37 @@ export class UserRepository {
   /** nexon writes no phone at all for Google sign-ups; some old rows hold null or "". */
   private static readonly NO_PHONE = [{ phone: { $exists: false } }, { phone: null }, { phone: /^\s*$/ }];
 
+  /** Lower-cased emails of these that some account already uses, any case. At most 200 asked at once. */
+  async emailsInUse(emails: string[]): Promise<string[]> {
+    const wanted = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))].slice(0, 200);
+    if (wanted.length === 0) return [];
+    const patterns = wanted.map((e) => new RegExp(`^${e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"));
+    const docs = await UserModel.find({ emailId: { $in: patterns } }, { emailId: 1 })
+      .limit(wanted.length * 3)
+      .lean<Pick<UserDocument, "emailId">[]>()
+      .exec();
+    return [...new Set(docs.map((d) => String(d.emailId).toLowerCase()))];
+  }
+
+  /** Team members only: an admin row (the account holder, co-owners) is never matched. */
+  private static teamMemberFilter(id: string, ndid: string) {
+    const _id = ObjectIds.parse(id);
+    return _id ? { _id, ndid, isAdmin: { $nin: [true, "true", "True"] } } : null;
+  }
+
+  async updateTeamMember(id: string, ndid: string, set: Record<string, unknown>): Promise<UserDocument | null> {
+    const filter = UserRepository.teamMemberFilter(id, ndid);
+    if (!filter) return null;
+    return UserModel.findOneAndUpdate(filter, { $set: set }, { new: true }).lean<UserDocument>().exec();
+  }
+
+  async deleteTeamMember(id: string, ndid: string): Promise<boolean> {
+    const filter = UserRepository.teamMemberFilter(id, ndid);
+    if (!filter) return false;
+    const result = await UserModel.deleteOne(filter).exec();
+    return result.deletedCount > 0;
+  }
+
   async create(doc: Omit<UserDocument, "_id">): Promise<UserDocument> {
     const created = await UserModel.create(doc);
     return created.toObject<UserDocument>();

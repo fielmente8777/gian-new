@@ -3,7 +3,14 @@ import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { appConfig } from "../../../config/app.config.js";
 import { Env } from "../../../config/env.js";
 import { FULL_ACCESS_SCOPE } from "../../users/index.js";
-import type { CreateOwnerInput, UserRecord, UsersPort } from "../../users/index.js";
+import type {
+  CreateOwnerInput,
+  CreateTeamMemberInput,
+  TeamLocationInput,
+  TeamMemberUpdate,
+  UserRecord,
+  UsersPort,
+} from "../../users/index.js";
 import { authConfig, type AuthConfig } from "../config/auth.config.js";
 import type {
   CredentialStore,
@@ -154,6 +161,60 @@ export class InMemoryUsers implements UsersPort {
 
   async setLegacyPasswordHash(id: string, hash: string) {
     this.legacyHashes.set(id, hash);
+  }
+
+  async emailsInUse(emails: string[]) {
+    const all = new Set([...this.records.values()].map((u) => u.email.toLowerCase()));
+    return [...new Set(emails.map((e) => e.trim().toLowerCase()))].filter((e) => all.has(e));
+  }
+
+  /** the stored locations as the mapper reads them: only the flags that are on */
+  private static locations(locations: TeamLocationInput[]) {
+    return locations.map((l) => ({
+      hid: l.hid,
+      scopes: Object.entries(l.accessScope)
+        .filter(([, on]) => on)
+        .map(([key]) => key)
+        .sort(),
+    }));
+  }
+
+  async createTeamMember(input: CreateTeamMemberInput) {
+    return this.add(
+      {
+        email: input.email,
+        ndid: input.ndid,
+        displayName: input.name,
+        userName: input.name,
+        phone: input.phone,
+        role: "admin",
+        isAdmin: false,
+        scopes: [],
+        locations: InMemoryUsers.locations(input.locations),
+        onboarding: false,
+      },
+      input.legacyPasswordHash,
+    );
+  }
+
+  async updateTeamMember(id: string, ndid: string, changes: TeamMemberUpdate) {
+    const user = this.records.get(id);
+    if (!user || user.ndid !== ndid || user.isAdmin) return null;
+    const next: UserRecord = {
+      ...user,
+      ...(changes.name !== undefined ? { displayName: changes.name, userName: changes.name } : {}),
+      ...(changes.phone !== undefined ? { phone: changes.phone } : {}),
+      ...(changes.locations ? { locations: InMemoryUsers.locations(changes.locations) } : {}),
+    };
+    this.records.set(id, next);
+    if (changes.legacyPasswordHash) this.legacyHashes.set(id, changes.legacyPasswordHash);
+    return next;
+  }
+
+  async removeTeamMember(id: string, ndid: string) {
+    const user = this.records.get(id);
+    if (!user || user.ndid !== ndid || user.isAdmin) return false;
+    return this.records.delete(id);
   }
 }
 
