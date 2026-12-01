@@ -61,6 +61,13 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.team_member_added",
   "client.team_member_updated",
   "client.team_member_removed",
+  // view-only logins (viewers module)
+  "client.viewer_added",
+  "client.viewer_password_reset",
+  "client.viewer_access_changed",
+  "client.viewer_enabled",
+  "client.viewer_disabled",
+  "client.viewer_removed",
   "client.team_welcome_sent",
   "subscription.paused",
   "subscription.resumed",

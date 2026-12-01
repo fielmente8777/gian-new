@@ -19,10 +19,14 @@ import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
 import type { TeamPort } from "../team/index.js";
+import type { ViewersPort } from "../viewers/index.js";
 import type { TradeDirectoryPort } from "../trade-directory/index.js";
 import { AdminClientTeamController } from "./controllers/admin-client-team.controller.js";
+import { AdminClientViewersController } from "./controllers/admin-client-viewers.controller.js";
 import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
+import { AdminClientViewersRoutes } from "./routes/admin-client-viewers.routes.js";
 import { AdminClientTeamService } from "./services/admin-client-team.service.js";
+import { AdminClientViewersService } from "./services/admin-client-viewers.service.js";
 import { AdminTradeDirectoryController } from "./controllers/admin-trade-directory.controller.js";
 import { AdminTradeDirectoryRoutes } from "./routes/admin-trade-directory.routes.js";
 import { AdminTradeDirectoryService } from "./services/admin-trade-directory.service.js";
@@ -131,6 +135,8 @@ export interface AdminModuleDeps {
   tradeDirectory?: TradeDirectoryPort;
   /** hotel dashboard teams, welcome emails and the hotel activity log (team module); its routes are left out when absent (tests) */
   team?: TeamPort;
+  /** a client's view-only logins (viewers module); its routes are left out when absent (tests) */
+  viewers?: ViewersPort;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -176,6 +182,7 @@ export class AdminModule implements AppModule {
       aiCredits,
       tradeDirectory,
       team: hotelTeam,
+      viewers,
       overrides = {},
     } = deps;
 
@@ -262,6 +269,14 @@ export class AdminModule implements AppModule {
         ? [
             new AdminClientTeamRoutes(
               new AdminClientTeamController(new AdminClientTeamService(profiles, hotelTeam, this.stores.auditLog, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...(viewers
+        ? [
+            new AdminClientViewersRoutes(
+              new AdminClientViewersController(new AdminClientViewersService(profiles, viewers, audit)),
               this.authenticate,
             ),
           ]
