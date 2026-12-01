@@ -54,6 +54,15 @@ export interface CreateTeamMemberInput {
   locations: TeamLocationInput[];
 }
 
+/** A view-only login's row in Zucks_users (see the viewers module). It can never sign in through nexon. */
+export interface CreateViewerInput {
+  ndid: string;
+  /** the internal login email, e.g. spectra.northwellness@view.invalid */
+  email: string;
+  name: string;
+  locations: TeamLocationInput[];
+}
+
 /** What can change on a team member. The email and the tenant never change. */
 export interface TeamMemberUpdate {
   name?: string;
@@ -92,6 +101,8 @@ export interface UsersPort {
   createTeamMember(input: CreateTeamMemberInput): Promise<UserRecord>;
   /** Only a team member of this tenant, never an admin or the account holder. Null when there is none. */
   updateTeamMember(id: string, ndid: string, changes: TeamMemberUpdate): Promise<UserRecord | null>;
+  /** A view-only login of an existing tenant (role "viewer"). The caller checks the email is free. */
+  createViewer(input: CreateViewerInput): Promise<UserRecord>;
   /** Deletes a team member of this tenant (never an admin). True when one was deleted. */
   removeTeamMember(id: string, ndid: string): Promise<boolean>;
   linkGoogleAccount(id: string, googleId: string): Promise<void>;

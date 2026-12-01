@@ -34,6 +34,10 @@ const schema = z
     // requests per minute per IP; 0 disables the limiter
     RATE_LIMIT_MAX: nonNegativeInt.default(300),
 
+    // false: no timed jobs at all (renewal reminders, Zoho polling, AI cost sync, Trade Directory).
+    // Set it on a developer machine that points at the live database, so it never sends reminders.
+    SCHEDULES_ENABLED: flag.default(true),
+
     // time to finish in-flight requests on SIGTERM before forcing exit
     SHUTDOWN_TIMEOUT_MS: positiveInt.default(15_000),
   })

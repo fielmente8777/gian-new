@@ -2,7 +2,7 @@ import type { Config } from "./config/index.js";
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
-import { AuthModule } from "./modules/auth/index.js";
+import { AuthModule, PasswordService } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
 import { HealthModule } from "./modules/health/index.js";
 import { ClientArchiveModule } from "./modules/client-archive/index.js";
@@ -17,6 +17,7 @@ import { ProfilesModule } from "./modules/profiles/index.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule } from "./modules/team/index.js";
 import { UsersModule } from "./modules/users/index.js";
+import { ViewersModule } from "./modules/viewers/index.js";
 import { Database } from "./shared/database/database.js";
 import { EventBus } from "./shared/events/event-bus.js";
 import { LoggerFactory, type Logger } from "./shared/logger/logger.js";
@@ -28,6 +29,11 @@ import type { AppModule } from "./shared/module/app-module.js";
  * every module wires its own classes in its *.module.ts.
  */
 export class Container {
+  /** Timed jobs run except in tests and where SCHEDULES_ENABLED=false (a laptop on the live database). */
+  static schedules(config: Config): boolean {
+    return config.app.NODE_ENV !== "test" && config.app.SCHEDULES_ENABLED;
+  }
+
   readonly logger: Logger;
   readonly database: Database;
   readonly events: EventBus;
@@ -66,7 +72,7 @@ export class Container {
       zoho: config.zoho,
       publicUrl: config.app.PUBLIC_URL,
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
-      schedule: config.app.NODE_ENV !== "test",
+      schedule: Container.schedules(config),
       auth: auth.authenticate,
       subscriptions: subscriptions.billing,
       // a paid period turns the chatbot and lead alerts back on and releases held leads
@@ -102,7 +108,7 @@ export class Container {
       mailer,
       whatsapp,
       subscriptions: subscriptions.port,
-      schedule: config.app.NODE_ENV !== "test",
+      schedule: Container.schedules(config),
       // the hotel's email and phone, and the account holder's
       recipients: async (ndid) => {
         const [profile, owner] = await Promise.all([profiles.port.findByNdid(ndid), users.port.findOwnerByNdid(ndid)]);
@@ -144,7 +150,7 @@ export class Container {
       openai: config.openai,
       recipients: () => superAdmins(),
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
-      schedule: config.app.NODE_ENV !== "test",
+      schedule: Container.schedules(config),
     });
     // Trade Directory outreach is paid from the same credit wallet as AI (ai-credits)
     const creditActor = { email: "trade-directory@system", ip: null };
@@ -156,7 +162,7 @@ export class Container {
       whatsapp,
       auth: auth.authenticate,
       publicUrl: config.app.PUBLIC_URL,
-      schedule: config.app.NODE_ENV !== "test",
+      schedule: Container.schedules(config),
       hotels: async (ndid) => {
         const profile = await profiles.port.findByNdid(ndid);
         const email = profile?.hotelEmail ?? (await users.port.findOwnerByNdid(ndid))?.email ?? null;
@@ -193,6 +199,22 @@ export class Container {
           : null;
       },
     });
+    const viewers = new ViewersModule({
+      config: config.viewers,
+      logger: this.logger,
+      auth: auth.authenticate,
+      tokens: auth.tokens,
+      backendTokens: auth.clientAccountTokens,
+      passwords: new PasswordService(config.auth.AUTH_BCRYPT_ROUNDS),
+      users: users.port,
+      hotels: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        return profile
+          ? { hotelName: profile.hotelName, properties: profile.properties.map((p) => ({ hid: p.hid, name: p.name })) }
+          : null;
+      },
+      activity: (entries) => team.port.activity.record(entries),
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -214,6 +236,7 @@ export class Container {
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
       team: team.port,
+      viewers: viewers.port,
     });
     superAdmins = () => admin.superAdminEmails();
 
@@ -233,6 +256,7 @@ export class Container {
       newsletter,
       tradeDirectory,
       team,
+      viewers,
       admin,
     ];
   }

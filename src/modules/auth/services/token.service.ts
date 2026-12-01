@@ -86,6 +86,48 @@ export class TokenService {
     return claims;
   }
 
+  /**
+   * A token for another kind of sign-in (e.g. view-only logins): same key, but its own `typ`
+   * and audience, so it never passes as an access token (verifyAccessToken checks both).
+   */
+  async signScoped(
+    typ: string,
+    subject: string,
+    claims: Record<string, unknown>,
+    options: { audience: string; ttl: string },
+  ): Promise<IssuedToken> {
+    if (typ === ACCESS_TOKEN_TYPE) throw new Error("signScoped cannot issue access tokens");
+    const now = Math.floor(Date.now() / 1000);
+    const exp = now + Duration.toSeconds(options.ttl);
+    const token = await new SignJWT({ ...claims, typ })
+      .setProtectedHeader({ alg: ALGORITHM, kid: this.config.AUTH_JWT_KEY_ID, typ: "JWT" })
+      .setSubject(subject)
+      .setIssuer(this.config.AUTH_JWT_ISSUER)
+      .setAudience(options.audience)
+      .setIssuedAt(now)
+      .setExpirationTime(exp)
+      .setJti(randomUUID())
+      .sign(this.privateKey);
+    return { token, expiresAt: new Date(exp * 1000) };
+  }
+
+  /** Checks a signScoped token: signature, issuer, audience, expiry and `typ`. Returns its claims. */
+  async verifyScoped(token: string, typ: string, audience: string): Promise<Record<string, unknown> & { sub: string }> {
+    let payload: Record<string, unknown>;
+    try {
+      ({ payload } = await jwtVerify(token, this.publicKey, {
+        algorithms: [ALGORITHM],
+        issuer: this.config.AUTH_JWT_ISSUER,
+        audience,
+        clockTolerance: 5,
+      }));
+    } catch (error) {
+      throw error instanceof errors.JWTExpired ? new TokenExpiredError() : new InvalidTokenError();
+    }
+    if (payload.typ !== typ || typeof payload.sub !== "string" || !payload.sub) throw new InvalidTokenError();
+    return payload as Record<string, unknown> & { sub: string };
+  }
+
   /** The public key set served at /.well-known/jwks.json. */
   jwks(): { keys: JWK[] } {
     return { keys: [this.publicJwk] };

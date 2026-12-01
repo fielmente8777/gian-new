@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { ACCESS_SCOPE_KEYS, type TeamLocationInput, type UserRecord, type UsersPort } from "../../users/index.js";
+import { ACCESS_SCOPE_KEYS, VIEWER_ROLE, type TeamLocationInput, type UserRecord, type UsersPort } from "../../users/index.js";
 import { TEAM_ACCESS_AREAS, TeamAccess } from "../constants/team-access.js";
 import {
   TeamMemberInvalidError,
@@ -59,7 +59,8 @@ export class TeamMembersService {
   }
 
   async members(ndid: string, properties: ClientProperty[]): Promise<TeamMemberView[]> {
-    const users = await this.users.listByNdid(ndid);
+    // view-only logins have their own screen (viewers module)
+    const users = (await this.users.listByNdid(ndid)).filter((u) => u.role !== VIEWER_ROLE);
     const ownerId = users.find((u) => u.isAdmin)?.id ?? null;
     const states = await this.welcomeStore.states(users.filter((u) => !u.isAdmin).map((u) => u.id));
     const names = new Map(properties.map((p) => [p.hid, p.name]));
@@ -220,7 +221,9 @@ export class TeamMembersService {
   /** The member by id, refusing admins (the account holder and co-owners). */
   async findMember(ndid: string, userId: string): Promise<UserRecord> {
     const member = (await this.users.listByNdid(ndid)).find((u) => u.id === userId);
-    if (!member) throw new TeamMemberNotFoundError();
+    // a view-only login is changed only through the viewers module (a password set here would
+    // give its row a nexon password)
+    if (!member || member.role === VIEWER_ROLE) throw new TeamMemberNotFoundError();
     if (member.isAdmin) throw new TeamMemberIsAdminError();
     return member;
   }

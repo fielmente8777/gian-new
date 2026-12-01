@@ -1,11 +1,12 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
-import { FULL_ACCESS_SCOPE, OWNER_ROLE, TEAM_MEMBER_ROLE } from "../constants/access-scope.js";
+import { FULL_ACCESS_SCOPE, OWNER_ROLE, TEAM_MEMBER_ROLE, VIEWER_ROLE } from "../constants/access-scope.js";
 import { UserMapper } from "../mappers/user.mapper.js";
 import type { UserRepository } from "../repositories/user.repository.js";
 import type {
   CreateOwnerInput,
   CreateTeamMemberInput,
+  CreateViewerInput,
   TeamLocationInput,
   TeamMemberUpdate,
   UserRecord,
@@ -98,6 +99,28 @@ export class UsersService implements UsersPort {
       accesskey: input.legacyPasswordHash,
       createdAt: UsersService.pythonTimestamp(new Date()),
       role: TEAM_MEMBER_ROLE,
+      isAdmin: false,
+      accessScope: {},
+      assigned_location: UsersService.locations(input.locations),
+    });
+    return UserMapper.toRecord(doc);
+  }
+
+  /**
+   * A view-only login, stored like a team member (so gian and nexon resolve its account from
+   * the email) but with role "viewer" and an `accesskey` no password matches: it can never sign
+   * in through nexon. Its password lives only in gian-new (viewer_accounts, bcrypt).
+   */
+  async createViewer(input: CreateViewerInput): Promise<UserRecord> {
+    const doc = await this.users.create({
+      ndid: input.ndid,
+      emailId: input.email,
+      phone: null,
+      displayName: input.name,
+      userName: input.name,
+      accesskey: `!viewer:${randomBytes(16).toString("hex")}`,
+      createdAt: UsersService.pythonTimestamp(new Date()),
+      role: VIEWER_ROLE,
       isAdmin: false,
       accessScope: {},
       assigned_location: UsersService.locations(input.locations),

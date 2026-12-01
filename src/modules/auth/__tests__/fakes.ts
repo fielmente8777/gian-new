@@ -6,6 +6,7 @@ import { FULL_ACCESS_SCOPE } from "../../users/index.js";
 import type {
   CreateOwnerInput,
   CreateTeamMemberInput,
+  CreateViewerInput,
   TeamLocationInput,
   TeamMemberUpdate,
   UserRecord,
@@ -177,6 +178,24 @@ export class InMemoryUsers implements UsersPort {
         .map(([key]) => key)
         .sort(),
     }));
+  }
+
+  async createViewer(input: CreateViewerInput) {
+    return this.add(
+      {
+        email: input.email,
+        ndid: input.ndid,
+        displayName: input.name,
+        userName: input.name,
+        phone: null,
+        role: "viewer",
+        isAdmin: false,
+        scopes: [],
+        locations: InMemoryUsers.locations(input.locations),
+        onboarding: false,
+      },
+      "!viewer:test",
+    );
   }
 
   async createTeamMember(input: CreateTeamMemberInput) {
