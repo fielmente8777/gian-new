@@ -9,6 +9,7 @@ import { authConfig } from "../modules/auth/config/auth.config.js";
 import { newsletterConfig } from "../modules/newsletter/config/newsletter.config.js";
 import { teamConfig } from "../modules/team/config/team.config.js";
 import { tradeDirectoryConfig } from "../modules/trade-directory/config/trade-directory.config.js";
+import { viewersConfig } from "../modules/viewers/config/viewers.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
 import { databaseConfig } from "./database.config.js";
@@ -33,6 +34,7 @@ export const configSections = {
   clientServices: clientServicesConfig,
   newsletter: newsletterConfig,
   team: teamConfig,
+  viewers: viewersConfig,
   tradeDirectory: tradeDirectoryConfig,
 } as const;
 

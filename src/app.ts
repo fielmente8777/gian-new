@@ -22,6 +22,9 @@ export interface AppDeps {
 
 export const API_PREFIX = "/api/v1";
 
+/** the view-only gateway (viewers module); limited per login there, not per address here */
+const VIEWER_GATEWAY_PATH = `${API_PREFIX}/viewer/proxy/`;
+
 /**
  * POST routes that may carry an HTML email design (Trade Directory email campaigns), and the
  * body size they allow. A design is at most 500,000 characters (trade-directory MAX_DESIGN_CHARS).
@@ -66,7 +69,8 @@ export class App {
     );
     app.use(express.urlencoded({ extended: false, limit: config.JSON_BODY_LIMIT }));
     const limiter = RateLimiter.perMinute(config.RATE_LIMIT_MAX);
-    if (limiter) app.use(limiter);
+    // the view-only gateway carries a whole dashboard's reads and has its own limit per login
+    if (limiter) app.use((req, res, next) => (req.path.startsWith(VIEWER_GATEWAY_PATH) ? next() : limiter(req, res, next)));
 
     const api = Router();
     for (const module of modules) if (module.router) api.use(module.router);

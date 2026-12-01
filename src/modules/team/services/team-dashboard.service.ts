@@ -1,3 +1,4 @@
+import { VIEWER_ROLE } from "../../users/index.js";
 import type { AuthContext } from "../../auth/index.js";
 import type { UsersPort } from "../../users/index.js";
 import { TEAM_ACCESS_AREAS, type TeamAccessAreaId } from "../constants/team-access.js";
@@ -78,7 +79,7 @@ export class TeamDashboardService {
     if (!TeamDashboardService.canManageTeam(ctx)) throw new TeamManageDeniedError();
     const member = await this.users.findByEmail(email);
     // another account's member looks the same as nobody, so nothing can be probed
-    if (!member || member.ndid !== ctx.ndid) throw new TeamMemberNotFoundError();
+    if (!member || member.ndid !== ctx.ndid || member.role === VIEWER_ROLE) throw new TeamMemberNotFoundError();
     if (member.isAdmin) throw new TeamMemberIsAdminError();
     const hotel = await this.hotels(ctx.ndid);
     const actor = await this.actor(ctx);

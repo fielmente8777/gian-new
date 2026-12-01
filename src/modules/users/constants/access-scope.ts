@@ -39,3 +39,10 @@ export const OWNER_ROLE = "superadmin";
 
 /** Role nexon's /user/create gives a team member (the hotel dashboard always sends "admin", with isAdmin false). */
 export const TEAM_MEMBER_ROLE = "admin";
+
+/**
+ * Role of a view-only login (viewers module). nexon passes `role` through /user/user-details
+ * unchanged, so the dashboard learns it without any nexon change. Such a row never signs in
+ * through nexon: its `accesskey` matches no password.
+ */
+export const VIEWER_ROLE = "viewer";
