@@ -120,12 +120,30 @@ export interface ViewerSession {
 
 /** What other modules (the admin console) may do with view-only logins. */
 export interface NewViewerInput {
-  name: string;
+  /** left out when a Login ID is given: made from it ("Ashoo Bhatnaggar") */
+  name?: string;
+  /** an email (name@company.com) or <who>.<hotel>; left out = made from the name */
   loginId?: string;
   /** typed by the person making it (8+ characters); left out = the server makes one */
   password?: string;
   /** left out = everything */
   access?: ViewerAccess;
+}
+
+/** A row of "Add several" that can't be made (rows count from 0). */
+export interface ViewerRowProblem {
+  row: number;
+  field: "name" | "loginId" | "password" | "access";
+  message: string;
+}
+
+export interface AddViewersResult {
+  /** true when nothing was made because some rows have problems (see `problems`) */
+  rejected: boolean;
+  problems: ViewerRowProblem[];
+  created: (ViewerWithPassword & { row: number })[];
+  /** rows that passed the check but failed to save (e.g. the Login ID was taken meanwhile) */
+  failed: { row: number; loginId: string | null; code: string; message: string }[];
 }
 
 export interface ViewersPort {
@@ -134,6 +152,14 @@ export interface ViewersPort {
   page(ndid: string): Promise<ViewersPage>;
   suggestLoginId(ndid: string, name: string): Promise<string>;
   create(ndid: string, input: NewViewerInput, actor: ViewerActor, ip?: string): Promise<ViewerWithPassword>;
+  /** "Add several": every row checked first (nothing made if any has a problem), then made one by one */
+  createMany(
+    ndid: string,
+    rows: NewViewerInput[],
+    options: { access?: ViewerAccess; checkOnly?: boolean },
+    actor: ViewerActor,
+    ip?: string,
+  ): Promise<AddViewersResult>;
   /** `password` typed (8+ characters), or left out for one made by the server; open sessions end */
   resetPassword(ndid: string, id: string, actor: ViewerActor, ip?: string, password?: string): Promise<ViewerWithPassword>;
   /** what the login may see; open sessions end, so the menu matches at the next sign-in */

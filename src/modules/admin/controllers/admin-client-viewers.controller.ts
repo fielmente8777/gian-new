@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
 import type {
+  AddClientViewersBody,
   ClientViewerParams,
   CreateClientViewerBody,
   ResetClientViewerPasswordBody,
@@ -11,6 +12,7 @@ import type {
 import type { ClientParams } from "../dtos/admin-clients.dto.js";
 import { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 import type { AdminClientViewersService } from "../services/admin-client-viewers.service.js";
+import type { NewViewerInput } from "../../viewers/index.js";
 
 /** A client's view-only logins: list, make (password shown once), new password, on/off, remove. */
 export class AdminClientViewersController extends BaseController {
@@ -31,10 +33,28 @@ export class AdminClientViewersController extends BaseController {
 
   async create(req: Request, res: Response): Promise<void> {
     const { ndid } = req.validated?.params as ClientParams;
-    const { name, loginId, password, access } = req.body as CreateClientViewerBody;
     const admin = AdminAuthenticateMiddleware.of(req);
-    const input = { name, ...(loginId ? { loginId } : {}), ...(password ? { password } : {}), ...(access ? { access } : {}) };
-    this.created(res, await this.viewers.create(admin, ndid, input, req.ip));
+    this.created(res, await this.viewers.create(admin, ndid, AdminClientViewersController.input(req.body as CreateClientViewerBody), req.ip));
+  }
+
+  /** "Add several": every row checked first, then made one by one. */
+  async createMany(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as ClientParams;
+    const { viewers, access, checkOnly } = req.body as AddClientViewersBody;
+    const admin = AdminAuthenticateMiddleware.of(req);
+    const options = { ...(access ? { access } : {}), checkOnly: Boolean(checkOnly) };
+    this.ok(res, await this.viewers.createMany(admin, ndid, viewers.map(AdminClientViewersController.input), options, req.ip));
+  }
+
+  /** A body row without empty fields. */
+  static input(row: CreateClientViewerBody): NewViewerInput {
+    const { name, loginId, password, access } = row;
+    return {
+      ...(name?.trim() ? { name } : {}),
+      ...(loginId?.trim() ? { loginId } : {}),
+      ...(password ? { password } : {}),
+      ...(access ? { access } : {}),
+    };
   }
 
   async resetPassword(req: Request, res: Response): Promise<void> {

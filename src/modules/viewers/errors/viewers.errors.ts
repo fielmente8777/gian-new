@@ -48,6 +48,19 @@ export class LoginIdTakenError extends ConflictError {
   }
 }
 
+/**
+ * An email Login ID that is already an Eazotel account (an owner or a team member signs in with
+ * it). The sign-in page tries the normal sign-in first, so the two would be mixed up.
+ */
+export class LoginIdHasAccountError extends ConflictError {
+  constructor(loginId: string) {
+    super(
+      `${loginId} already signs in to Eazotel with its own account. Use another email or a login ID such as name.hotel.`,
+      { code: "VIEWER_EMAIL_HAS_ACCOUNT" },
+    );
+  }
+}
+
 export class ViewerInvalidError extends BadRequestError {
   constructor(message: string) {
     super(message, { code: "VIEWER_INVALID" });
