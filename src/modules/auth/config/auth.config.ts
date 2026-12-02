@@ -51,8 +51,21 @@ const schema = z.object({
       z.array(z.string().regex(/\.apps\.googleusercontent\.com$/, "each id must end with .apps.googleusercontent.com")),
     )
     .default([]),
+  // ── email codes: every login (password, Google or code only), sign-up and password reset
+  // is finished with a 6-digit code emailed to the account's address ─────────
   AUTH_OTP_TTL_SECONDS: positiveInt.default(300),
+  // wrong codes allowed per login; asking for a new code never gives more
   AUTH_OTP_MAX_ATTEMPTS: positiveInt.default(5),
+  // wait before "send a new code" works again
+  AUTH_OTP_RESEND_SECONDS: positiveInt.default(60),
+  // codes per login, first one included
+  AUTH_OTP_MAX_SENDS: positiveInt.default(4),
+  // codes one email address can be sent in an hour, over all logins (stops mailbox flooding)
+  AUTH_OTP_MAX_PER_HOUR: positiveInt.default(10),
+  // requests that send a code (login code, Google, sign-up, reset, resend) per IP + email in 15 minutes
+  AUTH_OTP_REQUEST_LIMIT: positiveInt.default(20),
+  // wrong codes per IP in 15 minutes, over all challenges (each challenge also allows only AUTH_OTP_MAX_ATTEMPTS)
+  AUTH_OTP_VERIFY_FAILURE_LIMIT: positiveInt.default(30),
   // failed logins per IP + email in 15 minutes before 429
   AUTH_LOGIN_MAX_ATTEMPTS: positiveInt.default(10),
 

@@ -6,7 +6,15 @@ import { App } from "../../../app.js";
 import { EventBus } from "../../../shared/events/event-bus.js";
 import { AuthModule } from "../../auth/auth.module.js";
 import { LegacyTokenService } from "../../auth/services/legacy-token.service.js";
-import { FakeGoogle, InMemoryCredentials, InMemoryRefreshTokens, InMemoryUsers, testConfig } from "../../auth/__tests__/fakes.js";
+import {
+  FakeGoogle,
+  FakeMailbox,
+  InMemoryCredentials,
+  InMemoryLoginChallenges,
+  InMemoryRefreshTokens,
+  InMemoryUsers,
+  testConfig,
+} from "../../auth/__tests__/fakes.js";
 import { BillingModule } from "../billing.module.js";
 import {
   FakeBillingMailbox,
@@ -88,7 +96,13 @@ describe("billing checkout", () => {
       logger: silentLogger,
       events,
       users,
-      overrides: { credentials: new InMemoryCredentials(), refreshTokens: new InMemoryRefreshTokens(), google: new FakeGoogle() },
+      mailer: new FakeMailbox(),
+      overrides: {
+        credentials: new InMemoryCredentials(),
+        refreshTokens: new InMemoryRefreshTokens(),
+        challenges: new InMemoryLoginChallenges(),
+        google: new FakeGoogle(),
+      },
     });
     const billing = new BillingModule({
       logger: silentLogger,

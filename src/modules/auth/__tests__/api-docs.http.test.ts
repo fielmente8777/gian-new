@@ -30,6 +30,15 @@ describe("API docs (/docs, generated from the routes)", () => {
       "GET /api/v1/auth/me",
       "POST /api/v1/auth/password",
       "POST /api/v1/auth/legacy/exchange",
+      "POST /api/v1/auth/otp/request",
+      "POST /api/v1/auth/otp/verify",
+      "POST /api/v1/auth/otp/resend",
+      "POST /api/v1/auth/password/forgot",
+      "POST /api/v1/auth/password/forgot/resend",
+      "POST /api/v1/auth/password/reset",
+      "POST /api/v1/auth/logout-all",
+      "GET /api/v1/auth/sessions",
+      "DELETE /api/v1/auth/sessions/{sessionId}",
       "GET /.well-known/jwks.json",
       "POST /eazotel/ceateuser",
       "POST /user/googleauth",
@@ -45,7 +54,11 @@ describe("API docs (/docs, generated from the routes)", () => {
     const body = login.requestBody.content["application/json"].schema;
     assert.deepEqual(body.required.sort(), ["email", "password"]);
     assert.equal(body.properties.email.format, "email");
-    assert.ok(login.parameters.some((p: Spec) => p.name === "X-Client-Platform" && p.in === "header"));
+    const verify = spec.paths["/api/v1/auth/otp/verify"].post;
+    assert.ok(
+      verify.parameters.some((p: Spec) => p.name === "X-Client-Platform" && p.in === "header"),
+      "the session starts at step 2, so the platform header belongs there",
+    );
     assert.deepEqual(login.security, [], "login is public");
     assert.ok(login.responses["429"], "rate limit documented from the middleware");
     assert.ok(login.responses["400"], "validation error documented because the route has a body DTO");

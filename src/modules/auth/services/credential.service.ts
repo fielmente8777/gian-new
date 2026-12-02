@@ -51,8 +51,24 @@ export class CredentialService {
    * account is never locked out.
    */
   async setPassword(userId: string, plain: string): Promise<void> {
-    const legacyHash = this.syncLegacy ? LegacyPasswordHash.of(plain) : LegacyPasswordHash.unusable();
-    await this.credentials.upsert({ userId, passwordHash: await this.passwords.hash(plain), legacyHash });
+    const { passwordHash, legacyHash } = await this.hashesFor(plain);
+    await this.storeHashes(userId, passwordHash, legacyHash);
+  }
+
+  /**
+   * Both hashes of a password, without saving them. Sign-up keeps them on the waiting
+   * challenge (never the password itself) and saves them once the email code is right.
+   */
+  async hashesFor(plain: string): Promise<{ passwordHash: string; legacyHash: string }> {
+    return {
+      passwordHash: await this.passwords.hash(plain),
+      legacyHash: this.syncLegacy ? LegacyPasswordHash.of(plain) : LegacyPasswordHash.unusable(),
+    };
+  }
+
+  /** Saves hashes made by hashesFor: the credential first, then nexon's copy (see setPassword). */
+  async storeHashes(userId: string, passwordHash: string, legacyHash: string): Promise<void> {
+    await this.credentials.upsert({ userId, passwordHash, legacyHash });
     await this.users.setLegacyPasswordHash(userId, legacyHash);
   }
 }

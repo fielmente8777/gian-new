@@ -8,6 +8,8 @@ declare module "../../../shared/events/event-bus.js" {
     "user.registered": { userId: string; ndid: string; email: string; method: LoginMethod };
     "user.logged_in": { userId: string; ndid: string; method: LoginMethod; ip?: string; platform?: ClientPlatform };
     "user.password_changed": { userId: string };
+    /** set with an emailed code; every session of the user was ended */
+    "user.password_reset": { userId: string; ip?: string };
   }
 }
 

@@ -13,10 +13,16 @@ import type {
   UsersPort,
 } from "../../users/index.js";
 import { authConfig, type AuthConfig } from "../config/auth.config.js";
+import type { Mailer, MailMessage } from "../../../integrations/mail/mailer.js";
 import type {
+  ActiveSession,
   CredentialStore,
   GoogleIdentity,
   GoogleIdentityVerifier,
+  LoginChallenge,
+  LoginChallengeStore,
+  LoginCodeReplacement,
+  NewLoginChallenge,
   NewRefreshToken,
   RefreshTokenStore,
   RevokeReason,
@@ -252,10 +258,22 @@ export class InMemoryCredentials implements CredentialStore {
 export class InMemoryRefreshTokens implements RefreshTokenStore {
   readonly rows = new Map<string, StoredRefreshToken>();
   /** platform / device stored with each token, by token hash */
-  readonly clients = new Map<string, { platform?: string; deviceId?: string }>();
+  readonly clients = new Map<
+    string,
+    { platform?: string; deviceId?: string; ip?: string; userAgent?: string; createdAt: Date }
+  >();
+  private clock = 0;
 
   async create(token: NewRefreshToken) {
-    this.clients.set(token.tokenHash, { platform: token.platform, deviceId: token.deviceId });
+    // strictly increasing times, so "latest token" is well defined like in MongoDB
+    const createdAt = new Date(Date.now() + this.clock++);
+    this.clients.set(token.tokenHash, {
+      platform: token.platform,
+      deviceId: token.deviceId,
+      ip: token.ip,
+      userAgent: token.userAgent,
+      createdAt,
+    });
     this.rows.set(token.tokenHash, {
       tokenHash: token.tokenHash,
       familyId: token.familyId,
@@ -296,10 +314,135 @@ export class InMemoryRefreshTokens implements RefreshTokenStore {
     }
   }
 
+  /** Same rules as the aggregation in RefreshTokenRepository.listActive. */
+  async listActive(userId: string, audience: string, now: Date, limit: number): Promise<ActiveSession[]> {
+    const families = new Map<string, { hash: string; row: StoredRefreshToken }[]>();
+    for (const [hash, row] of this.rows) {
+      if (row.userId !== userId || row.audience !== audience) continue;
+      families.set(row.familyId, [...(families.get(row.familyId) ?? []), { hash, row }]);
+    }
+    const sessions: ActiveSession[] = [];
+    for (const [familyId, tokens] of families) {
+      if (!tokens.some(({ row }) => !row.revokedAt && row.expiresAt > now)) continue;
+      const withTimes = tokens.map((t) => ({ ...t, client: this.clients.get(t.hash)! }));
+      withTimes.sort((a, b) => b.client.createdAt.getTime() - a.client.createdAt.getTime());
+      const latest = withTimes[0]!;
+      sessions.push({
+        sessionId: familyId,
+        platform: (latest.client.platform as ActiveSession["platform"] | undefined) ?? "web",
+        deviceId: latest.client.deviceId ?? null,
+        ip: latest.client.ip ?? null,
+        userAgent: latest.client.userAgent ?? null,
+        startedAt: withTimes.at(-1)!.client.createdAt,
+        lastActiveAt: latest.client.createdAt,
+        expiresAt: new Date(Math.max(...tokens.map((t) => t.row.expiresAt.getTime()))),
+      });
+    }
+    return sessions.sort((a, b) => b.lastActiveAt.getTime() - a.lastActiveAt.getTime()).slice(0, limit);
+  }
+
+  async revokeFamilyOfUser(familyId: string, userId: string, reason: RevokeReason) {
+    let changed = false;
+    for (const row of this.rows.values()) {
+      if (row.familyId === familyId && row.userId === userId && !row.revokedAt) {
+        Object.assign(row, { revokedAt: new Date(), revokedReason: reason });
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   /** Pretend a token was revoked long ago (to step past the parallel-refresh grace window). */
   age(tokenHash: string, ms: number) {
     const row = this.rows.get(tokenHash);
     if (row?.revokedAt) row.revokedAt = new Date(row.revokedAt.getTime() - ms);
+  }
+}
+
+/** auth_login_challenges in memory, with the same atomic rules as LoginChallengeRepository. */
+export class InMemoryLoginChallenges implements LoginChallengeStore {
+  readonly rows = new Map<string, LoginChallenge & { createdAt: Date }>();
+
+  async create(challenge: NewLoginChallenge) {
+    this.rows.set(challenge.id, {
+      ...challenge,
+      attempts: 0,
+      sends: 1,
+      consumedAt: null,
+      createdAt: challenge.lastSentAt,
+    });
+  }
+
+  async find(id: string) {
+    const row = this.rows.get(id);
+    if (!row) return null;
+    const { createdAt: _createdAt, ...challenge } = row;
+    return { ...challenge, signup: challenge.signup ? { ...challenge.signup } : null };
+  }
+
+  async recordAttempt(id: string, maxAttempts: number) {
+    const row = this.rows.get(id);
+    if (!row || row.consumedAt || row.attempts >= maxAttempts) return false;
+    row.attempts += 1;
+    return true;
+  }
+
+  async consume(id: string, at: Date) {
+    const row = this.rows.get(id);
+    if (!row || row.consumedAt) return false;
+    row.consumedAt = at;
+    return true;
+  }
+
+  async replaceCode(id: string, code: LoginCodeReplacement, sentBefore: Date, maxSends: number, now: Date) {
+    const row = this.rows.get(id);
+    if (!row || row.consumedAt || row.expiresAt <= now || row.lastSentAt > sentBefore || row.sends >= maxSends)
+      return false;
+    Object.assign(row, code, { sends: row.sends + 1 });
+    return true;
+  }
+
+  async delete(id: string) {
+    this.rows.delete(id);
+  }
+
+  async sendsSince(email: string, since: Date) {
+    let total = 0;
+    for (const row of this.rows.values()) if (row.email === email && row.createdAt >= since) total += row.sends;
+    return total;
+  }
+
+  /** Move a challenge back in time (to step past the resend wait, the expiry or the hour). */
+  age(id: string, ms: number) {
+    const row = this.rows.get(id);
+    if (!row) return;
+    row.lastSentAt = new Date(row.lastSentAt.getTime() - ms);
+    row.expiresAt = new Date(row.expiresAt.getTime() - ms);
+    row.createdAt = new Date(row.createdAt.getTime() - ms);
+  }
+}
+
+/** Keeps every email instead of sending it. */
+export class FakeMailbox implements Mailer {
+  readonly sent: MailMessage[] = [];
+  readonly delivers = true;
+  failing = false;
+
+  async send(message: MailMessage) {
+    if (this.failing) throw new Error("smtp down");
+    this.sent.push(message);
+  }
+
+  /** The code in the most recent email to this address (or to anyone). */
+  codeFor(to?: string): string {
+    const mail = [...this.sent].reverse().find((m) => !to || m.to === to.toLowerCase());
+    const code = /\b(\d{6})\b/.exec(mail?.text ?? "")?.[1];
+    if (!code) throw new Error(`no email with a code${to ? ` to ${to}` : ""}`);
+    return code;
+  }
+
+  countTo(to: string): number {
+    return this.sent.filter((m) => m.to === to.toLowerCase()).length;
   }
 }
 

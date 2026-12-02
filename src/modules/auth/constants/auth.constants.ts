@@ -13,6 +13,15 @@ export const REFRESH_REUSE_GRACE_MS = 10_000;
 /** Window for AUTH_LOGIN_MAX_ATTEMPTS. */
 export const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60_000;
 
+/** Digits in an emailed login code. */
+export const LOGIN_CODE_DIGITS = 6;
+
+/** Window for AUTH_OTP_MAX_PER_HOUR. */
+export const LOGIN_CODE_HOURLY_WINDOW_MS = 60 * 60_000;
+
+/** Most sessions GET /auth/sessions lists (a user rarely has more than a few devices). */
+export const MAX_LISTED_SESSIONS = 50;
+
 /** Value of the `typ` claim in access tokens; anything else is rejected. */
 export const ACCESS_TOKEN_TYPE = "access";
 

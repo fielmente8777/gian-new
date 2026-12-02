@@ -64,7 +64,13 @@ export class Container {
         return { to: to ? [to] : [], hotelName: profile?.hotelName ?? null };
       },
     });
-    const auth = new AuthModule({ config: config.auth, logger: this.logger, events: this.events, users: users.port });
+    const auth = new AuthModule({
+      config: config.auth,
+      logger: this.logger,
+      events: this.events,
+      users: users.port,
+      mailer,
+    });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,

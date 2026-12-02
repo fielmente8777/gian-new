@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { REFRESH_REUSE_GRACE_MS, REFRESH_TOKEN_BYTES } from "../constants/auth.constants.js";
 import { InvalidRefreshTokenError, RefreshInProgressError, RefreshTokenReuseError } from "../errors/auth.errors.js";
-import type { ClientInfo, IssuedToken, RefreshTokenStore, RevokeReason } from "../types/auth.types.js";
+import type { ActiveSession, ClientInfo, IssuedToken, RefreshTokenStore, RevokeReason } from "../types/auth.types.js";
 
 const DAY_MS = 86_400_000;
 
@@ -110,6 +110,16 @@ export class RefreshTokenService {
 
   async revokeAllForUser(userId: string, reason: RevokeReason, exceptFamilyId?: string): Promise<void> {
     await this.store.revokeAllForUser(userId, reason, exceptFamilyId);
+  }
+
+  /** The user's signed-in devices (refresh-token families still usable), newest activity first. */
+  listActive(userId: string, limit: number): Promise<ActiveSession[]> {
+    return this.store.listActive(userId, this.audience, this.now(), limit);
+  }
+
+  /** Ends one of the user's sessions. False when the user has no active session with this id. */
+  revokeSessionOfUser(userId: string, familyId: string, reason: RevokeReason): Promise<boolean> {
+    return this.store.revokeFamilyOfUser(familyId, userId, reason);
   }
 
   static hash(token: string): string {

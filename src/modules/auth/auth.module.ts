@@ -1,6 +1,7 @@
 import type { Router } from "express";
 
 import { GoogleIdTokenVerifier } from "../../integrations/google/google-id-token.verifier.js";
+import type { Mailer } from "../../integrations/mail/mailer.js";
 import type { EventBus } from "../../shared/events/event-bus.js";
 import type { Logger } from "../../shared/logger/logger.js";
 import { RateLimiter } from "../../shared/middlewares/rate-limit.middleware.js";
@@ -16,12 +17,16 @@ import { RefreshCookie } from "./controllers/refresh-cookie.js";
 import { AuthLegacyMapper } from "./mappers/auth.legacy.mapper.js";
 import { AuthenticateMiddleware } from "./middlewares/authenticate.middleware.js";
 import { CredentialRepository } from "./repositories/credential.repository.js";
+import { LoginChallengeRepository } from "./repositories/login-challenge.repository.js";
 import { RefreshTokenRepository } from "./repositories/refresh-token.repository.js";
 import { AuthLegacyRoutes } from "./routes/auth.legacy.routes.js";
 import { AuthRoutes } from "./routes/auth.routes.js";
 import { JwksRoutes } from "./routes/jwks.routes.js";
 import { AuthService } from "./services/auth.service.js";
 import { CredentialService } from "./services/credential.service.js";
+import { LoginCodeMailer } from "./services/login-code.mailer.js";
+import { LoginCodeService } from "./services/login-code.service.js";
+import { LoginFlowService } from "./services/login-flow.service.js";
 import { LegacyTokenService } from "./services/legacy-token.service.js";
 import { PasswordService } from "./services/password.service.js";
 import { RefreshTokenService } from "./services/refresh-token.service.js";
@@ -34,17 +39,25 @@ import { GoogleStrategy } from "./strategies/google.strategy.js";
 import { LegacyTokenStrategy } from "./strategies/legacy-token.strategy.js";
 import { PasswordStrategy } from "./strategies/password.strategy.js";
 import type { TokenStrategy } from "./strategies/token.strategy.js";
-import type { CredentialStore, GoogleIdentityVerifier, RefreshTokenStore } from "./types/auth.types.js";
+import type {
+  CredentialStore,
+  GoogleIdentityVerifier,
+  LoginChallengeStore,
+  RefreshTokenStore,
+} from "./types/auth.types.js";
 
 export interface AuthModuleDeps {
   config: AuthConfig;
   logger: Logger;
   events: EventBus;
   users: UsersPort;
+  /** sends the login, sign-up and password-reset codes */
+  mailer: Mailer;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     credentials?: CredentialStore;
     refreshTokens?: RefreshTokenStore;
+    challenges?: LoginChallengeStore;
     google?: GoogleIdentityVerifier | null;
   };
 }
@@ -65,15 +78,20 @@ export class AuthModule implements AppModule {
   readonly authenticate: AuthenticateMiddleware;
   readonly tokens: TokenService;
 
-  private readonly stores: { credentials: CredentialStore; refreshTokens: RefreshTokenStore };
+  private readonly stores: {
+    credentials: CredentialStore;
+    refreshTokens: RefreshTokenStore;
+    challenges: LoginChallengeStore;
+  };
 
   constructor(private readonly deps: AuthModuleDeps) {
-    const { config, logger, events, users, overrides = {} } = deps;
+    const { config, logger, events, users, mailer, overrides = {} } = deps;
 
     // storage
     this.stores = {
       credentials: overrides.credentials ?? new CredentialRepository(),
       refreshTokens: overrides.refreshTokens ?? new RefreshTokenRepository(),
+      challenges: overrides.challenges ?? new LoginChallengeRepository(),
     };
     const google =
       overrides.google !== undefined
@@ -101,14 +119,24 @@ export class AuthModule implements AppModule {
     );
     const sessions = new SessionService(this.tokens, refreshTokens, users, staffPolicy);
     this.clientAccountTokens = new ClientAccountTokens(legacyTokens, Duration.toSeconds(config.AUTH_IMPERSONATION_TTL));
-    const auth = new AuthService(
-      users,
-      new PasswordStrategy(users, credentials, passwords),
-      new GoogleStrategy(users, google, staffPolicy),
-      credentials,
-      sessions,
-      events,
+    const passwordLogin = new PasswordStrategy(users, credentials, passwords);
+    const googleLogin = new GoogleStrategy(users, google, staffPolicy);
+    // the old nexon login paths: one step, no code (old clients cannot show a code screen)
+    const auth = new AuthService(users, passwordLogin, googleLogin, credentials, sessions, events);
+    // the new API: every login, sign-up and password reset ends with an emailed code
+    const codes = new LoginCodeService(
+      this.stores.challenges,
+      new LoginCodeMailer(mailer),
+      {
+        ttlSeconds: config.AUTH_OTP_TTL_SECONDS,
+        maxAttempts: config.AUTH_OTP_MAX_ATTEMPTS,
+        resendSeconds: config.AUTH_OTP_RESEND_SECONDS,
+        maxSends: config.AUTH_OTP_MAX_SENDS,
+        maxPerHour: config.AUTH_OTP_MAX_PER_HOUR,
+      },
+      logger,
     );
+    const flow = new LoginFlowService(users, passwordLogin, googleLogin, credentials, codes, sessions, events);
 
     // request authentication: our tokens always, old nexon tokens while the secret is set
     const strategies: TokenStrategy[] = [new AccessTokenStrategy(this.tokens)];
@@ -128,10 +156,26 @@ export class AuthModule implements AppModule {
         onLimit,
       });
 
+    const emailOrChallenge = (req: { body?: Record<string, unknown> }) =>
+      String(req.body?.email ?? req.body?.challengeId ?? "")
+        .trim()
+        .toLowerCase();
     this.router = new AuthRoutes(
-      new AuthController(auth, sessions, new RefreshCookie(config)),
+      new AuthController(auth, flow, sessions, new RefreshCookie(config)),
       this.authenticate,
-      loginLimit(),
+      {
+        login: loginLimit(),
+        codes: RateLimiter.create({
+          windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+          limit: config.AUTH_OTP_REQUEST_LIMIT,
+          key: emailOrChallenge,
+        }),
+        verify: RateLimiter.create({
+          windowMs: LOGIN_ATTEMPT_WINDOW_MS,
+          limit: config.AUTH_OTP_VERIFY_FAILURE_LIMIT,
+          skipSuccessfulRequests: true,
+        }),
+      },
     ).router;
     this.rootRouter = new JwksRoutes(new JwksController(this.tokens)).router;
 
@@ -150,9 +194,10 @@ export class AuthModule implements AppModule {
 
   /** Builds the indexes of the module's own collections (new, small: safe to run on every start). */
   async init(): Promise<void> {
-    const { credentials, refreshTokens } = this.stores;
+    const { credentials, refreshTokens, challenges } = this.stores;
     if (credentials instanceof CredentialRepository) await credentials.ensureIndexes();
     if (refreshTokens instanceof RefreshTokenRepository) await refreshTokens.ensureIndexes();
+    if (challenges instanceof LoginChallengeRepository) await challenges.ensureIndexes();
     this.deps.logger.debug("auth indexes ready");
   }
 }
