@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import type { UserRecord, UsersPort } from "../../users/index.js";
-import { AccountInactiveError, InvalidRefreshTokenError } from "../errors/auth.errors.js";
+import { MAX_LISTED_SESSIONS } from "../constants/auth.constants.js";
+import { AccountInactiveError, InvalidRefreshTokenError, SessionNotFoundError } from "../errors/auth.errors.js";
 import { AuthContext } from "../types/auth-context.js";
-import type { ClientInfo, Session } from "../types/auth.types.js";
+import type { ActiveSession, ClientInfo, RevokeReason, Session } from "../types/auth.types.js";
+
+export interface SessionSummary extends ActiveSession {
+  /** the session of the request that asked */
+  current: boolean;
+}
 import type { RefreshTokenService } from "./refresh-token.service.js";
 import type { StaffPolicy } from "./staff.policy.js";
 import type { TokenService } from "./token.service.js";
@@ -54,5 +60,26 @@ export class SessionService {
   /** Logs the user out everywhere except the given session (after a password change). */
   async endOthers(userId: string, keepSessionId: string | null): Promise<void> {
     await this.refreshTokens.revokeAllForUser(userId, "password_changed", keepSessionId ?? undefined);
+  }
+
+  /** Logs the user out of every device, this one included. */
+  async endAll(userId: string, reason: Extract<RevokeReason, "logout_all" | "password_reset">): Promise<void> {
+    await this.refreshTokens.revokeAllForUser(userId, reason);
+  }
+
+  /** The devices the user is signed in on; `current` marks the one asking. */
+  async list(userId: string, currentSessionId: string | null): Promise<SessionSummary[]> {
+    const sessions = await this.refreshTokens.listActive(userId, MAX_LISTED_SESSIONS);
+    return sessions.map((s) => ({ ...s, current: s.sessionId === currentSessionId }));
+  }
+
+  /**
+   * Signs one device out. Its refresh token stops working at once; an access token it already
+   * holds keeps working until it expires (AUTH_ACCESS_TTL, 15 minutes by default).
+   */
+  async endOne(userId: string, sessionId: string): Promise<void> {
+    if (!(await this.refreshTokens.revokeSessionOfUser(userId, sessionId, "session_ended"))) {
+      throw new SessionNotFoundError();
+    }
   }
 }

@@ -1,4 +1,4 @@
-import type { UsersPort } from "../../users/index.js";
+import type { UserRecord, UsersPort } from "../../users/index.js";
 import { GoogleLoginDisabledError, InvalidGoogleTokenError } from "../errors/auth.errors.js";
 import { LegacyPasswordHash } from "../services/legacy-password-hash.js";
 import type { StaffPolicy } from "../services/staff.policy.js";
@@ -9,11 +9,21 @@ export interface GoogleLoginInput {
   idToken: string;
 }
 
+/** Who Google says this is, and the account with that email if there is one. Nothing is written. */
+export interface GoogleIdentification {
+  identity: GoogleIdentity;
+  user: UserRecord | null;
+  staff: boolean;
+}
+
 /**
  * "Sign in with Google" (dashboard button, Android/iOS sign-in). Like nexon: an unknown
  * email becomes a new account owner, starting with the default password "Eazotel@123", which
  * the hotel can change after logging in. Unlike nexon: the email must be verified by Google.
  * A verified email on a staff domain (eazotel.com, fielmente.com) makes the session staff.
+ *
+ * The new API uses `identify` (then the emailed code; the account is created only after it).
+ * `authenticate` does everything at once, for the old nexon path /user/googleauth.
  */
 export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
   readonly method = "google";
@@ -24,7 +34,7 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
     private readonly staffPolicy: StaffPolicy,
   ) {}
 
-  async authenticate({ idToken }: GoogleLoginInput): Promise<LoginResult> {
+  async identify({ idToken }: GoogleLoginInput): Promise<GoogleIdentification> {
     if (!this.verifier) throw new GoogleLoginDisabledError();
 
     let identity: GoogleIdentity;
@@ -34,9 +44,15 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
       throw new InvalidGoogleTokenError();
     }
     if (!identity.emailVerified) throw new InvalidGoogleTokenError();
-    const staff = this.staffPolicy.isStaffGoogleLogin(identity);
+    return {
+      identity,
+      user: await this.users.findByEmail(identity.email),
+      staff: this.staffPolicy.isStaffGoogleLogin(identity),
+    };
+  }
 
-    const existing = await this.users.findByEmail(identity.email);
+  async authenticate(input: GoogleLoginInput): Promise<LoginResult> {
+    const { identity, user: existing, staff } = await this.identify(input);
     if (existing) {
       if (existing.googleId !== identity.sub) await this.users.linkGoogleAccount(existing.id, identity.sub);
       return { user: { ...existing, googleId: identity.sub }, created: false, staff };
@@ -44,10 +60,15 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
 
     const user = await this.users.createOwner({
       email: identity.email,
-      name: identity.name ?? identity.email.split("@")[0] ?? identity.email,
+      name: GoogleStrategy.displayName(identity),
       googleId: identity.sub,
       legacyPasswordHash: LegacyPasswordHash.googleDefault,
     });
     return { user, created: true, staff };
+  }
+
+  /** Google's name, else the part of the email before "@". */
+  static displayName(identity: GoogleIdentity): string {
+    return identity.name?.trim() || identity.email.split("@")[0] || identity.email;
   }
 }

@@ -3,9 +3,22 @@ import type { RequestHandler } from "express";
 import type { HeaderDoc } from "../../../shared/docs/route-doc.js";
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthController } from "../controllers/auth.controller.js";
-import { meResponseSchema, sessionResponseSchema } from "../dtos/auth-response.dto.js";
+import {
+  meResponseSchema,
+  pendingLoginSchema,
+  resetCodeSchema,
+  sessionListSchema,
+  sessionResponseSchema,
+} from "../dtos/auth-response.dto.js";
 import { ChangePasswordDto } from "../dtos/change-password.dto.js";
 import { GoogleLoginDto } from "../dtos/google-login.dto.js";
+import {
+  RequestCodeDto,
+  ResendCodeDto,
+  ResetPasswordDto,
+  SessionParamsDto,
+  VerifyCodeDto,
+} from "../dtos/login-code.dto.js";
 import { LoginDto } from "../dtos/login.dto.js";
 import { RefreshDto } from "../dtos/refresh.dto.js";
 import { RegisterDto } from "../dtos/register.dto.js";
@@ -21,63 +34,183 @@ const CLIENT_HEADERS: HeaderDoc[] = [
 ];
 
 const SESSION = { schema: sessionResponseSchema, description: "Signed in. Web: refresh token set as httpOnly cookie" };
+const PENDING = {
+  schema: pendingLoginSchema,
+  description: "A 6-digit code was emailed. No session yet: send `challengeId` + `code` to POST /auth/otp/verify",
+};
+const CODE_ERRORS = { 429: "OTP_HOURLY_LIMIT", 503: "OTP_SEND_FAILED" };
+
+/** Middlewares for the routes, built by AuthModule. */
+export interface AuthRouteLimits {
+  /** failed logins per IP + email (wrong passwords) */
+  login: RequestHandler;
+  /** every code request per IP + email (codes, sign-ups, resets) */
+  codes: RequestHandler;
+  /** wrong codes per IP (on top of the per-challenge attempt limit) */
+  verify: RequestHandler;
+}
 
 /** /api/v1/auth/* (dashboard and mobile app) */
 export class AuthRoutes extends BaseRoutes {
-  constructor(c: AuthController, auth: AuthenticateMiddleware, loginLimit: RequestHandler) {
+  constructor(c: AuthController, auth: AuthenticateMiddleware, limits: AuthRouteLimits) {
     super("/auth", { tag: "Auth" });
 
+    // ── step 1: prove who you are; a code is emailed ────────────────────────
     this.post(
       "/login",
       {
-        summary: "Log in with email and password",
+        summary: "Step 1: email and password",
+        description: "A right password emails a 6-digit code. The session starts at POST /auth/otp/verify.",
         body: LoginDto,
-        headers: CLIENT_HEADERS,
-        response: SESSION,
-        errors: { 401: "INVALID_CREDENTIALS", 403: "ACCOUNT_INACTIVE" },
+        response: PENDING,
+        errors: { 401: "INVALID_CREDENTIALS", 403: "ACCOUNT_INACTIVE, ACCOUNT_NOT_READY", ...CODE_ERRORS },
       },
-      loginLimit,
+      limits.login,
       c.login,
     );
     this.post(
-      "/register",
+      "/otp/request",
       {
-        summary: "Create a new hotel account (owner)",
-        description: "Creates the owner user with full access and a new tenant (ndid), then signs in.",
-        body: RegisterDto,
-        headers: CLIENT_HEADERS,
-        response: { ...SESSION, status: 201 },
-        errors: { 409: "EMAIL_TAKEN" },
+        summary: "Step 1: email me a code (no password)",
+        description:
+          "Emails a 6-digit code to the account. The answer is the same whether or not the email has an account, " +
+          "so it cannot be used to find out who is a client.",
+        body: RequestCodeDto,
+        response: PENDING,
+        errors: CODE_ERRORS,
       },
-      loginLimit,
-      c.register,
+      limits.codes,
+      c.requestCode,
     );
     this.post(
       "/google",
       {
-        summary: "Sign in with Google",
+        summary: "Step 1: sign in with Google",
         description:
           "Send the Google ID token (web button `credential`, or Android Credential Manager with `serverClientId` = web client id). " +
-          "An unknown email creates a new owner account (201). A verified @eazotel.com / @fielmente.com email signs in as staff.",
+          "A code is emailed to the Google address. An unknown email becomes a new owner account once the code is entered " +
+          "(`isNewAccount: true`). A verified @eazotel.com / @fielmente.com email signs in as staff.",
         body: GoogleLoginDto,
-        headers: CLIENT_HEADERS,
-        response: SESSION,
-        errors: { 401: "GOOGLE_TOKEN_INVALID", 403: "ACCOUNT_INACTIVE", 503: "GOOGLE_LOGIN_DISABLED" },
+        response: PENDING,
+        errors: {
+          401: "GOOGLE_TOKEN_INVALID",
+          403: "ACCOUNT_INACTIVE, ACCOUNT_NOT_READY",
+          429: "OTP_HOURLY_LIMIT",
+          503: "GOOGLE_LOGIN_DISABLED, OTP_SEND_FAILED",
+        },
       },
-      loginLimit,
+      limits.codes,
       c.loginWithGoogle,
     );
+    this.post(
+      "/register",
+      {
+        summary: "Step 1: sign up a new hotel account (owner)",
+        description:
+          "Emails a code to confirm the address. The owner account (full access, new ndid) is created only when " +
+          "the code is entered at POST /auth/otp/verify, which answers 201.",
+        body: RegisterDto,
+        response: PENDING,
+        errors: { 409: "EMAIL_TAKEN", ...CODE_ERRORS },
+      },
+      limits.codes,
+      c.register,
+    );
+    this.post(
+      "/otp/resend",
+      {
+        summary: "Email a new code",
+        description: "The old code stops working. Wrong attempts already made still count.",
+        body: ResendCodeDto,
+        response: PENDING,
+        errors: { 400: "OTP_EXPIRED", 429: "OTP_RESEND_UNAVAILABLE, OTP_HOURLY_LIMIT", 503: "OTP_SEND_FAILED" },
+      },
+      limits.codes,
+      c.resendCode,
+    );
+
+    // ── step 2: the code starts the session ─────────────────────────────────
+    this.post(
+      "/otp/verify",
+      {
+        summary: "Step 2: enter the emailed code",
+        description:
+          "Starts the session: returns the access token and sets the httpOnly refresh cookie (mobile: refresh token " +
+          "in the body). 201 when the code created the account.",
+        body: VerifyCodeDto,
+        headers: CLIENT_HEADERS,
+        response: SESSION,
+        errors: {
+          400: "OTP_EXPIRED",
+          401: "OTP_INVALID",
+          403: "ACCOUNT_INACTIVE, ACCOUNT_NOT_READY",
+          409: "EMAIL_TAKEN",
+          429: "OTP_ATTEMPTS_EXCEEDED",
+        },
+      },
+      limits.verify,
+      c.verifyCode,
+    );
+
+    // ── forgotten password ─────────────────────────────────────────────────
+    this.post(
+      "/password/forgot",
+      {
+        summary: "Forgot password: email a reset code",
+        description: "Same answer whether or not the email has an account.",
+        body: RequestCodeDto,
+        response: { schema: resetCodeSchema },
+        errors: CODE_ERRORS,
+      },
+      limits.codes,
+      c.forgotPassword,
+    );
+    this.post(
+      "/password/forgot/resend",
+      {
+        summary: "Email a new reset code",
+        body: ResendCodeDto,
+        response: { schema: resetCodeSchema },
+        errors: { 400: "OTP_EXPIRED", 429: "OTP_RESEND_UNAVAILABLE, OTP_HOURLY_LIMIT", 503: "OTP_SEND_FAILED" },
+      },
+      limits.codes,
+      c.resendResetCode,
+    );
+    this.post(
+      "/password/reset",
+      {
+        summary: "Set a new password with the reset code",
+        description: "Every device is signed out. Sign in again with the new password.",
+        body: ResetPasswordDto,
+        response: { status: 204 },
+        errors: {
+          400: "OTP_EXPIRED",
+          401: "OTP_INVALID",
+          403: "ACCOUNT_INACTIVE",
+          429: "OTP_ATTEMPTS_EXCEEDED",
+        },
+      },
+      limits.verify,
+      c.resetPassword,
+    );
+
+    // ── sessions ───────────────────────────────────────────────────────────
     this.post(
       "/refresh",
       {
         summary: "Get a new access token",
         description:
-          "Web: send nothing, the cookie is used and rotated. Mobile: send `{ refreshToken }`, get the new one in the body.",
+          "Web: send nothing, the cookie is used and rotated. Mobile: send `{ refreshToken }`, get the new one in the body. " +
+          "No code is needed.",
         body: RefreshDto,
         refreshCookie: true,
         headers: CLIENT_HEADERS,
         response: { schema: sessionResponseSchema },
-        errors: { 401: "REFRESH_TOKEN_INVALID, REFRESH_TOKEN_REUSED (session revoked)" },
+        errors: {
+          401: "REFRESH_TOKEN_INVALID, REFRESH_TOKEN_REUSED (session revoked)",
+          403: "ACCOUNT_INACTIVE",
+          409: "REFRESH_IN_PROGRESS (retry in a moment)",
+        },
       },
       c.refresh,
     );
@@ -86,7 +219,40 @@ export class AuthRoutes extends BaseRoutes {
       { summary: "Log out this device", body: RefreshDto, refreshCookie: true, response: { status: 204 } },
       c.logout,
     );
+    this.post(
+      "/logout-all",
+      {
+        summary: "Log out of every device, this one included",
+        description: "Access tokens already handed out keep working until they expire (15 minutes).",
+        response: { status: 204 },
+        errors: { 403: "NOT_ALLOWED_WHILE_SWITCHED" },
+      },
+      auth.require(),
+      c.logoutAll,
+    );
+    this.get(
+      "/sessions",
+      {
+        summary: "Devices you are signed in on",
+        response: { schema: sessionListSchema },
+        errors: { 403: "NOT_ALLOWED_WHILE_SWITCHED" },
+      },
+      auth.require(),
+      c.listSessions,
+    );
+    this.delete(
+      "/sessions/:sessionId",
+      {
+        summary: "Sign one device out",
+        params: SessionParamsDto,
+        response: { status: 204 },
+        errors: { 403: "NOT_ALLOWED_WHILE_SWITCHED", 404: "SESSION_NOT_FOUND" },
+      },
+      auth.require(),
+      c.endSession,
+    );
 
+    // ── the signed-in user ─────────────────────────────────────────────────
     this.get("/me", { summary: "The signed-in user", response: { schema: meResponseSchema } }, auth.require(), c.me);
     this.post(
       "/password",
@@ -95,7 +261,7 @@ export class AuthRoutes extends BaseRoutes {
         description: "Other devices are logged out; this one stays signed in.",
         body: ChangePasswordDto,
         response: { status: 204 },
-        errors: { 401: "CURRENT_PASSWORD_INVALID" },
+        errors: { 401: "CURRENT_PASSWORD_INVALID", 403: "NOT_ALLOWED_WHILE_SWITCHED" },
       },
       auth.require(),
       c.changePassword,

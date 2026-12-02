@@ -10,7 +10,13 @@ import { appConfig } from "../../../config/app.config.js";
 import { Env } from "../../../config/env.js";
 import { EventBus } from "../../../shared/events/event-bus.js";
 import { AuthModule, authConfig } from "../../auth/index.js";
-import { FakeGoogle, InMemoryCredentials, InMemoryRefreshTokens, InMemoryUsers } from "../../auth/__tests__/fakes.js";
+import {
+  FakeGoogle,
+  InMemoryCredentials,
+  InMemoryLoginChallenges,
+  InMemoryRefreshTokens,
+  InMemoryUsers,
+} from "../../auth/__tests__/fakes.js";
 import { TestBillingPort } from "../../billing/__tests__/fakes.js";
 import { TestReminders } from "../../renewal-reminders/__tests__/fakes.js";
 import { TestAiCredits } from "../../ai-credits/__tests__/fakes.js";
@@ -42,6 +48,8 @@ describe("admin login", () => {
   const admins = new InMemoryAdmins();
   const challenges = new InMemoryChallenges();
   const mailbox = new FakeMailbox();
+  // hotel login codes go to their own mailbox, so they never mix with the admin codes
+  const hotelMailbox = new FakeMailbox();
   const users = new InMemoryUsers();
   const events: { name: string; reason?: string }[] = [];
 
@@ -89,7 +97,13 @@ describe("admin login", () => {
       logger,
       events: bus,
       users,
-      overrides: { credentials: new InMemoryCredentials(), refreshTokens, google },
+      mailer: hotelMailbox,
+      overrides: {
+        credentials: new InMemoryCredentials(),
+        refreshTokens,
+        challenges: new InMemoryLoginChallenges(),
+        google,
+      },
     });
     const admin = new AdminModule({
       config: config.admin,
@@ -367,8 +381,17 @@ describe("admin login", () => {
 
   describe("kept apart from hotel accounts", () => {
     it("a hotel token is refused on the admin API, even from a staff domain", async () => {
-      const hotel = await json(await post("/api/v1/auth/google", { idToken: idToken("gm@sunrise-hotel.test") }));
-      const staffDomain = await json(await post("/api/v1/auth/google", { idToken: idToken("boss@eazotel.com") }));
+      const hotelSignIn = async (email: string) => {
+        const started = await json(await post("/api/v1/auth/google", { idToken: idToken(email) }));
+        const res = await post("/api/v1/auth/otp/verify", {
+          challengeId: started.data.challengeId,
+          code: hotelMailbox.lastCode,
+        });
+        assert.ok(res.status === 200 || res.status === 201, `hotel sign-in answered ${res.status}`);
+        return json(res);
+      };
+      const hotel = await hotelSignIn("gm@sunrise-hotel.test");
+      const staffDomain = await hotelSignIn("boss@eazotel.com");
       for (const session of [hotel, staffDomain]) {
         const res = await get("/api/v1/admin/auth/me", session.data.accessToken);
         assert.equal(res.status, 401);

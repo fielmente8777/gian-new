@@ -1,7 +1,10 @@
 import {
+  BadRequestError,
   ConflictError,
   ForbiddenError,
+  NotFoundError,
   ServiceUnavailableError,
+  TooManyRequestsError,
   UnauthorizedError,
 } from "../../../shared/errors/http-errors.js";
 
@@ -89,5 +92,54 @@ export class EmailTakenError extends ConflictError {
 export class GoogleLoginDisabledError extends ServiceUnavailableError {
   constructor() {
     super("Google sign-in is not configured", { code: "GOOGLE_LOGIN_DISABLED" });
+  }
+}
+
+// ── emailed codes (login, sign-up, password reset) ──────────────────────────
+
+export class OtpInvalidError extends UnauthorizedError {
+  constructor(readonly attemptsLeft: number) {
+    super(`That code is not correct. ${attemptsLeft} ${attemptsLeft === 1 ? "attempt" : "attempts"} left.`, {
+      code: "OTP_INVALID",
+      details: [{ field: "code", message: "Code is not correct" }],
+    });
+  }
+}
+
+/** Unknown, used, expired, or meant for another step (a reset code sent to the login check). */
+export class OtpExpiredError extends BadRequestError {
+  constructor() {
+    super("This code has expired or was already used. Please start again.", { code: "OTP_EXPIRED" });
+  }
+}
+
+export class OtpAttemptsExceededError extends TooManyRequestsError {
+  constructor() {
+    super("Too many wrong codes. Please start again.", { code: "OTP_ATTEMPTS_EXCEEDED" });
+  }
+}
+
+export class OtpResendUnavailableError extends TooManyRequestsError {
+  constructor() {
+    super("A new code cannot be sent yet. Wait a moment, or start again.", { code: "OTP_RESEND_UNAVAILABLE" });
+  }
+}
+
+/** AUTH_OTP_MAX_PER_HOUR reached for this email address. */
+export class OtpHourlyLimitError extends TooManyRequestsError {
+  constructor() {
+    super("Too many codes were sent to this email. Please try again in an hour.", { code: "OTP_HOURLY_LIMIT" });
+  }
+}
+
+export class OtpSendFailedError extends ServiceUnavailableError {
+  constructor(cause: unknown) {
+    super("The code could not be emailed. Please try again.", { code: "OTP_SEND_FAILED", cause });
+  }
+}
+
+export class SessionNotFoundError extends NotFoundError {
+  constructor() {
+    super("No active session with this id", { code: "SESSION_NOT_FOUND" });
   }
 }

@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 import type { UserRecord } from "../../users/index.js";
+import type { IssuedCode } from "../services/login-code.service.js";
+import type { PendingLogin } from "../services/login-flow.service.js";
+import type { SessionSummary } from "../services/session.service.js";
 import type { AuthContext } from "../types/auth-context.js";
 import type { Session } from "../types/auth.types.js";
 
@@ -50,6 +53,32 @@ export const meResponseSchema = authUserSchema.extend({
     .meta({ description: "set while a staff member works inside this account" }),
 });
 
+export const pendingLoginSchema = z.object({
+  challengeId: z.string().meta({ description: "send it back with the code to POST /auth/otp/verify" }),
+  purpose: z.enum(["login", "register", "password_reset"]),
+  sentTo: z.string().meta({ description: "where the code went, partly hidden", example: "ow***@hotel.com" }),
+  expiresAt: z.iso.datetime().meta({ description: "the code stops working after this" }),
+  resendAfterSeconds: z.number().int().meta({ description: "wait this long before POST /auth/otp/resend" }),
+  isNewAccount: z
+    .boolean()
+    .meta({ description: "the code will create the account (sign-up, or Google with a new email)" }),
+});
+
+export const resetCodeSchema = pendingLoginSchema.omit({ isNewAccount: true });
+
+export const sessionSummarySchema = z.object({
+  sessionId: z.string(),
+  current: z.boolean().meta({ description: "the session making this request" }),
+  platform: z.enum(["web", "android", "ios"]),
+  deviceId: z.string().nullable(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  startedAt: z.iso.datetime(),
+  lastActiveAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+});
+export const sessionListSchema = z.array(sessionSummarySchema);
+
 export const jwksSchema = z.object({
   keys: z.array(
     z.object({ kty: z.string(), kid: z.string(), alg: z.string(), use: z.string(), n: z.string(), e: z.string() }),
@@ -59,6 +88,43 @@ export const jwksSchema = z.object({
 export type AuthUserResponse = z.infer<typeof authUserSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type MeResponse = z.infer<typeof meResponseSchema>;
+export type PendingLoginResponse = z.infer<typeof pendingLoginSchema>;
+export type ResetCodeResponse = z.infer<typeof resetCodeSchema>;
+export type SessionSummaryResponse = z.infer<typeof sessionSummarySchema>;
+
+export class PendingLoginDto {
+  static from(pending: PendingLogin): PendingLoginResponse {
+    return { ...ResetCodeDto.from(pending), isNewAccount: pending.isNewAccount };
+  }
+}
+
+export class ResetCodeDto {
+  static from(issued: IssuedCode): ResetCodeResponse {
+    return {
+      challengeId: issued.challengeId,
+      purpose: issued.purpose,
+      sentTo: issued.sentTo,
+      expiresAt: issued.expiresAt.toISOString(),
+      resendAfterSeconds: issued.resendAfterSeconds,
+    };
+  }
+}
+
+export class SessionListDto {
+  static from(sessions: SessionSummary[]): SessionSummaryResponse[] {
+    return sessions.map((s) => ({
+      sessionId: s.sessionId,
+      current: s.current,
+      platform: s.platform,
+      deviceId: s.deviceId,
+      ip: s.ip,
+      userAgent: s.userAgent,
+      startedAt: s.startedAt.toISOString(),
+      lastActiveAt: s.lastActiveAt.toISOString(),
+      expiresAt: s.expiresAt.toISOString(),
+    }));
+  }
+}
 
 export class AuthUserDto {
   static from(user: UserRecord): AuthUserResponse {
