@@ -4,15 +4,20 @@ import type { ActivityActor } from "../../team/index.js";
 import { ACCESS_SCOPE_KEYS, type TeamLocationInput, type UsersPort } from "../../users/index.js";
 import { AREA_EXTRA_FLAGS, VIEWER_AREA_IDS, VIEWER_AREAS, type ViewerAreaId } from "../constants/viewer-areas.js";
 import {
+  EMAIL_AT_MARK,
+  LOGIN_EMAIL_PATTERN,
   LOGIN_ID_MAX,
   LOGIN_ID_MIN,
   LOGIN_ID_PATTERN,
+  MAX_VIEWERS_PER_ADD,
   MAX_VIEWERS_PER_CLIENT,
   PASSWORD_ALPHABET,
   PASSWORD_LENGTH,
   VIEWER_EMAIL_DOMAIN,
 } from "../constants/viewer-login.js";
+import { AppError } from "../../../shared/errors/app-error.js";
 import {
+  LoginIdHasAccountError,
   LoginIdTakenError,
   TooManyViewersError,
   ViewerInvalidError,
@@ -20,8 +25,10 @@ import {
 } from "../errors/viewers.errors.js";
 import type {
   ActivityRecorder,
+  AddViewersResult,
   HotelLookup,
   NewViewerInput,
+  ViewerRowProblem,
   ViewerAccess,
   ViewerAccount,
   ViewerAccountStore,
@@ -86,17 +93,41 @@ export class ViewerAccountsService implements ViewersPort {
     return value.trim().toLowerCase();
   }
 
-  /** null when fine, else what is wrong (shown to the person typing it). */
+  /** An email-shaped Login ID (name@company.com) rather than a short one (spectra.northwellness). */
+  static isEmailLoginId(loginId: string): boolean {
+    return loginId.includes("@");
+  }
+
+  /** null when fine, else what is wrong (shown to the person typing it). Expects a normalized ID. */
   static loginIdProblem(loginId: string): string | null {
     if (loginId.length < LOGIN_ID_MIN || loginId.length > LOGIN_ID_MAX)
       return `The login ID must be ${LOGIN_ID_MIN} to ${LOGIN_ID_MAX} characters`;
+    if (ViewerAccountsService.isEmailLoginId(loginId)) {
+      if (!LOGIN_EMAIL_PATTERN.test(loginId)) return "This is not a valid email address, e.g. name@company.com";
+      return null;
+    }
     if (!LOGIN_ID_PATTERN.test(loginId))
-      return "Use two parts joined by a dot, with only letters, digits and hyphens, e.g. spectra.northwellness";
+      return "Use an email address (name@company.com) or two words joined by a dot with only letters, digits and hyphens (spectra.northwellness)";
     return null;
   }
 
+  /** The Zucks_users email of a Login ID: never a real mailbox (see constants/viewer-login.ts). */
   static emailOf(loginId: string): string {
-    return `${loginId}@${VIEWER_EMAIL_DOMAIN}`;
+    return `${loginId.replace("@", EMAIL_AT_MARK)}@${VIEWER_EMAIL_DOMAIN}`;
+  }
+
+  /**
+   * A name for a login made without one: "ashoo.bhatnaggar@spectrahospitality.com" ->
+   * "Ashoo Bhatnaggar", "spectra.northwellness" -> "Spectra".
+   */
+  static nameFor(loginId: string): string {
+    const head = ViewerAccountsService.isEmailLoginId(loginId) ? loginId.split("@")[0]! : loginId.split(".")[0]!;
+    const words = head
+      .split(/[._+%'-]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+    const name = words.join(" ").slice(0, 60).trim();
+    return name.length >= 2 ? name : loginId.slice(0, 60);
   }
 
   /** 14 characters from an alphabet without look-alikes (0/O, 1/l/I). */
@@ -201,20 +232,26 @@ export class ViewerAccountsService implements ViewersPort {
     return free;
   }
 
+  /**
+   * One login. `name` may be left out when a Login ID is given (it is made from the ID); a Login
+   * ID left out is made from the name (<who>.<hotel>).
+   */
   async create(ndid: string, input: NewViewerInput, actor: ViewerActor, ip?: string): Promise<ViewerWithPassword> {
-    const name = input.name.trim().replace(/\s+/g, " ");
+    const typedId = input.loginId?.trim() ? ViewerAccountsService.normalizeLoginId(input.loginId) : null;
+    if (typedId) {
+      const problem = ViewerAccountsService.loginIdProblem(typedId);
+      if (problem) throw new ViewerInvalidError(problem);
+    }
+    const name = ViewerAccountsService.cleanName(input.name, typedId);
     if (name.length < 2 || name.length > 60) throw new ViewerInvalidError("The name must be 2 to 60 characters");
     const hotel = await this.hotels(ndid);
     if (!hotel) throw new ViewerInvalidError("This client has no profile yet");
     if ((await this.store.listByNdid(ndid)).length >= MAX_VIEWERS_PER_CLIENT) throw new TooManyViewersError(MAX_VIEWERS_PER_CLIENT);
     const access = ViewerAccountsService.cleanAccess(input.access, hotel.properties);
 
-    const loginId = input.loginId?.trim()
-      ? ViewerAccountsService.normalizeLoginId(input.loginId)
-      : await this.suggestLoginId(ndid, name);
-    const problem = ViewerAccountsService.loginIdProblem(loginId);
-    if (problem) throw new ViewerInvalidError(problem);
+    const loginId = typedId ?? (await this.suggestLoginId(ndid, name));
     if ((await this.takenOf([loginId])).length) throw new LoginIdTakenError(loginId);
+    if (await this.hasOwnAccount(loginId)) throw new LoginIdHasAccountError(loginId);
 
     const { password, generated } = this.passwordFor(input.password);
     const passwordHash = await this.passwords.hash(password);
@@ -249,6 +286,50 @@ export class ViewerAccountsService implements ViewersPort {
       access: ViewerAccountsService.describeAccess(access, hotel.properties),
     });
     return { viewer: ViewerAccountsService.view(account), password: generated ? password : null };
+  }
+
+  /**
+   * "Add several": checks every row first; when any row has a problem nothing is made and every
+   * problem is returned (so the table can mark them all at once); checkOnly stops after the check.
+   * Then makes one login at a time; a row that fails meanwhile (its Login ID was taken in another
+   * tab) never stops the others. `access` is for every row that has none of its own.
+   */
+  async createMany(
+    ndid: string,
+    rows: NewViewerInput[],
+    options: { access?: ViewerAccess; checkOnly?: boolean },
+    actor: ViewerActor,
+    ip?: string,
+  ): Promise<AddViewersResult> {
+    if (rows.length === 0) throw new ViewerInvalidError("Add at least one login");
+    if (rows.length > MAX_VIEWERS_PER_ADD) throw new ViewerInvalidError(`At most ${MAX_VIEWERS_PER_ADD} logins at a time`);
+    const hotel = await this.hotels(ndid);
+    if (!hotel) throw new ViewerInvalidError("This client has no profile yet");
+    const existing = (await this.store.listByNdid(ndid)).length;
+    if (existing + rows.length > MAX_VIEWERS_PER_CLIENT) {
+      const room = Math.max(0, MAX_VIEWERS_PER_CLIENT - existing);
+      throw new ViewerInvalidError(
+        `A client can have at most ${MAX_VIEWERS_PER_CLIENT} view-only logins: ${existing} made, room for ${room} more`,
+      );
+    }
+
+    const problems = await this.check(rows, options.access, hotel.properties);
+    if (problems.length || options.checkOnly) return { rejected: problems.length > 0, problems, created: [], failed: [] };
+
+    const result: AddViewersResult = { rejected: false, problems: [], created: [], failed: [] };
+    for (const [row, input] of rows.entries()) {
+      const loginId = input.loginId?.trim() ? ViewerAccountsService.normalizeLoginId(input.loginId) : null;
+      const access = input.access ?? options.access;
+      try {
+        const made = await this.create(ndid, { ...input, ...(access ? { access } : {}) }, actor, ip);
+        result.created.push({ row, ...made });
+      } catch (error) {
+        const code = error instanceof AppError ? error.code : "VIEWER_SAVE_FAILED";
+        const message = error instanceof Error ? error.message : "Could not save";
+        result.failed.push({ row, loginId, code, message });
+      }
+    }
+    return result;
   }
 
   async resetPassword(ndid: string, id: string, actor: ViewerActor, ip?: string, typed?: string): Promise<ViewerWithPassword> {
@@ -310,6 +391,73 @@ export class ViewerAccountsService implements ViewersPort {
   }
 
   // ---- helpers ----
+
+  /** The name typed (spaces tidied), else one made from the Login ID; "" when neither. */
+  private static cleanName(name: string | undefined, loginId: string | null): string {
+    const typed = (name ?? "").trim().replace(/\s+/g, " ");
+    if (typed) return typed;
+    return loginId ? ViewerAccountsService.nameFor(loginId) : "";
+  }
+
+  /** Every problem of an "Add several", row by row (rows count from 0). */
+  private async check(
+    rows: NewViewerInput[],
+    access: ViewerAccess | undefined,
+    properties: { hid: string }[],
+  ): Promise<ViewerRowProblem[]> {
+    const problems: ViewerRowProblem[] = [];
+    const seen = new Map<string, number>();
+    const ids: { row: number; loginId: string }[] = [];
+    for (const [row, input] of rows.entries()) {
+      const loginId = input.loginId?.trim() ? ViewerAccountsService.normalizeLoginId(input.loginId) : null;
+      if (loginId) {
+        const problem = ViewerAccountsService.loginIdProblem(loginId);
+        const first = seen.get(loginId);
+        if (problem) problems.push({ row, field: "loginId", message: problem });
+        else if (first !== undefined) problems.push({ row, field: "loginId", message: `Same login ID as row ${first + 1}` });
+        else {
+          seen.set(loginId, row);
+          ids.push({ row, loginId });
+        }
+      }
+      const name = ViewerAccountsService.cleanName(input.name, loginId);
+      if (!name) problems.push({ row, field: "name", message: "Give a name or a login ID" });
+      else if (name.length < 2 || name.length > 60) problems.push({ row, field: "name", message: "The name must be 2 to 60 characters" });
+      if (input.password) {
+        const problem = ViewerAccountsService.passwordProblem(input.password);
+        if (problem) problems.push({ row, field: "password", message: problem });
+      }
+      try {
+        ViewerAccountsService.cleanAccess(input.access ?? access, properties);
+      } catch (error) {
+        problems.push({ row, field: "access", message: error instanceof Error ? error.message : "Check what it can see" });
+      }
+    }
+    if (ids.length) {
+      const taken = new Set(await this.takenOf(ids.map((i) => i.loginId)));
+      const owned = new Set(await this.ownAccounts(ids.map((i) => i.loginId)));
+      for (const { row, loginId } of ids) {
+        if (taken.has(loginId)) problems.push({ row, field: "loginId", message: `The login ID ${loginId} is already used` });
+        else if (owned.has(loginId)) problems.push({ row, field: "loginId", message: new LoginIdHasAccountError(loginId).message });
+      }
+    }
+    return problems.sort((a, b) => a.row - b.row);
+  }
+
+  /**
+   * An email Login ID that is already a real Eazotel account's email (an owner or team member).
+   * Refused: the sign-in page tries the normal sign-in first, so the two would be mixed up.
+   */
+  private async hasOwnAccount(loginId: string): Promise<boolean> {
+    return (await this.ownAccounts([loginId])).length > 0;
+  }
+
+  private async ownAccounts(loginIds: string[]): Promise<string[]> {
+    const emails = loginIds.filter((id) => ViewerAccountsService.isEmailLoginId(id));
+    if (!emails.length) return [];
+    const inUse = new Set((await this.users.emailsInUse(emails)).map((e) => e.toLowerCase()));
+    return emails.filter((e) => inUse.has(e));
+  }
 
   /** "All properties · Leads, Calls" — short words for the activity log. */
   static describeAccess(access: ViewerAccess, properties: { hid: string; name: string | null }[]): string {
