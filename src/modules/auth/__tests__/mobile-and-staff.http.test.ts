@@ -18,8 +18,7 @@ describe("mobile app (X-Client-Platform: android)", () => {
   after(() => app.close());
 
   it("login returns the refresh token in the body and sets no cookie", async () => {
-    const res = await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "app-pass" }, ANDROID);
-    assert.equal(res.status, 200);
+    const res = await app.signIn("owner@hotel.test", "app-pass", ANDROID);
     assert.equal(cookieOf(res), undefined);
     const { data } = await readJson(res);
     assert.ok(data.refreshToken.length > 20);
@@ -27,9 +26,7 @@ describe("mobile app (X-Client-Platform: android)", () => {
   });
 
   it("refresh and logout take the token from the body; a replayed token kills the session", async () => {
-    const login = (
-      await readJson(app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "app-pass" }, ANDROID))
-    ).data;
+    const login = (await readJson(app.signIn("owner@hotel.test", "app-pass", ANDROID))).data;
 
     const refreshed = await app.post("/api/v1/auth/refresh", { refreshToken: login.refreshToken }, ANDROID);
     assert.equal(refreshed.status, 200);
@@ -43,8 +40,9 @@ describe("mobile app (X-Client-Platform: android)", () => {
 
   it("stores the platform and device with the session", async () => {
     app.refreshTokens.clients.clear();
-    await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "app-pass" }, ANDROID);
-    assert.deepEqual([...app.refreshTokens.clients.values()], [{ platform: "android", deviceId: "pixel-8-abc123" }]);
+    await app.signIn("owner@hotel.test", "app-pass", ANDROID);
+    const stored = [...app.refreshTokens.clients.values()].map(({ platform, deviceId }) => ({ platform, deviceId }));
+    assert.deepEqual(stored, [{ platform: "android", deviceId: "pixel-8-abc123" }]);
   });
 
   it("an old nexon token (what the current app has) still works on the new API", async () => {
@@ -65,16 +63,17 @@ describe("staff (Eazotel + Fielmente team) on the hotel API", () => {
   });
   after(() => app.close());
 
-  const googleLogin = async (email: string) =>
-    (await readJson(app.post("/api/v1/auth/google", { idToken: `google:${email}:sub-${email}` }))).data;
+  /** Both steps: Google, then the emailed code. */
+  const googleLogin = async (email: string) => {
+    const started = (await readJson(app.post("/api/v1/auth/google", { idToken: `google:${email}:sub-${email}` }))).data;
+    return (await readJson(app.verify(started.challengeId, email))).data;
+  };
 
   it("Google sign-in on @eazotel.com and @fielmente.com is flagged staff; other domains and password logins are not", async () => {
     assert.equal((await googleLogin("dev@eazotel.com")).isStaff, true);
     assert.equal((await googleLogin("someone@gmail.com")).isStaff, false);
     assert.equal(decodeJwt((await googleLogin("ops@fielmente.com")).accessToken).staff, true);
-    const { data } = await readJson(
-      app.post("/api/v1/auth/login", { email: "dev@eazotel.com", password: "staff-pass" }),
-    );
+    const { data } = await readJson(app.signIn("dev@eazotel.com", "staff-pass"));
     assert.equal(data.isStaff, false);
   });
 

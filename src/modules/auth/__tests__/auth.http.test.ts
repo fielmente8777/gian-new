@@ -15,8 +15,17 @@ describe("auth over HTTP", () => {
   after(() => app.close());
 
   describe("new API /api/v1/auth", () => {
-    it("login with a nexon password: access token in the body, refresh token only in an httpOnly cookie", async () => {
-      const res = await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "nexon-pass" });
+    it("login is two steps: the password emails a code, the code gives the session (refresh token only in an httpOnly cookie)", async () => {
+      const step1 = await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "nexon-pass" });
+      assert.equal(step1.status, 200);
+      const pending = (await readJson(step1)).data;
+      assert.equal(pending.purpose, "login");
+      assert.equal(pending.sentTo, "ow***@hotel.test");
+      assert.equal(pending.isNewAccount, false);
+      assert.equal("accessToken" in pending, false, "no session before the code");
+      assert.equal(cookieOf(step1), undefined);
+
+      const res = await app.verify(pending.challengeId, "owner@hotel.test");
       assert.equal(res.status, 200);
       const body = await readJson(res);
       assert.equal(body.success, true);
@@ -29,13 +38,15 @@ describe("auth over HTTP", () => {
         assert.ok(cookie.includes(part), `${part} in ${cookie}`);
     });
 
-    it("wrong password → 401 INVALID_CREDENTIALS in the standard error envelope", async () => {
+    it("wrong password → 401 INVALID_CREDENTIALS in the standard error envelope, and no code is sent", async () => {
+      const before = app.mailbox.sent.length;
       const res = await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "nope" });
       assert.equal(res.status, 401);
       const body = await readJson(res);
       assert.equal(body.success, false);
       assert.equal(body.error.code, "INVALID_CREDENTIALS");
       assert.equal(body.error.requestId, res.headers.get("x-request-id"));
+      assert.equal(app.mailbox.sent.length, before);
     });
 
     it("invalid body → 400 VALIDATION_FAILED with field details", async () => {
@@ -47,9 +58,7 @@ describe("auth over HTTP", () => {
     });
 
     it("/me accepts our access token and an old nexon token, rejects none", async () => {
-      const login = await readJson(
-        app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "nexon-pass" }),
-      );
+      const login = await readJson(app.signIn("owner@hotel.test", "nexon-pass"));
       const withAccess = await fetch(`${app.base}/api/v1/auth/me`, {
         headers: { authorization: `Bearer ${login.data.accessToken}` },
       });
@@ -67,12 +76,14 @@ describe("auth over HTTP", () => {
       assert.equal((await readJson(without)).error.code, "TOKEN_MISSING");
     });
 
-    it("refresh rotates the cookie; an old cookie whose replacement was used later kills the session", async () => {
-      const login = await app.post("/api/v1/auth/login", { email: "owner@hotel.test", password: "nexon-pass" });
+    it("refresh rotates the cookie without a new code; an old cookie whose replacement was used later kills the session", async () => {
+      const login = await app.signIn("owner@hotel.test", "nexon-pass");
       const first = cookieValue(cookieOf(login));
+      const mails = app.mailbox.sent.length;
 
       const refreshed = await fetch(`${app.base}/api/v1/auth/refresh`, { method: "POST", headers: { cookie: first } });
       assert.equal(refreshed.status, 200);
+      assert.equal(app.mailbox.sent.length, mails, "refreshing never asks for a code");
       const second = cookieValue(cookieOf(refreshed));
       assert.notEqual(second, first);
 
@@ -90,13 +101,26 @@ describe("auth over HTTP", () => {
       assert.equal(afterTheft.status, 401);
     });
 
-    it("register → 201 + session; same email again → 409 EMAIL_TAKEN (any letter case)", async () => {
-      const res = await app.post("/api/v1/auth/register", {
+    it("register: the account is created only by the code (201); same email again → 409 EMAIL_TAKEN (any letter case)", async () => {
+      const step1 = await app.post("/api/v1/auth/register", {
         email: "new@hotel.test",
         password: "long-enough-1",
         name: "New Hotel",
       });
+      assert.equal(step1.status, 200);
+      const pending = (await readJson(step1)).data;
+      assert.equal(pending.purpose, "register");
+      assert.equal(pending.isNewAccount, true);
+      assert.equal(await app.users.findByEmail("new@hotel.test"), null, "no account before the code");
+
+      const res = await app.verify(pending.challengeId, "new@hotel.test");
       assert.equal(res.status, 201);
+      const { data } = await readJson(res);
+      assert.equal(data.user.email, "new@hotel.test");
+      assert.equal(data.user.name, "New Hotel");
+      assert.equal(data.user.isAdmin, true);
+      assert.ok(data.user.ndid);
+
       const again = await app.post("/api/v1/auth/register", {
         email: "NEW@hotel.test",
         password: "long-enough-1",
@@ -104,12 +128,17 @@ describe("auth over HTTP", () => {
       });
       assert.equal(again.status, 409);
       assert.equal((await readJson(again)).error.code, "EMAIL_TAKEN");
+
+      // the password chosen at sign-up works, and so does nexon's copy of it
+      await app.signIn("new@hotel.test", "long-enough-1");
+      const user = await app.users.findByEmail("new@hotel.test");
+      assert.equal(app.users.legacyHashes.get(user!.id), LegacyPasswordHash.of("long-enough-1"));
     });
 
     it("change password logs out other sessions but keeps this one", async () => {
-      await app.post("/api/v1/auth/register", { email: "pw@hotel.test", password: "first-pass-1", name: "Pw" });
-      const other = await app.post("/api/v1/auth/login", { email: "pw@hotel.test", password: "first-pass-1" });
-      const mine = await app.post("/api/v1/auth/login", { email: "pw@hotel.test", password: "first-pass-1" });
+      await app.signUp("pw@hotel.test", "first-pass-1", "Pw");
+      const other = await app.signIn("pw@hotel.test", "first-pass-1");
+      const mine = await app.signIn("pw@hotel.test", "first-pass-1");
       const token = (await readJson(mine)).data.accessToken;
 
       const res = await app.post(
@@ -129,20 +158,25 @@ describe("auth over HTTP", () => {
         headers: { cookie: cookieValue(cookieOf(mine)) },
       });
       assert.equal(myRefresh.status, 200);
-      assert.equal(
-        (await app.post("/api/v1/auth/login", { email: "pw@hotel.test", password: "second-pass-2" })).status,
-        200,
-      );
+      await app.signIn("pw@hotel.test", "second-pass-2");
     });
 
-    it("Google: unverified email refused; new email creates an owner (201)", async () => {
+    it("Google: unverified email refused; a new email becomes an owner only after the code (201), then signs in (200)", async () => {
       assert.equal(
         (await app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1:unverified" })).status,
         401,
       );
-      const res = await app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1" });
-      assert.equal(res.status, 201);
-      assert.equal((await app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1" })).status, 200);
+      const first = (await readJson(app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1" }))).data;
+      assert.equal(first.isNewAccount, true);
+      assert.equal(await app.users.findByEmail("g1@hotel.test"), null, "no account before the code");
+      assert.equal((await app.verify(first.challengeId, "g1@hotel.test")).status, 201);
+      const created = await app.users.findByEmail("g1@hotel.test");
+      assert.equal(created?.googleId, "sub-1");
+      assert.equal(app.users.legacyHashes.get(created!.id), LegacyPasswordHash.googleDefault);
+
+      const second = (await readJson(app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1" }))).data;
+      assert.equal(second.isNewAccount, false);
+      assert.equal((await app.verify(second.challengeId, "g1@hotel.test")).status, 200);
     });
 
     it("legacy exchange: a nexon token becomes a new session", async () => {

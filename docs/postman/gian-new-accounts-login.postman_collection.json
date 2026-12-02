@@ -1,0 +1,1778 @@
+{
+  "info": {
+    "_postman_id": "6bd78075-34bd-5198-8c4c-066912838698",
+    "name": "Eazotel API - Accounts & Login (gian-new)",
+    "description": "Every hotel login takes two steps: step 1 (password, Google, or 'email me a code') emails a 6-digit code; step 2 (/auth/otp/verify) checks it and starts the session.\n\nHow to use: pick the environment, set `email` to an inbox you can read (use a new one for each full run, e.g. you+run5@gmail.com, because folder 1 signs it up). After each step 1, put the code from the email into the collection variable `otpCode` and send step 2. On a local server without SMTP the code is printed in the server log (\"DEV EMAIL, NOT SENT\").\n\nRun the folders 1 to 9 in order. Codes resend after 60 s on a real server (folder 4).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Sign up (new hotel owner)",
+      "item": [
+        {
+          "name": "Step 1 - register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            },
+            "description": "Emails a code. Nothing is created yet.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"name\": \"{{name}}\",\n  \"phone\": \"9876543210\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose register\", () => pm.expect(d.purpose).to.eql(\"register\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount true\", () => pm.expect(d.isNewAccount).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code (creates the account)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "201: the code created the account and started the session.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 201\", () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"web: no refresh token in the body (httpOnly cookie)\", () => pm.expect(d).to.not.have.property(\"refreshToken\"));",
+                  "pm.test(\"new owner with full access\", () => { pm.expect(d.user.isAdmin).to.eql(true); pm.expect(d.user.ndid).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same email again - 409 EMAIL_TAKEN",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "register"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"name\": \"{{name}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 409\", () => pm.response.to.have.status(409));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code EMAIL_TAKEN\", () => pm.expect(body.error.code).to.eql(\"EMAIL_TAKEN\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "2. Log in with password + code",
+      "item": [
+        {
+          "name": "Step 1 - email and password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"web: no refresh token in the body (httpOnly cookie)\", () => pm.expect(d).to.not.have.property(\"refreshToken\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "3. Log in with a code only (no password)",
+      "item": [
+        {
+          "name": "Step 1 - email me a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "request"]
+            },
+            "description": "Same answer for an email with no account (nothing is sent then).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"web: no refresh token in the body (httpOnly cookie)\", () => pm.expect(d).to.not.have.property(\"refreshToken\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "4. Send the code again",
+      "item": [
+        {
+          "name": "Step 1 - email me a code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "request"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resend too early - 429 OTP_RESEND_UNAVAILABLE",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/resend",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "resend"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 429\", () => pm.response.to.have.status(429));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code OTP_RESEND_UNAVAILABLE\", () => pm.expect(body.error.code).to.eql(\"OTP_RESEND_UNAVAILABLE\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resend after the wait (60 s on a real server)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/resend",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "resend"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the NEW code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"web: no refresh token in the body (httpOnly cookie)\", () => pm.expect(d).to.not.have.property(\"refreshToken\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "5. Account and devices",
+      "item": [
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "me"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"the signed-in user\", () => pm.expect(d.email).to.eql(pm.variables.get(\"email\").toLowerCase()));",
+                  "pm.test(\"not staff, not switched\", () => { pm.expect(d.isStaff).to.eql(false); pm.expect(d.switchedBy).to.eql(null); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "My devices (sessions)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/sessions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "sessions"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json().data;",
+                  "pm.test(\"several sessions, exactly one is this one\", () => { pm.expect(list.length).to.be.above(1); pm.expect(list.filter((s) => s.current).length).to.eql(1); });",
+                  "pm.test(\"newest activity first\", () => pm.expect(Date.parse(list[0].lastActiveAt)).to.be.at.least(Date.parse(list[list.length - 1].lastActiveAt)));",
+                  "const other = list.find((s) => !s.current);",
+                  "pm.collectionVariables.set(\"sessionId\", other.sessionId);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Sign one other device out",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/sessions/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "sessions", "{{sessionId}}"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test(\"status 204\", () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same device again - 404 SESSION_NOT_FOUND",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/sessions/{{sessionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "sessions", "{{sessionId}}"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 404\", () => pm.response.to.have.status(404));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code SESSION_NOT_FOUND\", () => pm.expect(body.error.code).to.eql(\"SESSION_NOT_FOUND\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh (web: uses the cookie, no code needed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "Postman sends the ez_rt cookie it got at step 2, like a browser.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"new access token\", () => pm.expect(d.accessToken).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "6. Forgot password",
+      "item": [
+        {
+          "name": "Step 1 - email me a reset code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password/forgot",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "password", "forgot"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose password_reset\", () => pm.expect(d.purpose).to.eql(\"password_reset\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - set the new password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password/reset",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "password", "reset"]
+            },
+            "description": "Every device is signed out.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\",\n  \"newPassword\": \"{{newPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test(\"status 204\", () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Old password - 401 INVALID_CREDENTIALS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(body.error.code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh after the reset - 401 (signed out everywhere)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code REFRESH_TOKEN_INVALID\", () => pm.expect(body.error.code).to.eql(\"REFRESH_TOKEN_INVALID\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 1 - log in with the new password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{newPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"web: no refresh token in the body (httpOnly cookie)\", () => pm.expect(d).to.not.have.property(\"refreshToken\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change password back (signed in)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/password",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "password"]
+            },
+            "description": "Other devices are signed out; this one stays.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{newPassword}}\",\n  \"newPassword\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test(\"status 204\", () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "7. Mobile app (refresh token in the body)",
+      "item": [
+        {
+          "name": "Step 1 - email and password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code (android)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Client-Platform",
+                "value": "android"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "postman-pixel-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"signed in\", () => { pm.expect(d.tokenType).to.eql(\"Bearer\"); pm.expect(d.accessToken).to.be.a(\"string\"); pm.expect(d.user.email).to.eql(pm.variables.get(\"email\").toLowerCase()); });",
+                  "pm.test(\"no password hash in the answer\", () => pm.expect(pm.response.text()).to.not.include(\"accesskey\"));",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);",
+                  "pm.test(\"mobile: refresh token in the body\", () => pm.expect(d.refreshToken).to.be.a(\"string\"));",
+                  "pm.collectionVariables.set(\"refreshToken\", d.refreshToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh with the token in the body",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Client-Platform",
+                "value": "android"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "postman-pixel-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"rotated\", () => pm.expect(d.refreshToken).to.not.eql(pm.collectionVariables.get(\"refreshToken\")));",
+                  "pm.collectionVariables.set(\"refreshToken\", d.refreshToken);",
+                  "pm.collectionVariables.set(\"accessToken\", d.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log out this phone",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Client-Platform",
+                "value": "android"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "postman-pixel-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "logout"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test(\"status 204\", () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh after logout - 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Client-Platform",
+                "value": "android"
+              },
+              {
+                "key": "X-Device-Id",
+                "value": "postman-pixel-8"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code REFRESH_TOKEN_INVALID\", () => pm.expect(body.error.code).to.eql(\"REFRESH_TOKEN_INVALID\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "8. Errors",
+      "item": [
+        {
+          "name": "Wrong password - 401 INVALID_CREDENTIALS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"not-the-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code INVALID_CREDENTIALS\", () => pm.expect(body.error.code).to.eql(\"INVALID_CREDENTIALS\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bad body - 400 VALIDATION_FAILED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "login"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"not-an-email\",\n  \"password\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code VALIDATION_FAILED\", () => pm.expect(body.error.code).to.eql(\"VALIDATION_FAILED\"));",
+                  "pm.test(\"names the fields\", () => pm.expect(body.error.details.map((d) => d.field).sort()).to.eql([\"email\", \"password\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 1 for the wrong-code check",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "request"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");",
+                  "pm.test(\"isNewAccount false\", () => pm.expect(d.isNewAccount).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wrong code - 401 OTP_INVALID",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) { pm.test('000000 happened to be the code', () => {}); return; }",
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code OTP_INVALID\", () => pm.expect(body.error.code).to.eql(\"OTP_INVALID\"));",
+                  "pm.test(\"says how many attempts are left\", () => pm.expect(body.error.message).to.match(/attempts? left/));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown challenge - 400 OTP_EXPIRED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed\",\n  \"code\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code OTP_EXPIRED\", () => pm.expect(body.error.code).to.eql(\"OTP_EXPIRED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Code for an email with no account - same answer, nothing sent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/request",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "request"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody-{{$timestamp}}@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"looks like a real one\", () => pm.expect(pm.response.json().data.purpose).to.eql(\"login\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No token - 401 TOKEN_MISSING",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/me",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "me"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code TOKEN_MISSING\", () => pm.expect(body.error.code).to.eql(\"TOKEN_MISSING\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "9. Sign out everywhere",
+      "item": [
+        {
+          "name": "Log out of every device",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/logout-all",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "logout-all"]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test(\"status 204\", () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Refresh after that - 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "refresh"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 401\", () => pm.response.to.have.status(401));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"error envelope\", () => { pm.expect(body.success).to.eql(false); pm.expect(body.error.requestId).to.be.a(\"string\"); });",
+                  "pm.test(\"code REFRESH_TOKEN_INVALID\", () => pm.expect(body.error.code).to.eql(\"REFRESH_TOKEN_INVALID\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": ""
+    },
+    {
+      "name": "Optional - Sign in with Google",
+      "item": [
+        {
+          "name": "Step 1 - Google ID token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/google",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "google"]
+            },
+            "description": "Needs a real Google ID token (the `credential` from the Google button) in googleIdToken, and AUTH_GOOGLE_CLIENT_IDS set on the server. A new email answers purpose \"register\".",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"idToken\": \"{{googleIdToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test(\"purpose login\", () => pm.expect(d.purpose).to.eql(\"login\"));",
+                  "pm.test(\"code sent, no session yet\", () => { pm.expect(d.challengeId).to.match(/^[0-9a-f-]{36}$/); pm.expect(d.sentTo).to.include(\"***@\"); pm.expect(d).to.not.have.property(\"accessToken\"); });",
+                  "pm.collectionVariables.set(\"challengeId\", d.challengeId);",
+                  "pm.collectionVariables.set(\"otpCode\", \"\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Step 2 - enter the code",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/otp/verify",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "auth", "otp", "verify"]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challengeId\": \"{{challengeId}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"otpCode\")) {",
+                  "  throw new Error(\"Set the collection variable otpCode to the 6-digit code from the email (or the server log), then send again.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"signed in (200) or account created (201)\", () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "description": "Not part of the full run: needs a real Google sign-in."
+    }
+  ],
+  "variable": [
+    {
+      "key": "challengeId",
+      "value": ""
+    },
+    {
+      "key": "otpCode",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "sessionId",
+      "value": ""
+    },
+    {
+      "key": "googleIdToken",
+      "value": ""
+    }
+  ]
+}
