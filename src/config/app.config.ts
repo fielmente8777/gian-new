@@ -19,7 +19,7 @@ const schema = z
     // CloudWatch / log tools. Empty: pretty in development, json everywhere else.
     LOG_FORMAT: z.enum(["pretty", "json"]).optional(),
 
-    // Swagger UI at /docs and the spec at /docs/openapi.json. Empty: on everywhere except APP_ENV=production.
+    // API reference at /docs, Swagger UI at /docs/swagger, spec at /docs/openapi.json. Empty: on everywhere except APP_ENV=production.
     API_DOCS_ENABLED: flag.optional(),
 
     // allowed browser origins; "*" only outside production
