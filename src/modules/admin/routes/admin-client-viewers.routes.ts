@@ -3,6 +3,8 @@ import { z } from "zod";
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AdminClientViewersController } from "../controllers/admin-client-viewers.controller.js";
 import {
+  addClientViewersResultSchema,
+  AddClientViewersDto,
   clientViewerSchema,
   clientViewersPageSchema,
   clientViewerWithPasswordSchema,
@@ -58,10 +60,31 @@ export class AdminClientViewersRoutes extends BaseRoutes {
         params: ClientParamsDto,
         body: CreateClientViewerDto,
         response: { status: 201, schema: clientViewerWithPasswordSchema },
-        errors: { 400: "VIEWER_INVALID", 403: "VIEWER_OUT_OF_SCOPE", 404: "CLIENT_NOT_FOUND", 409: "VIEWER_LOGIN_ID_TAKEN, VIEWER_LIMIT" },
+        errors: {
+          400: "VIEWER_INVALID",
+          403: "VIEWER_OUT_OF_SCOPE",
+          404: "CLIENT_NOT_FOUND",
+          409: "VIEWER_LOGIN_ID_TAKEN, VIEWER_EMAIL_HAS_ACCOUNT, VIEWER_LIMIT",
+        },
       },
       auth.require("clients.team"),
       c.create,
+    );
+    this.post(
+      "/:ndid/viewers/bulk",
+      {
+        summary: "Make several view-only logins at once",
+        description:
+          "Login IDs: emails (name@company.com) or <who>.<hotel>. Every row is checked first: when any has a problem " +
+          "nothing is made (`rejected`, `problems` by row); `checkOnly` stops after the check. Then they are made one " +
+          "by one; passwords made here are in this answer only. Each login made is logged.",
+        params: ClientParamsDto,
+        body: AddClientViewersDto,
+        response: { schema: addClientViewersResultSchema },
+        errors: { 400: "VIEWER_INVALID", 403: "VIEWER_OUT_OF_SCOPE", 404: "CLIENT_NOT_FOUND" },
+      },
+      auth.require("clients.team"),
+      c.createMany,
     );
     this.post(
       "/:ndid/viewers/:viewerId/reset-password",

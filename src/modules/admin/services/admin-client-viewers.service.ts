@@ -1,6 +1,7 @@
 import { ForbiddenError } from "../../../shared/errors/http-errors.js";
 import type { ProfileRecord, ProfilesPort } from "../../profiles/index.js";
 import type {
+  AddViewersResult,
   NewViewerInput,
   ViewerAccess,
   ViewerActor,
@@ -43,6 +44,25 @@ export class AdminClientViewersService {
     const profile = await this.findChangeable(admin, ndid);
     const result = await this.viewers.create(profile.ndid, input, AdminClientViewersService.actor(admin), ip);
     await this.record(admin, profile, "client.viewer_added", result.viewer, ip, { typedPassword: Boolean(input.password) });
+    return result;
+  }
+
+  /** "Add several": the viewers module checks every row first; each login made is logged. */
+  async createMany(
+    admin: AdminRecord,
+    ndid: string,
+    rows: NewViewerInput[],
+    options: { access?: ViewerAccess; checkOnly?: boolean },
+    ip?: string,
+  ): Promise<AddViewersResult> {
+    const profile = await this.findChangeable(admin, ndid);
+    const result = await this.viewers.createMany(profile.ndid, rows, options, AdminClientViewersService.actor(admin), ip);
+    for (const made of result.created) {
+      await this.record(admin, profile, "client.viewer_added", made.viewer, ip, {
+        typedPassword: Boolean(rows[made.row]?.password),
+        bulk: true,
+      });
+    }
     return result;
   }
 
