@@ -19,8 +19,8 @@ const schema = z.object({
   // The Google Ads API version in the URL (https://googleads.googleapis.com/<version>/...).
   GOOGLE_ADS_API_VERSION: z
     .string()
-    .regex(/^v\d{2}$/, 'must look like "v22"')
-    .default("v22"),
+    .regex(/^v\d{2}$/, 'must look like "v26"')
+    .default("v26"),
   // Encrypts the saved Google refresh tokens (AES-256-GCM). Any random string of 32+ characters:
   //   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
   // Empty: Google Ads can't be connected (tokens are never stored in plain text here).

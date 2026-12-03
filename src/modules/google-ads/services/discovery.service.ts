@@ -44,7 +44,7 @@ export class DiscoveryService {
 
     const found = new Map<string, Entry>();
     const skipped: { customerId: string; reason: string }[] = [];
-    let firstError: unknown = null;
+    const errors: unknown[] = [];
 
     for (const id of topLevel) {
       try {
@@ -67,7 +67,7 @@ export class DiscoveryService {
           }
         }
       } catch (err) {
-        firstError ??= err;
+        errors.push(err);
         skipped.push({ customerId: id, reason: GoogleAdsApiError.words(err) });
         this.logger.warn(
           { connectionId: connection.id, customerId: id, err: GoogleAdsApiError.words(err) },
@@ -77,8 +77,13 @@ export class DiscoveryService {
       await this.pause(PAUSE_MS);
     }
 
-    // Google refused every account (e.g. the project's access level): say why, change nothing
-    if (found.size === 0 && firstError) throw firstError;
+    // Google refused every account: say the reason that matters (the project's access level or
+    // the sign-in before "this one account is cancelled"), keep it on the sign-in, change nothing
+    if (found.size === 0 && errors.length) {
+      const reason = GoogleAdsApiError.mostImportant(errors);
+      if (reason instanceof GoogleAdsApiError) await this.google.record(connection, reason);
+      throw reason;
+    }
 
     const entries = [...found.values()];
     const { added, missing } = await this.directory.replaceForConnection(connection.id, entries);
