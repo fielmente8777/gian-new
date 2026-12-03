@@ -113,11 +113,8 @@ export class GoogleAdsLeadFormNotFoundError extends NotFoundError {
 /** Google refused. The problem code (ACCESS_LEVEL_TEST_ONLY, NO_ACCESS ...) is in `details`. */
 export class GoogleAdsRefusedError extends AppError {
   constructor(error: GoogleAdsApiError) {
-    const status = error.problem === "RATE_LIMITED" ? 429 : error.retryable ? 503 : 422;
-    super(status, "GOOGLE_ADS_REFUSED", error.explanation, {
-      details: [{ field: error.problem, message: error.googleMessage.slice(0, 300) }],
-      cause: error,
-    });
+    const api = error.toAppError();
+    super(api.status, api.code, api.message, { details: api.details, cause: error });
   }
 
   /** Google's errors as API errors; anything else unchanged. */

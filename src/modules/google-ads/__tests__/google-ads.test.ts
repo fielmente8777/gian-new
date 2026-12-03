@@ -169,6 +169,15 @@ describe("google ads: pieces", () => {
     assert.equal(GoogleAdsApiError.classify(429, "RESOURCE_EXHAUSTED"), "RATE_LIMITED");
   });
 
+  it("a Google refusal that reaches a route is answered as 422/429/503, never 500", () => {
+    const test = new GoogleAdsApiError(403, "ACCESS_LEVEL_TEST_ONLY", "test only").toAppError();
+    assert.equal(test.status, 422);
+    assert.equal(test.code, "GOOGLE_ADS_REFUSED");
+    assert.equal(test.details?.[0]?.field, "ACCESS_LEVEL_TEST_ONLY");
+    assert.equal(new GoogleAdsApiError(429, "RATE_LIMITED", "slow").toAppError().status, 429);
+    assert.equal(GoogleAdsApiError.timeout().toAppError().status, 503);
+  });
+
   it("reads REST rows: int64 strings, micros, device names", () => {
     const m = Gaql.metric(
       {
