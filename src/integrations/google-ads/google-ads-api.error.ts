@@ -72,6 +72,24 @@ export class GoogleAdsApiError extends Error {
   }
 
   /**
+   * True when the problem is about the sign-in or our Google Cloud project, so it hits every
+   * account alike (not one cancelled or unreachable account). Only these are saved on a sign-in.
+   */
+  get affectsEveryAccount(): boolean {
+    return (
+      this.signInBroken ||
+      this.problem === "ACCESS_LEVEL_TEST_ONLY" ||
+      this.problem === "API_DISABLED" ||
+      this.problem === "DEVELOPER_TOKEN_INVALID"
+    );
+  }
+
+  /** Of several errors, the one to show: a whole-sign-in problem first, else the first one. */
+  static mostImportant(errors: readonly unknown[]): unknown {
+    return errors.find((e) => e instanceof GoogleAdsApiError && e.affectsEveryAccount) ?? errors[0];
+  }
+
+  /**
    * Turns Google's answer into a problem code. `text` is everything Google said (message, error
    * codes); the order matters: the most specific match first.
    */

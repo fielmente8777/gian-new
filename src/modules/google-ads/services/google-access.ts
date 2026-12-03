@@ -60,10 +60,15 @@ export class GoogleAccess {
       if (connection.lastError || connection.status === "broken") await this.connections.markOk(connection.id);
       return result;
     } catch (err) {
-      if (err instanceof GoogleAdsApiError) {
-        await this.connections.markBroken(connection.id, err.problem, err.explanation).catch(() => undefined);
-      }
+      // one cancelled or unreachable account says nothing about the sign-in; it is reported on
+      // that account (sync run, link check), never saved as the sign-in's error
+      if (err instanceof GoogleAdsApiError && err.affectsEveryAccount) await this.record(connection, err);
       throw err;
     }
+  }
+
+  /** Saves a problem on the sign-in, so the screens show it on the sign-in's card. */
+  async record(connection: StoredConnection, err: GoogleAdsApiError): Promise<void> {
+    await this.connections.markBroken(connection.id, err.problem, err.explanation).catch(() => undefined);
   }
 }
