@@ -17,6 +17,7 @@ import type { AiCreditsPort } from "../ai-credits/index.js";
 import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
+import type { StaffGoogleAdsService } from "../google-ads/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
 import type { TeamPort } from "../team/index.js";
 import type { ViewersPort } from "../viewers/index.js";
@@ -41,6 +42,7 @@ import { AdminClientDeletionsController } from "./controllers/admin-client-delet
 import { AdminBillingController } from "./controllers/admin-billing.controller.js";
 import { AdminAuthController } from "./controllers/admin-auth.controller.js";
 import { AdminClientsController } from "./controllers/admin-clients.controller.js";
+import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
 import { AdminMetaPagesController } from "./controllers/admin-meta-pages.controller.js";
 import { AdminRemindersController } from "./controllers/admin-reminders.controller.js";
 import { AdminZohoController } from "./controllers/admin-zoho.controller.js";
@@ -60,6 +62,7 @@ import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.rout
 import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
 import { AdminAuthRoutes } from "./routes/admin-auth.routes.js";
 import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
+import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
 import { AdminMetaPagesRoutes } from "./routes/admin-meta-pages.routes.js";
 import { AdminRemindersRoutes } from "./routes/admin-reminders.routes.js";
 import { AdminZohoRoutes } from "./routes/admin-zoho.routes.js";
@@ -81,6 +84,7 @@ import {
   type ClientAccountIssuer,
   type ServiceControl,
 } from "./services/admin-clients.service.js";
+import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
 import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
 import { AdminZohoService } from "./services/admin-zoho.service.js";
@@ -127,6 +131,8 @@ export interface AdminModuleDeps {
   billing: BillingPort;
   /** Facebook pages from the Meta sign-ins and the client each one's leads go to (meta-pages module) */
   metaPages: MetaPagesPort;
+  /** Google Ads accounts, their clients, syncs and changes (google-ads module); its routes are left out when absent (tests) */
+  googleAds?: StaffGoogleAdsService;
   /** renewal reminders by email and WhatsApp (renewal-reminders module) */
   reminders: RenewalReminderService;
   /** client AI wallets, prices and the OpenAI pool (ai-credits module) */
@@ -178,6 +184,7 @@ export class AdminModule implements AppModule {
       reportSettings = new MemoryReportSettings(),
       billing,
       metaPages,
+      googleAds,
       reminders,
       aiCredits,
       tradeDirectory,
@@ -299,6 +306,14 @@ export class AdminModule implements AppModule {
         new AdminMetaPagesController(new AdminMetaPagesService(metaPages, profiles, audit)),
         this.authenticate,
       ),
+      ...(googleAds
+        ? [
+            new AdminGoogleAdsRoutes(
+              new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
       new AdminZohoRoutes(new AdminZohoController(new AdminZohoService(billing, profiles, audit)), this.authenticate),
       new AdminRemindersRoutes(
         new AdminRemindersController(new AdminRemindersService(reminders, audit, mailer.delivers)),

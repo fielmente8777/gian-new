@@ -8,6 +8,7 @@ import { HealthModule } from "./modules/health/index.js";
 import { ClientArchiveModule } from "./modules/client-archive/index.js";
 import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
+import { GoogleAdsModule } from "./modules/google-ads/index.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
@@ -214,6 +215,16 @@ export class Container {
           : null;
       },
       activity: (entries) => team.port.activity.record(entries),
+      publicUrl: config.app.PUBLIC_URL,
+    });
+    const googleAds = new GoogleAdsModule({
+      config: config.googleAds,
+      logger: this.logger,
+      auth: auth.authenticate,
+      publicUrl: config.app.PUBLIC_URL,
+      adminConsoleUrl: config.admin.ADMIN_CONSOLE_URL,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+      schedule: Container.schedules(config),
     });
     const admin = new AdminModule({
       config: config.admin,
@@ -232,6 +243,7 @@ export class Container {
       reportSettings: hotelNotifications.reports,
       billing: billing.port,
       metaPages: metaPages.port,
+      googleAds: googleAds.staff,
       reminders: reminders.port,
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
@@ -257,6 +269,7 @@ export class Container {
       tradeDirectory,
       team,
       viewers,
+      googleAds,
       admin,
     ];
   }
