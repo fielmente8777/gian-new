@@ -230,6 +230,43 @@ describe("google ads: connecting and linking", () => {
     assert.equal(t.connections.rows.length, 1);
   });
 
+  it("a check names the access level, not the last cancelled account, when every account fails", async () => {
+    const { connection } = await connectAgency(t);
+    t.google.accessible.set("access:agency-token", ["111", MANAGER, "999"]);
+    const select = "SELECT customer.id";
+    t.google.answers.unshift(
+      {
+        customerId: "111",
+        startsWith: select,
+        rows: new GoogleAdsApiError(403, "ACCESS_LEVEL_TEST_ONLY", "test only"),
+      },
+      {
+        customerId: MANAGER,
+        startsWith: select,
+        rows: new GoogleAdsApiError(403, "ACCESS_LEVEL_TEST_ONLY", "test only"),
+      },
+      { customerId: "999", startsWith: select, rows: new GoogleAdsApiError(403, "ACCOUNT_NOT_ENABLED", "deactivated") },
+    );
+    await assert.rejects(t.discovery.discover(connection), (e: unknown) => {
+      return e instanceof GoogleAdsApiError && e.problem === "ACCESS_LEVEL_TEST_ONLY";
+    });
+    assert.equal(connection.lastErrorCode, "ACCESS_LEVEL_TEST_ONLY");
+  });
+
+  it("one cancelled account doesn't mark the sign-in as having a problem", async () => {
+    const { connection } = await connectAgency(t);
+    t.google.accessible.set("access:agency-token", ["999", MANAGER]);
+    t.google.answers.unshift({
+      customerId: "999",
+      startsWith: "SELECT customer.id",
+      rows: new GoogleAdsApiError(403, "ACCOUNT_NOT_ENABLED", "deactivated"),
+    });
+    const result = await t.discovery.discover(connection);
+    assert.equal(result.accounts, 2);
+    assert.equal(result.skipped[0]?.customerId, "999");
+    assert.equal(connection.lastError, null);
+  });
+
   it("refuses Eazotel's agency login in a hotel's dashboard, and saves nothing", async () => {
     await connectAgency(t);
     t.google.signIns.set("code-hotel", {
