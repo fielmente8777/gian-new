@@ -265,7 +265,7 @@ export type ClientSetupQuery = z.infer<typeof ClientSetupQueryDto.schema>;
 
 export const clientSetupPageSchema = z.looseObject({}).meta({
   description:
-    "items: [{ ndid, hotelName, hotelEmail, hotelPhone, ownerEmail, properties: [{ hid, name, report (with sendsTo), " +
+    "items: [{ ndid, hotelName, hotelEmail, hotelPhone, marketingEmail, ownerEmail, properties: [{ hid, name, report (with sendsTo), " +
     "alerts (every source), whatsappNumbers, whatsappSourcesOn, issues }] }], nextCursor, scanned",
 });
 
