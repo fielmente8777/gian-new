@@ -1,3 +1,5 @@
+import { AppError, type ConvertibleToAppError } from "../../shared/errors/app-error.js";
+
 /**
  * Why Google refused, as a stable code the screens can switch on, plus words staff and hotels
  * can act on. Google's own text is kept in `googleMessage` for the logs and the "details" line.
@@ -40,7 +42,7 @@ const EXPLAIN: Record<GoogleAdsProblem, string> = {
 };
 
 /** An error from Google (OAuth or the Google Ads API). */
-export class GoogleAdsApiError extends Error {
+export class GoogleAdsApiError extends Error implements ConvertibleToAppError {
   /** Words to show; Google's own reason is added for refusals we don't name. */
   readonly explanation: string;
 
@@ -59,6 +61,18 @@ export class GoogleAdsApiError extends Error {
     super(withReason);
     this.name = "GoogleAdsApiError";
     this.explanation = withReason;
+  }
+
+  /**
+   * The API's answer when Google's refusal reaches a route unhandled: 429 for "slow down", 503 when
+   * trying later may work, else 422; code GOOGLE_ADS_REFUSED with the problem in `details[0].field`.
+   */
+  toAppError(): AppError {
+    const status = this.problem === "RATE_LIMITED" ? 429 : this.retryable ? 503 : 422;
+    return new AppError(status, "GOOGLE_ADS_REFUSED", this.explanation, {
+      details: [{ field: this.problem, message: this.googleMessage.slice(0, 300) }],
+      cause: this,
+    });
   }
 
   /** True when trying again later may work (rate limit, timeout, Google down). */
