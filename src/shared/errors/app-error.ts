@@ -28,3 +28,15 @@ export class AppError extends Error {
     this.details = options.details;
   }
 }
+
+/**
+ * An error from outside the API layer (e.g. an integration client) that knows which API error it
+ * stands for. The error handler answers with `toAppError()` instead of a generic 500.
+ */
+export interface ConvertibleToAppError {
+  toAppError(): AppError;
+}
+
+export function isConvertibleToAppError(err: unknown): err is ConvertibleToAppError {
+  return typeof (err as { toAppError?: unknown } | null)?.toAppError === "function";
+}
