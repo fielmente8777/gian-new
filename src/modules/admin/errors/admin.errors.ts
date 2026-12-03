@@ -187,3 +187,9 @@ export class MetaPageOutOfScopeError extends ForbiddenError {
     super("This page belongs to a client outside your properties", { code: "META_PAGE_OUT_OF_SCOPE" });
   }
 }
+
+export class GoogleAdsAccountOutOfScopeError extends ForbiddenError {
+  constructor() {
+    super("This Google Ads account belongs to a client outside your properties", { code: "GOOGLE_ADS_OUT_OF_SCOPE" });
+  }
+}

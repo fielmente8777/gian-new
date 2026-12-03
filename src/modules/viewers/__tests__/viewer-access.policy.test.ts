@@ -65,9 +65,15 @@ describe("view-only access policy", () => {
     assert.equal(decide("node", "POST", "/api/v1/reports/parts/../../leads/1/update").allowed, false);
   });
 
-  it("only knows the dashboard's two backends", () => {
+  it("only knows nexon, gian and gian-new's Google Ads reads", () => {
     assert.deepEqual(decide("grm", "GET", "/api/getrequest"), { allowed: false, reason: "service" });
-    assert.deepEqual(decide("app", "GET", "/api/v1/billing"), { allowed: false, reason: "service" });
+    assert.deepEqual(decide("app", "GET", "/api/v1/billing"), { allowed: false, reason: "path" });
+    assert.deepEqual(decide("app", "GET", "/api/v1/google-ads/metrics/summary/123"), { allowed: true });
+    for (const path of ["/api/v1/google-ads/connections/abc/accounts", "/api/v1/google-ads/oauth/callback", "/api/v1/google-ads/sync/runs/x"]) {
+      assert.equal(decide("app", "GET", path).allowed, false, path);
+    }
+    assert.equal(decide("app", "POST", "/api/v1/google-ads/sync").allowed, false);
+    assert.equal(decide("app", "POST", "/api/v1/google-ads/manage/status").allowed, false);
   });
 });
 

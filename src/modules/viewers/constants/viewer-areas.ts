@@ -47,6 +47,8 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
     [/^\/razorpay(\/|$)/, "payments"],
     [/^\/frontdesk(\/|$)/, "front_desk"],
   ],
+  // gian-new
+  app: [[/^\/api\/v1\/google-ads(\/|$)/, "google_ads"]],
 };
 
 /** Query / JSON body fields that name a property; a value outside the login's properties is refused. */
