@@ -9,6 +9,7 @@ import {
   type Creator,
   type HideMark,
   type PartnerEdit,
+  type RemovedEmail,
   type Facets,
   type PartnerFields,
   type PartnerFilter,
@@ -51,6 +52,8 @@ interface PartnerDoc extends PartnerFields {
   hiddenBy?: HideMark[];
   updatedBy?: ChangeMark | null;
   edits?: PartnerEdit[];
+  /** written by gian (TradeBadEmails) */
+  removedEmails?: RemovedEmail[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -70,6 +73,12 @@ export interface PoolQuery {
   viewerNdid?: string;
   /** a client's "Hidden by me" list: only what this client hid */
   onlyHiddenBy?: string;
+  /**
+   * a client whose access staff limited to some categories (e.g. only travel agents): Eazotel's
+   * shared rows outside these never show. Unset = every category. The client's own contacts are
+   * never limited.
+   */
+  sharedSegments?: Segment[];
 }
 
 /** a bulk change staff make from the console (checkboxes) */
@@ -578,14 +587,17 @@ export class PartnerRepository implements ImportStore {
 
   private static poolFilter(pool: PoolQuery): Filter {
     const q: Filter = {};
+    const limit = pool.sharedSegments ? { segment: { $in: pool.sharedSegments } } : {};
     if (pool.clientNdid)
       q.$or = [
-        { scope: "shared", ownerNdid: null },
+        { scope: "shared", ownerNdid: null, ...limit },
         { scope: "private", ownerNdid: pool.clientNdid },
       ];
     else {
       if (pool.scope !== "any") q.scope = pool.scope;
       if (pool.ownerNdid !== undefined) q.ownerNdid = pool.ownerNdid;
+      // in $and so a category filter on top (q.segment) narrows it instead of replacing it
+      if (pool.sharedSegments && pool.scope === "shared") q.$and = [limit];
     }
     if (!pool.includeHidden) q.status = { $ne: "hidden" };
     if (pool.onlyHiddenBy) q.hiddenFor = pool.onlyHiddenBy;
@@ -656,6 +668,7 @@ export class PartnerRepository implements ImportStore {
       hiddenBy: d.hiddenBy ?? [],
       updatedBy: d.updatedBy ?? null,
       edits: d.edits ?? [],
+      removedEmails: d.removedEmails ?? [],
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
     };

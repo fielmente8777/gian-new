@@ -20,7 +20,7 @@ import type {
 } from "../dtos/trade-directory.dto.js";
 import { DirectoryAccessRequiredError, DirectoryEditOffError } from "../errors/trade-directory.errors.js";
 import type { PoolQuery } from "../repositories/partner.repository.js";
-import type { DirectoryService } from "../services/directory.service.js";
+import { DirectoryService } from "../services/directory.service.js";
 import type { ImportService } from "../services/import.service.js";
 import type { HotelLookup, OutreachService } from "../services/outreach.service.js";
 import type { CategoryCatalog } from "../services/category-catalog.js";
@@ -85,11 +85,12 @@ export class TradeDirectoryController extends BaseController {
   async get(req: Request, res: Response): Promise<void> {
     const { id } = req.validated?.params as PartnerParams;
     const ndid = req.auth!.ndid;
-    const approved = (await this.directory.accessOf(ndid)).status === "approved";
+    const limit = await this.directory.sharedLimit(ndid);
     const partner = await this.directory.get(
       id,
       (p) =>
-        ((p.scope === "private" && p.ownerNdid === ndid) || (p.scope === "shared" && approved && p.status !== "hidden")) &&
+        ((p.scope === "private" && p.ownerNdid === ndid) ||
+          (p.scope === "shared" && limit !== null && DirectoryService.inLimit(p, limit) && p.status !== "hidden")) &&
         // a contact it hid can still be opened from "Hidden by me"; one it deleted can't
         !p.hiddenBy.some((h) => h.ndid === ndid && h.action === "delete"),
     );
@@ -113,9 +114,11 @@ export class TradeDirectoryController extends BaseController {
     if (!this.clientEdit) throw new DirectoryEditOffError();
     const { id } = req.validated?.params as PartnerParams;
     const ndid = req.auth!.ndid;
-    const approved = (await this.directory.accessOf(ndid)).status === "approved";
-    if (!approved) throw new DirectoryAccessRequiredError();
-    const partner = await this.directory.clientEdit(id, ndid, approved, req.body as DirectoryEditBody, await this.mark(req));
+    const limit = await this.directory.sharedLimit(ndid);
+    if (!limit) throw new DirectoryAccessRequiredError();
+    // a contact outside its categories is "not found" to it, like one it can't see
+    await this.directory.get(id, (p) => p.scope !== "shared" || DirectoryService.inLimit(p, limit));
+    const partner = await this.directory.clientEdit(id, ndid, true, req.body as DirectoryEditBody, await this.mark(req));
     this.ok(res, this.view(req, partner));
   }
 
@@ -264,9 +267,12 @@ export class TradeDirectoryController extends BaseController {
   private async poolOf(req: Request, pool: "directory" | "mine" | "both"): Promise<PoolQuery> {
     const viewerNdid = req.auth!.ndid;
     if (pool === "mine") return { ...this.myPool(req), includeHidden: false, viewerNdid };
-    if ((await this.directory.accessOf(viewerNdid)).status !== "approved") throw new DirectoryAccessRequiredError();
-    if (pool === "both") return { scope: "any", clientNdid: viewerNdid, includeHidden: false, viewerNdid };
-    return { ...SHARED_POOL, includeHidden: false, viewerNdid };
+    const limit = await this.directory.sharedLimit(viewerNdid);
+    if (!limit) throw new DirectoryAccessRequiredError();
+    // staff may limit a client to some categories (e.g. only travel agents)
+    const sharedSegments = limit.segments;
+    if (pool === "both") return { scope: "any", clientNdid: viewerNdid, includeHidden: false, viewerNdid, sharedSegments };
+    return { ...SHARED_POOL, includeHidden: false, viewerNdid, sharedSegments };
   }
 
   private view(req: Request, p: PartnerRecord) {

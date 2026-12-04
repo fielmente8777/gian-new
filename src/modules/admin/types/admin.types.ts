@@ -132,6 +132,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "trade_directory.category_edited",
   "trade_directory.import_started",
   "trade_directory.access_decided",
+  "trade_directory.access_categories_changed",
   "trade_directory.outreach_cancelled",
   "email_checks.settings_changed",
 ] as const;

@@ -152,8 +152,12 @@ export class StaffGoogleAdsService {
   /** The account's numbers for a date range, with its campaigns (a page) and their totals. */
   async performance(customerId: string, start: string, end: string, query: ListQuery) {
     const { scope, link } = await this.reports.accountScope(customerId);
-    const [summary, campaigns, breakdown] = await Promise.all([
+    const prev = StaffGoogleAdsService.previousRange(start, end);
+    const [summary, previous, devices, campaigns, breakdown] = await Promise.all([
       this.reports.summary(scope, "account", customerId, start, end),
+      // the same number of days just before, for "vs previous period" (as on the hotel dashboard)
+      this.reports.summary(scope, "account", customerId, prev.start, prev.end),
+      this.reports.devices(scope, "account", customerId, start, end),
       this.reports.campaigns(scope, customerId, query),
       this.reports.breakdown(scope, "campaign", customerId, start, end),
     ]);
@@ -161,11 +165,23 @@ export class StaffGoogleAdsService {
     return {
       link,
       summary,
+      previous: { totals: previous.totals, derived: previous.derived, start: prev.start, end: prev.end },
+      devices: devices.devices,
       campaigns: {
         ...campaigns,
         items: campaigns.items.map((c) => ({ ...c, metrics: byId.get(c.campaignId) ?? null })),
       },
     };
+  }
+
+  /** the period of the same length that ends the day before `start` (YYYY-MM-DD) */
+  static previousRange(start: string, end: string): { start: string; end: string } {
+    const DAY = 86_400_000;
+    const s = Date.parse(`${start}T00:00:00Z`);
+    const e = Date.parse(`${end}T00:00:00Z`);
+    const days = Math.max(1, Math.round((e - s) / DAY) + 1);
+    const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+    return { start: iso(s - days * DAY), end: iso(s - DAY) };
   }
 
   async adGroups(customerId: string, campaignId: string, start: string, end: string, query: ListQuery) {

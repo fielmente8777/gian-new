@@ -1,6 +1,6 @@
 import mongoose, { Types } from "mongoose";
 
-import type { AccessRecord, AccessStatus } from "../types/trade-directory.types.js";
+import type { AccessRecord, AccessStatus, Segment } from "../types/trade-directory.types.js";
 
 interface AccessDoc {
   _id: Types.ObjectId;
@@ -12,7 +12,16 @@ interface AccessDoc {
   note: string | null;
   decidedBy: string | null;
   decidedAt: Date | null;
+  /** missing / null = every category */
+  segments?: Segment[] | null;
+  /** staff's own note, e.g. "asked by their GM on a call" (access given without a request) */
+  staffNote?: string | null;
 }
+
+export type AccessDecision = "approved" | "rejected" | "revoked";
+
+/** an empty list means "every category" (null), never "nothing" */
+const segmentsOf = (s: Segment[] | null | undefined): Segment[] | null => (s?.length ? [...new Set(s)] : null);
 
 /** `trade_directory_access`: one row per client that asked to use the shared directory. */
 export class AccessRepository {
@@ -58,23 +67,67 @@ export class AccessRepository {
     return AccessRepository.record(doc!);
   }
 
+  /**
+   * Approve / reject / revoke. `segments` (only with approve): the categories this client may
+   * use; undefined keeps what was set before, null = every category.
+   */
   async decide(
     ndid: string,
-    status: "approved" | "rejected" | "revoked",
+    status: AccessDecision,
     by: string,
     hotelName: string | null,
     now: Date,
+    segments?: Segment[] | null,
+    staffNote?: string | null,
   ): Promise<{ before: AccessStatus; after: AccessRecord }> {
-    const before = (await this.collection.findOne({ ndid }))?.status ?? "none";
+    const current = await this.collection.findOne({ ndid });
+    const before = current?.status ?? "none";
+    const set: Partial<AccessDoc> = { status, decidedBy: by, decidedAt: now };
+    if (status === "approved" && segments !== undefined) set.segments = segmentsOf(segments);
+    // a name we know now beats an empty one saved earlier
+    if (hotelName && !current?.hotelName) set.hotelName = hotelName;
+    if (staffNote !== undefined) set.staffNote = staffNote;
     const doc = await this.collection.findOneAndUpdate(
       { ndid },
       {
-        $set: { status, decidedBy: by, decidedAt: now },
-        $setOnInsert: { _id: new Types.ObjectId(), ndid, hotelName, requestedBy: null, requestedAt: null, note: null },
+        $set: set,
+        $setOnInsert: {
+          _id: new Types.ObjectId(),
+          ndid,
+          ...(set.hotelName ? {} : { hotelName }),
+          requestedBy: null,
+          requestedAt: null,
+          note: null,
+        },
       },
       { upsert: true, returnDocument: "after" },
     );
     return { before, after: AccessRepository.record(doc!) };
+  }
+
+  /** The same decision for many clients at once (console checkboxes). Only clients already listed. */
+  async decideMany(ndids: string[], status: AccessDecision, by: string, now: Date): Promise<{ ndid: string; before: AccessStatus; hotelName: string | null }[]> {
+    const docs = await this.collection
+      .find({ ndid: { $in: ndids }, status: { $ne: status } }, { projection: { ndid: 1, status: 1, hotelName: 1 } })
+      .toArray();
+    if (!docs.length) return [];
+    await this.collection.updateMany(
+      { ndid: { $in: docs.map((d) => d.ndid) } },
+      { $set: { status, decidedBy: by, decidedAt: now } },
+    );
+    return docs.map((d) => ({ ndid: d.ndid, before: d.status, hotelName: d.hotelName ?? null }));
+  }
+
+  /** Changes which categories an approved client may use; null = every category. */
+  async setSegments(ndid: string, segments: Segment[] | null): Promise<{ before: Segment[] | null; after: AccessRecord } | null> {
+    const current = await this.collection.findOne({ ndid });
+    if (!current) return null;
+    const doc = await this.collection.findOneAndUpdate(
+      { ndid },
+      { $set: { segments: segmentsOf(segments) } },
+      { returnDocument: "after" },
+    );
+    return { before: current.segments ?? null, after: AccessRepository.record(doc!) };
   }
 
   async list(status: AccessStatus | undefined, limit: number): Promise<AccessRecord[]> {
@@ -97,6 +150,8 @@ export class AccessRepository {
       note: null,
       decidedBy: null,
       decidedAt: null,
+      segments: null,
+      staffNote: null,
     };
   }
 
@@ -110,6 +165,8 @@ export class AccessRepository {
       note: d.note ?? null,
       decidedBy: d.decidedBy ?? null,
       decidedAt: d.decidedAt ?? null,
+      segments: segmentsOf(d.segments),
+      staffNote: d.staffNote ?? null,
     };
   }
 }
