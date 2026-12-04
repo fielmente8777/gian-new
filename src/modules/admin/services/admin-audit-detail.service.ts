@@ -19,6 +19,7 @@ const OTHER_CLIENT_ACTIONS: ReadonlySet<AdminAuditAction> = new Set<AdminAuditAc
   "credits.wallet_suspended",
   "credits.wallet_resumed",
   "trade_directory.access_decided",
+  "trade_directory.access_categories_changed",
   "trade_directory.outreach_cancelled",
 ]);
 

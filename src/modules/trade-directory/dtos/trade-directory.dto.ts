@@ -319,10 +319,34 @@ export class AccessParamsDto extends BaseDto {
 }
 export type AccessParams = z.infer<typeof AccessParamsDto.schema>;
 
+/** the categories of Eazotel's directory a client may use; null or [] = every category */
+const accessSegments = z
+  .array(segmentKey)
+  .max(60)
+  .nullable()
+  .meta({ description: "e.g. [\"travel_agent\"]: only travel agents. null or [] = every category." });
+
 export class AccessDecisionDto extends BaseDto {
-  static override readonly schema = z.object({ status: z.enum(["approved", "rejected", "revoked"]) });
+  static override readonly schema = z.object({
+    status: z.enum(["approved", "rejected", "revoked"]),
+    segments: accessSegments.optional().meta({ description: "only with approved; left out = keep what was set before" }),
+    note: z.string().trim().max(500).nullable().optional().meta({ description: "staff's note, e.g. who asked for it" }),
+  });
 }
 export type AccessDecisionBody = z.infer<typeof AccessDecisionDto.schema>;
+
+export class AccessBulkDecisionDto extends BaseDto {
+  static override readonly schema = z.object({
+    ndids: z.array(z.string().trim().min(1).max(64)).min(1).max(500),
+    status: z.enum(["approved", "rejected", "revoked"]),
+  });
+}
+export type AccessBulkDecisionBody = z.infer<typeof AccessBulkDecisionDto.schema>;
+
+export class AccessSegmentsDto extends BaseDto {
+  static override readonly schema = z.object({ segments: accessSegments });
+}
+export type AccessSegmentsBody = z.infer<typeof AccessSegmentsDto.schema>;
 
 export class OutreachListQueryDto extends BaseDto {
   static override readonly schema = z.object({ ndid: z.string().trim().max(64).optional() });

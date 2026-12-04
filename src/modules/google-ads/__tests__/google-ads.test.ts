@@ -9,6 +9,7 @@ import { SecretBox } from "../../../shared/utils/secret-box.js";
 import { ConnectService } from "../services/connect.service.js";
 import { DiscoveryService } from "../services/discovery.service.js";
 import { Gaql } from "../services/gaql.js";
+import { StaffGoogleAdsService as StaffSvcForRange } from "../services/staff-google-ads.service.js";
 import { GoogleAccess } from "../services/google-access.js";
 import { LinkService } from "../services/link.service.js";
 import { SyncQueueService } from "../services/sync-queue.service.js";
@@ -480,5 +481,12 @@ describe("google ads: syncing", () => {
     await t.worker.process(run);
     assert.equal(t.runs.rows[0]?.errorCode, "UNLINKED");
     assert.equal(t.data.campaignRows.length, 0);
+  });
+});
+
+describe("staff performance: previous period", () => {
+  it("is the same number of days just before the range", () => {
+    assert.deepEqual(StaffSvcForRange.previousRange("2026-11-05", "2026-12-04"), { start: "2026-10-06", end: "2026-11-04" });
+    assert.deepEqual(StaffSvcForRange.previousRange("2026-12-04", "2026-12-04"), { start: "2026-12-03", end: "2026-12-03" });
   });
 });

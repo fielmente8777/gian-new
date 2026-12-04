@@ -220,14 +220,55 @@ export class AdminTradeDirectoryService {
   }
 
   async access(status?: AccessStatus): Promise<{ items: AccessRecord[]; pending: number }> {
-    const [items, pending] = await Promise.all([this.td.directory.listAccess(status, 200), this.td.directory.pendingAccess()]);
+    const [items, pending] = await Promise.all([this.td.directory.listAccess(status, 500), this.td.directory.pendingAccess()]);
     return { items, pending };
   }
 
-  async decideAccess(admin: AdminRecord, ndid: string, status: "approved" | "rejected" | "revoked", ip?: string) {
-    const { before, after } = await this.td.directory.decideAccess(ndid, status, admin.email, null);
-    await this.log(admin, "trade_directory.access_decided", ndid, { hotelName: after.hotelName }, ip, {
+  /** one client's access (also for a client that never asked: status "none") */
+  async accessOf(ndid: string) {
+    const record = await this.td.directory.accessOf(ndid);
+    if (record.hotelName) return record;
+    const { hotelName } = await this.td.hotels(ndid).catch(() => ({ hotelName: null }));
+    return { ...record, hotelName };
+  }
+
+  /**
+   * Approve / reject / revoke. Staff may approve a client that never asked (its POC or manager
+   * asked by phone): the row is created then, with the hotel's name and staff's note.
+   */
+  async decideAccess(
+    admin: AdminRecord,
+    ndid: string,
+    status: "approved" | "rejected" | "revoked",
+    ip?: string,
+    segments?: Segment[] | null,
+    note?: string | null,
+  ) {
+    const { hotelName } = await this.td.hotels(ndid).catch(() => ({ hotelName: null }));
+    const { before, after } = await this.td.directory.decideAccess(ndid, status, admin.email, hotelName, segments, note);
+    this.td.directory.invalidate();
+    await this.log(admin, "trade_directory.access_decided", ndid, { hotelName: after.hotelName, categories: after.segments ?? "all", ...(note ? { note } : {}), ...(before === "none" ? { withoutRequest: true } : {}) }, ip, {
       access: { from: before, to: status },
+    });
+    return after;
+  }
+
+  /** the same decision for many clients (console checkboxes); one activity line per client */
+  async decideAccessMany(admin: AdminRecord, ndids: string[], status: "approved" | "rejected" | "revoked", ip?: string) {
+    const changed = await this.td.directory.decideAccessMany([...new Set(ndids)], status, admin.email);
+    this.td.directory.invalidate();
+    for (const c of changed)
+      await this.log(admin, "trade_directory.access_decided", c.ndid, { hotelName: c.hotelName, bulk: true }, ip, {
+        access: { from: c.before, to: status },
+      });
+    return { changed: changed.length, skipped: ndids.length - changed.length };
+  }
+
+  /** which categories of the directory a client may use (null = every category) */
+  async setAccessCategories(admin: AdminRecord, ndid: string, segments: Segment[] | null, ip?: string) {
+    const { before, after } = await this.td.directory.setAccessSegments(ndid, segments);
+    await this.log(admin, "trade_directory.access_categories_changed", ndid, { hotelName: after.hotelName }, ip, {
+      categories: { from: before ?? "all", to: after.segments ?? "all" },
     });
     return after;
   }
