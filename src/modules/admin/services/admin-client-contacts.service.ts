@@ -73,6 +73,8 @@ export interface ClientSetup {
   hotelName: string | null;
   hotelEmail: string | null;
   hotelPhone: string | null;
+  /** where campaign/marketing mail goes; edited on the setup screen too */
+  marketingEmail: string | null;
   ownerEmail: string | null;
   properties: PropertySetup[];
 }
@@ -266,6 +268,7 @@ export class AdminClientContactsService {
       hotelName: profile.hotelName,
       hotelEmail: profile.hotelEmail,
       hotelPhone: profile.hotelPhone,
+      marketingEmail: profile.marketingEmail ?? null,
       ownerEmail: owner?.email ?? null,
       properties: profile.properties.map((property, i) =>
         AdminClientContactsService.propertySetup(

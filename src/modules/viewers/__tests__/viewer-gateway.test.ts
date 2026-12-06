@@ -94,7 +94,7 @@ describe("view-only gateway", () => {
     const gateway = new ViewerGateway(
       new ViewerAccessPolicy(),
       { issue: async () => ({ token: BACKEND_TOKEN, expiresAt: new Date(Date.now() + 3_600_000) }) },
-      { upstreams: { core: upstreamUrl, node: upstreamUrl }, timeoutMs: 5_000 },
+      { upstreams: { core: upstreamUrl, node: upstreamUrl, app: upstreamUrl }, timeoutMs: 5_000 },
       silentLogger,
     );
     gatewayRef = gateway;

@@ -24,6 +24,9 @@ export const ADMIN_ADVANCED_PERMISSIONS = [
   "billing.manage",
   // every Facebook page from the Meta sign-ins, and which client gets each page's leads
   "meta_pages.manage",
+  // Google Ads: connect Eazotel's Google login, link each ad account to a client, sync, change
+  // campaigns and budgets, create campaigns and connect lead form webhooks
+  "google_ads.manage",
   // move clients to the trash (hidden, subscription paused, nothing deleted) and restore them
   "clients.trash",
   // add, edit and remove a client's dashboard team members (logins), and send their sign-in email

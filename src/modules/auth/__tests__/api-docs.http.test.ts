@@ -93,13 +93,32 @@ describe("API docs (/docs, generated from the routes)", () => {
     assert.deepEqual(await readJson(res), { Status: false });
   });
 
-  it("serves Swagger UI and its assets", async () => {
-    const page = await fetch(`${app.base}/docs/`);
+  it("every $ref resolves inside the document (no zod-local #/$defs refs)", () => {
+    const text = JSON.stringify(spec);
+    assert.ok(!text.includes("#/$defs/"), "a #/$defs/ ref would break Swagger and Scalar");
+    for (const [, name] of text.matchAll(/"#\/components\/schemas\/([^"]+)"/g)) {
+      assert.ok(spec.components.schemas[name!], `components.schemas.${name} missing`);
+    }
+    assert.equal(spec.components.schemas.Error.properties.success.const, false);
+  });
+
+  it("serves the API reference at /docs with a CSP that lets its script load", async () => {
+    for (const path of ["/docs", "/docs/"]) {
+      const page = await fetch(`${app.base}${path}`);
+      assert.equal(page.status, 200, path);
+      assert.match(page.headers.get("content-security-policy") ?? "", /cdn\.jsdelivr\.net/);
+      const html = await page.text();
+      assert.ok(html.includes("Eazotel API"));
+      assert.ok(html.includes('"url":"/docs/openapi.json"'), path);
+    }
+  });
+
+  it("serves Swagger UI and its assets at /docs/swagger", async () => {
+    const page = await fetch(`${app.base}/docs/swagger/`);
     assert.equal(page.status, 200);
-    const html = await page.text();
-    assert.ok(html.includes("Eazotel API"));
+    assert.ok((await page.text()).includes("Eazotel API"));
     for (const asset of ["swagger-ui-bundle.js", "swagger-ui-init.js", "swagger-ui.css"]) {
-      assert.equal((await fetch(`${app.base}/docs/${asset}`)).status, 200, asset);
+      assert.equal((await fetch(`${app.base}/docs/swagger/${asset}`)).status, 200, asset);
     }
   });
 });

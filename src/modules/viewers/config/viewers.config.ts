@@ -10,6 +10,8 @@ const schema = z.object({
   // the browser with a write-capable token). Same addresses the dashboard uses.
   VIEWER_CORE_URL: z.url().default("https://nexon.eazotel.com"),
   VIEWER_NODE_URL: z.url().default("https://gian-1eve.onrender.com"),
+  // gian-new itself (its Google Ads reads); empty: PUBLIC_URL
+  VIEWER_APP_URL: z.url().optional(),
   // how long one sign-in lasts; then the person signs in again (there is no refresh token)
   VIEWER_SESSION_TTL: duration.default("12h"),
   // requests one view-only login may make through the gateway per minute (a page makes many)

@@ -120,6 +120,12 @@ Column names are matched by ColumnMapper (`Company / Agency`, `Travel Comapany's
 
 - A client asks for access (`POST /trade-directory/access/request`); staff approve in the console, or set
   `TRADE_DIRECTORY_AUTO_APPROVE=true`. Revoking hides the shared list again.
+- Staff can limit a client to some categories (`trade_directory_access.segments`, e.g. `["travel_agent"]`;
+  missing / null = every category, including new ones). Set when approving (`PUT /admin/trade-directory/access/:ndid`
+  with `segments`) or later (`PUT /access/:ndid/categories`). The limit applies to Eazotel's rows only, never the
+  client's own: lists, facets, one contact, outreach (`PoolQuery.sharedSegments`) and gian's `TradeAudience`
+  (email + WhatsApp campaigns). `POST /admin/trade-directory/access/bulk` revokes / approves / rejects up to 500
+  clients at once, one activity line each.
 - Outreach: the client picks partners (ids, or "everyone matching this filter", max 5,000) and a channel. The
   server checks who the channel reaches, takes credits from the client's credit wallet (ai-credits, key
   `trade-outreach:<id>`), saves a campaign, and OutreachRunner sends it in the background.

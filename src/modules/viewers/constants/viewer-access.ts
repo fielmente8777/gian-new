@@ -13,7 +13,7 @@
  */
 
 /** The backends the dashboard calls that a view-only login reads through the gateway. */
-export const VIEWER_SERVICES = ["core", "node"] as const;
+export const VIEWER_SERVICES = ["core", "node", "app"] as const;
 export type ViewerService = (typeof VIEWER_SERVICES)[number];
 
 /** Reads sent as POST. */
@@ -34,6 +34,8 @@ export const READ_POSTS: Readonly<Record<ViewerService, readonly RegExp[]>> = {
     /^\/api\/v1\/otp\/send-otp$/,
     /^\/api\/v1\/otp\/verify-otp$/,
   ],
+  // gian-new itself: nothing read by POST
+  app: [],
 };
 
 /** Never, whatever the method: these change data even on GET, or are account settings. */
@@ -57,5 +59,10 @@ export const DENIED: Readonly<Record<ViewerService, readonly RegExp[]>> = {
     /\/oauth\//,
     /\/sync$/, // Google Ads / Analytics sync
     /^\/api\/v1\/email-marketing\/sender-mailbox\/detect$/,
+  ],
+  // gian-new: only the Google Ads reads (its other routes take the view-only token's own checks)
+  app: [
+    /^(?!\/api\/v1\/google-ads(\/|$))/, // anything that isn't Google Ads
+    /^\/api\/v1\/google-ads\/(oauth|connect|connections|sync|manage\/locations)(\/|$)/, // sign-ins, account picking, syncs
   ],
 };

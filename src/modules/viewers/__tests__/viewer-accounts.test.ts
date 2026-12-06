@@ -30,9 +30,30 @@ describe("view-only logins: rules", () => {
     assert.equal(ViewerAccountsService.slug("Café Rosé", 16), "caferose");
     assert.equal(ViewerAccountsService.loginIdProblem("spectra.northwellness"), null);
     assert.ok(ViewerAccountsService.loginIdProblem("spectra"));
-    assert.ok(ViewerAccountsService.loginIdProblem("spectra@north.com"));
     assert.ok(ViewerAccountsService.loginIdProblem("a.b"));
+    assert.ok(ViewerAccountsService.loginIdProblem("no dots here"));
     assert.equal(ViewerAccountsService.emailOf("spectra.northwellness"), "spectra.northwellness@view.invalid");
+  });
+
+  it("accepts an email as the Login ID (Spectra, 2026-12-02)", () => {
+    for (const ok of [
+      "ashoo.bhatnaggar@spectrahospitality.com",
+      "navneet.nagpal@spectrahospitality.com",
+      "spectra@north.com",
+      "first_last+view@mail.co.in",
+    ]) {
+      assert.equal(ViewerAccountsService.loginIdProblem(ok), null, ok);
+    }
+    for (const bad of ["a@b", "two@@at.com", "x@-bad.com", ".lead@dot.com", "a..b@c.com", "a b@c.com", "a@b_c.com"]) {
+      assert.ok(ViewerAccountsService.loginIdProblem(bad), bad);
+    }
+    assert.equal(
+      ViewerAccountsService.emailOf("ashoo.bhatnaggar@spectrahospitality.com"),
+      "ashoo.bhatnaggar_at_spectrahospitality.com@view.invalid",
+    );
+    assert.equal(ViewerAccountsService.nameFor("ashoo.bhatnaggar@spectrahospitality.com"), "Ashoo Bhatnaggar");
+    assert.equal(ViewerAccountsService.nameFor("navneet.nagpal@spectrahospitality.com"), "Navneet Nagpal");
+    assert.equal(ViewerAccountsService.nameFor("spectra.northwellness"), "Spectra");
   });
 
   it("makes passwords that are easy to read out", () => {
@@ -85,6 +106,100 @@ describe("view-only logins: managing them", () => {
     await accounts.create(NDID, { name: "Spectra", loginId: "spectra.north" }, OWNER);
     await assert.rejects(accounts.create(NDID, { name: "Other", loginId: "Spectra.North" }, OWNER), { code: "VIEWER_LOGIN_ID_TAKEN" });
     await assert.rejects(accounts.create(NDID, { name: "Other", loginId: "no dots here" }, OWNER), { code: "VIEWER_INVALID" });
+  });
+
+  it("makes a login whose Login ID is an email, named from it", async () => {
+    const { users, accounts, sessions } = setup();
+    const { viewer, password } = await accounts.create(NDID, { loginId: " Ashoo.Bhatnaggar@SpectraHospitality.com " }, OWNER);
+    assert.equal(viewer.loginId, "ashoo.bhatnaggar@spectrahospitality.com");
+    assert.equal(viewer.name, "Ashoo Bhatnaggar");
+    const row = await users.findByEmail("ashoo.bhatnaggar_at_spectrahospitality.com@view.invalid");
+    assert.equal(row?.role, "viewer");
+    // the real address is never an Eazotel account
+    assert.equal(await users.findByEmail("ashoo.bhatnaggar@spectrahospitality.com"), null);
+
+    const signIn = await sessions.login("ASHOO.BHATNAGGAR@spectrahospitality.com", password!);
+    assert.equal(signIn.viewer.loginId, "ashoo.bhatnaggar@spectrahospitality.com");
+    await assert.rejects(accounts.create(NDID, { loginId: "ashoo.bhatnaggar@spectrahospitality.com" }, OWNER), {
+      code: "VIEWER_LOGIN_ID_TAKEN",
+    });
+  });
+
+  it("refuses an email Login ID that is already an Eazotel account", async () => {
+    const { accounts } = setup();
+    await assert.rejects(accounts.create(NDID, { name: "Owner", loginId: "owner@northwellness.com" }, OWNER), {
+      code: "VIEWER_EMAIL_HAS_ACCOUNT",
+    });
+  });
+
+  it("makes several at once: both Spectra emails", async () => {
+    const { store, activity, accounts } = setup();
+    const result = await accounts.createMany(
+      NDID,
+      [{ loginId: "Ashoo.bhatnaggar@spectrahospitality.com" }, { loginId: "navneet.nagpal@spectrahospitality.com", password: "Spectra#2026" }],
+      { access: { hids: ["11111111"], areas: null } },
+      OWNER,
+    );
+    assert.equal(result.rejected, false);
+    assert.deepEqual(result.failed, []);
+    assert.deepEqual(
+      result.created.map((c) => [c.row, c.viewer.loginId, c.viewer.name]),
+      [
+        [0, "ashoo.bhatnaggar@spectrahospitality.com", "Ashoo Bhatnaggar"],
+        [1, "navneet.nagpal@spectrahospitality.com", "Navneet Nagpal"],
+      ],
+    );
+    assert.equal(result.created[0]!.password!.length, PASSWORD_LENGTH);
+    assert.equal(result.created[1]!.password, null);
+    assert.deepEqual(result.created[0]!.viewer.access, { hids: ["11111111"], areas: null });
+    assert.equal(store.rows.size, 2);
+    assert.equal(activity.rows.filter((r) => r.action === "team.viewer_added").length, 2);
+  });
+
+  it("makes nothing when any row has a problem, and names every problem", async () => {
+    const { store, accounts } = setup();
+    await accounts.create(NDID, { name: "Spectra", loginId: "spectra.north" }, OWNER);
+    const result = await accounts.createMany(
+      NDID,
+      [
+        { loginId: "good@spectrahospitality.com" },
+        { loginId: "good@spectrahospitality.com" },
+        { loginId: "not-an-email@" },
+        { loginId: "spectra.north" },
+        { loginId: "owner@northwellness.com" },
+        { name: "Short pass", password: "abc" },
+        {},
+      ],
+      {},
+      OWNER,
+    );
+    assert.equal(result.rejected, true);
+    assert.deepEqual(
+      result.problems.map((p) => [p.row, p.field]),
+      [
+        [1, "loginId"],
+        [2, "loginId"],
+        [3, "loginId"],
+        [4, "loginId"],
+        [5, "password"],
+        [6, "name"],
+      ],
+    );
+    assert.equal(store.rows.size, 1);
+  });
+
+  it("checkOnly checks and makes nothing; the client limit counts the whole batch", async () => {
+    const { store, accounts } = setup();
+    const checked = await accounts.createMany(NDID, [{ loginId: "a.person@spectrahospitality.com" }], { checkOnly: true }, OWNER);
+    assert.equal(checked.rejected, false);
+    assert.equal(store.rows.size, 0);
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ loginId: `p${i}@spectrahospitality.com` }));
+    await assert.rejects(accounts.createMany(NDID, eleven, {}, OWNER), { code: "VIEWER_INVALID" });
+    for (let i = 0; i < 9; i += 1) await accounts.create(NDID, { loginId: `x${i}@spectrahospitality.com` }, OWNER);
+    await assert.rejects(
+      accounts.createMany(NDID, [{ loginId: "y1@spectrahospitality.com" }, { loginId: "y2@spectrahospitality.com" }], {}, OWNER),
+      { code: "VIEWER_INVALID", message: /room for 1 more/ },
+    );
   });
 
   it("removes the login and its Zucks_users row", async () => {

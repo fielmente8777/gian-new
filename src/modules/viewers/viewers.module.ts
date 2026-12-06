@@ -36,6 +36,8 @@ export interface ViewersModuleDeps {
   hotels: HotelLookup;
   /** the hotel activity log (team module) */
   activity: ActivityRecorder;
+  /** this API's own URL: the gateway reads gian-new's Google Ads here (VIEWER_APP_URL wins) */
+  publicUrl?: string;
   /** Tests replace the Mongo store and the network. */
   overrides?: { store?: ViewerAccountStore; fetch?: typeof fetch; now?: () => Date };
 }
@@ -61,7 +63,7 @@ export class ViewersModule implements AppModule {
     const gateway = new ViewerGateway(
       new ViewerAccessPolicy(),
       deps.backendTokens,
-      { upstreams: { core: config.VIEWER_CORE_URL, node: config.VIEWER_NODE_URL }, timeoutMs: config.VIEWER_UPSTREAM_TIMEOUT_MS },
+      { upstreams: { core: config.VIEWER_CORE_URL, node: config.VIEWER_NODE_URL, app: config.VIEWER_APP_URL ?? deps.publicUrl ?? "http://127.0.0.1" }, timeoutMs: config.VIEWER_UPSTREAM_TIMEOUT_MS },
       logger,
       overrides.fetch,
       activity,
