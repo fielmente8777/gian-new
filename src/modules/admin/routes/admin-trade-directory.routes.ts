@@ -1,6 +1,8 @@
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import {
+  AccessBulkDecisionDto,
   AccessDecisionDto,
+  AccessSegmentsDto,
   AnalyzeImportDto,
   CategoryParamsDto,
   CreateCategoryDto,
@@ -137,11 +139,50 @@ export class AdminTradeDirectoryRoutes extends BaseRoutes {
     this.post("/imports/:importId/cancel", { summary: "Stop an import", params: ImportParamsDto }, manage, c.cancelImport);
 
     this.get("/access", { summary: "Clients' access requests, with the pending count", query: AccessListQueryDto }, manage, c.access);
+    // before /access/:ndid so "bulk" is not read as an ndid
+    this.post(
+      "/access/bulk",
+      {
+        summary: "Approve, reject or revoke many clients' access at once (up to 500). Logged per client.",
+        description: "Only clients already on the access list; ones already in that state are skipped.",
+        body: AccessBulkDecisionDto,
+      },
+      manage,
+      c.decideAccessMany,
+    );
+    this.get(
+      "/access/:ndid",
+      {
+        summary: "One client's access (status none when it never asked), for the client page",
+        params: AccessParamsDto,
+      },
+      manage,
+      c.accessOf,
+    );
     this.put(
       "/access/:ndid",
-      { summary: "Approve, reject or revoke a client's access. Logged.", params: AccessParamsDto, body: AccessDecisionDto },
+      {
+        summary: "Approve, reject or revoke a client's access. Logged.",
+        description:
+          "With approved, `segments` limits the client to those categories (e.g. only travel agents). Works for a client " +
+          "that never asked (staff give access on request of its POC or manager); `note` says why.",
+        params: AccessParamsDto,
+        body: AccessDecisionDto,
+      },
       manage,
       c.decideAccess,
+    );
+    this.put(
+      "/access/:ndid/categories",
+      {
+        summary: "Change which categories of the directory a client may use. Logged.",
+        description: "null or [] = every category. Their lists and campaigns change at once.",
+        params: AccessParamsDto,
+        body: AccessSegmentsDto,
+        errors: { 404: "ACCESS_NOT_FOUND" },
+      },
+      manage,
+      c.setAccessCategories,
     );
 
     this.get("/outreach", { summary: "Every client's campaigns, newest first", query: OutreachListQueryDto }, manage, c.outreach);

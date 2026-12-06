@@ -4,6 +4,7 @@ import { BaseController } from "../../../shared/http/base-controller.js";
 import type { AuthContext } from "../../auth/index.js";
 import { VIEWER_ROLE } from "../../users/index.js";
 import type {
+  AddViewersBody,
   CreateViewerBody,
   ResetViewerPasswordBody,
   SetViewerEnabledBody,
@@ -17,7 +18,7 @@ import type { ViewerActivity } from "../services/viewer-activity.service.js";
 import type { ViewerGateway } from "../services/viewer-gateway.service.js";
 import { VIEWER_TOKEN_PARAM } from "../services/viewer-gateway.service.js";
 import type { ViewerSessionService } from "../services/viewer-session.service.js";
-import type { ViewerActor, ViewersPort } from "../types/viewers.types.js";
+import type { NewViewerInput, ViewerActor, ViewersPort } from "../types/viewers.types.js";
 
 /**
  * /viewer/login, /viewer/me, the gateway (/viewer/proxy/*), and /viewers/* where the hotel's
@@ -99,16 +100,32 @@ export class ViewersController extends BaseController {
 
   async create(req: Request, res: Response): Promise<void> {
     const actor = ViewersController.manager(req.auth!);
-    const { name, loginId, password, access } = req.body as CreateViewerBody;
-    this.created(
-      res,
-      await this.accounts.create(
-        req.auth!.ndid,
-        { name, ...(loginId ? { loginId } : {}), ...(password ? { password } : {}), ...(access ? { access } : {}) },
-        actor,
-        req.ip,
-      ),
+    this.created(res, await this.accounts.create(req.auth!.ndid, ViewersController.input(req.body as CreateViewerBody), actor, req.ip));
+  }
+
+  /** "Add several": every row checked first, then made one by one. */
+  async createMany(req: Request, res: Response): Promise<void> {
+    const actor = ViewersController.manager(req.auth!);
+    const { viewers, access, checkOnly } = req.body as AddViewersBody;
+    const result = await this.accounts.createMany(
+      req.auth!.ndid,
+      viewers.map(ViewersController.input),
+      { ...(access ? { access } : {}), checkOnly: Boolean(checkOnly) },
+      actor,
+      req.ip,
     );
+    this.ok(res, result);
+  }
+
+  /** A body row without empty fields. */
+  static input(row: CreateViewerBody): NewViewerInput {
+    const { name, loginId, password, access } = row;
+    return {
+      ...(name?.trim() ? { name } : {}),
+      ...(loginId?.trim() ? { loginId } : {}),
+      ...(password ? { password } : {}),
+      ...(access ? { access } : {}),
+    };
   }
 
   async resetPassword(req: Request, res: Response): Promise<void> {

@@ -21,6 +21,12 @@ export class DirectoryAccessRequiredError extends ForbiddenError {
   }
 }
 
+export class AccessNotFoundError extends NotFoundError {
+  constructor() {
+    super("This client has no Trade Directory access yet. Approve it first.", { code: "ACCESS_NOT_FOUND" });
+  }
+}
+
 export class ImportNotFoundError extends NotFoundError {
   constructor() {
     super("This import was not found.", { code: "IMPORT_NOT_FOUND" });

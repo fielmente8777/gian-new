@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
-import { VIEWER_AREA_IDS } from "../../viewers/index.js";
+import { LOGIN_ID_MAX, MAX_VIEWERS_PER_ADD, VIEWER_AREA_IDS } from "../../viewers/index.js";
 
 /** What a login may see: null = all (also what is added later). */
 const access = z.object({
@@ -18,15 +18,34 @@ export class ClientViewerParamsDto extends BaseDto {
 }
 export type ClientViewerParams = z.infer<typeof ClientViewerParamsDto.schema>;
 
-export class CreateClientViewerDto extends BaseDto {
-  static override readonly schema = z.object({
-    name: z.string().trim().min(2).max(60).meta({ description: "who will use it, e.g. Spectra" }),
-    loginId: z.string().trim().max(40).optional().meta({ description: "leave out to get <name>.<hotel>" }),
+/** One login to make. Give a name, a Login ID, or both. */
+const newViewer = z
+  .object({
+    name: z.string().trim().max(60).optional().meta({ description: "who will use it; left out = made from the login ID" }),
+    loginId: z
+      .string()
+      .trim()
+      .max(LOGIN_ID_MAX)
+      .optional()
+      .meta({ description: "an email (name@company.com) or <who>.<hotel>; left out = <name>.<hotel>" }),
     password: typedPassword.meta({ description: "8+ characters; left out = the server makes one" }),
     access: access.optional().meta({ description: "left out = everything" }),
-  });
+  })
+  .refine((v) => Boolean(v.name?.trim() || v.loginId?.trim()), "Give a name or a login ID");
+
+export class CreateClientViewerDto extends BaseDto {
+  static override readonly schema = newViewer;
 }
 export type CreateClientViewerBody = z.infer<typeof CreateClientViewerDto.schema>;
+
+export class AddClientViewersDto extends BaseDto {
+  static override readonly schema = z.object({
+    viewers: z.array(newViewer).min(1).max(MAX_VIEWERS_PER_ADD),
+    access: access.optional().meta({ description: "for every row without its own; left out = everything" }),
+    checkOnly: z.boolean().optional().meta({ description: "check every row, make nothing" }),
+  });
+}
+export type AddClientViewersBody = z.infer<typeof AddClientViewersDto.schema>;
 
 export class SetClientViewerEnabledDto extends BaseDto {
   static override readonly schema = z
@@ -63,6 +82,15 @@ export const clientViewerSchema = z.object({
 export const clientViewerWithPasswordSchema = z.object({
   viewer: clientViewerSchema,
   password: z.string().nullable().meta({ description: "the one the server made, in this answer only; null when typed" }),
+});
+
+export const addClientViewersResultSchema = z.object({
+  rejected: z.boolean(),
+  problems: z.array(
+    z.object({ row: z.number().int(), field: z.enum(["name", "loginId", "password", "access"]), message: z.string() }),
+  ),
+  created: z.array(clientViewerWithPasswordSchema.extend({ row: z.number().int() })),
+  failed: z.array(z.object({ row: z.number().int(), loginId: z.string().nullable(), code: z.string(), message: z.string() })),
 });
 
 export const clientViewersPageSchema = z.object({

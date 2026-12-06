@@ -2,7 +2,9 @@ import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
 import type {
+  AccessBulkDecisionBody,
   AccessDecisionBody,
+  AccessSegmentsBody,
   AnalyzeImportBody,
   CategoryParams,
   CreateCategoryBody,
@@ -151,8 +153,24 @@ export class AdminTradeDirectoryController extends BaseController {
 
   async decideAccess(req: Request, res: Response): Promise<void> {
     const { ndid } = req.validated?.params as AccessParams;
-    const { status } = req.body as AccessDecisionBody;
-    this.ok(res, await this.td.decideAccess(AdminAuthenticateMiddleware.of(req), ndid, status, req.ip));
+    const { status, segments, note } = req.body as AccessDecisionBody;
+    this.ok(res, await this.td.decideAccess(AdminAuthenticateMiddleware.of(req), ndid, status, req.ip, segments, note));
+  }
+
+  async accessOf(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as AccessParams;
+    this.ok(res, await this.td.accessOf(ndid));
+  }
+
+  async decideAccessMany(req: Request, res: Response): Promise<void> {
+    const { ndids, status } = req.body as AccessBulkDecisionBody;
+    this.ok(res, await this.td.decideAccessMany(AdminAuthenticateMiddleware.of(req), ndids, status, req.ip));
+  }
+
+  async setAccessCategories(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as AccessParams;
+    const { segments } = req.body as AccessSegmentsBody;
+    this.ok(res, await this.td.setAccessCategories(AdminAuthenticateMiddleware.of(req), ndid, segments, req.ip));
   }
 
   async outreach(req: Request, res: Response): Promise<void> {

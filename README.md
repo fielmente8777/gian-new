@@ -388,8 +388,9 @@ Environments: `development` (local Docker), `staging` (test phase; uses a **copy
 
 ### 6.1 API docs (Swagger), generated
 
-- **`/docs`**: Swagger UI. Log in with `POST /api/v1/auth/login` ("Try it out"), copy `data.accessToken`, press **Authorize**, paste it, and every protected route can be tried. **`/docs/openapi.json`**: the raw spec.
-- On by default everywhere except `APP_ENV=production` (`API_DOCS_ENABLED` overrides).
+- **`/docs`**: API reference (Scalar, loaded from jsdelivr; no package). Search, code samples, "Test Request" on every route: log in with `POST /api/v1/auth/login`, copy `data.accessToken`, paste it under **Authentication → Bearer**. **`/docs/swagger`**: the classic Swagger UI, same spec. **`/docs/openapi.json`**: the raw spec.
+- On by default everywhere except `APP_ENV=production` (`API_DOCS_ENABLED` overrides). Live: `API_DOCS_ENABLED=true` in the server `.env`, restart, open `https://gn.eazotel.com/docs`.
+- zod schemas with `.meta({ id })` (e.g. `Error`) are moved into `components.schemas`; a zod-local `#/$defs/...` ref would not resolve in an OpenAPI document.
 - `npm run docs:export` writes `docs/openapi.json` without a server or DB: import it into Postman, generate the Android app's Kotlin client (`openapi-generator-cli generate -g kotlin -i docs/openapi.json`), or diff it in a PR.
 - **Nobody writes docs by hand.** A route is declared once, with its spec, and that one declaration gives Express the route, the request validation and the docs:
 
