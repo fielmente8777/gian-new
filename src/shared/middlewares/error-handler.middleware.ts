@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { AppError } from "../errors/app-error.js";
+import { AppError, isConvertibleToAppError } from "../errors/app-error.js";
 import { NotFoundError } from "../errors/http-errors.js";
 import type { ErrorBody } from "../http/api-response.js";
 import "../http/express-request.js";
@@ -29,6 +29,7 @@ export class ErrorHandler {
 
   private toAppError(err: unknown): AppError {
     if (err instanceof AppError) return err;
+    if (isConvertibleToAppError(err)) return err.toAppError();
     // errors raised by express.json()
     const type = (err as { type?: unknown } | null)?.type;
     if (type === "entity.parse.failed") return new AppError(400, "INVALID_JSON", "Request body is not valid JSON");

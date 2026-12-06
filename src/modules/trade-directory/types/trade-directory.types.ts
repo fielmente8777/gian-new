@@ -134,6 +134,14 @@ export interface HideMark extends ChangeMark {
   action: "hide" | "delete";
 }
 
+export interface RemovedEmail {
+  email: string;
+  why: string;
+  kind: "bounce" | "import" | "send_check" | "directory_check" | "manual";
+  ndid: string | null;
+  at: Date;
+}
+
 export interface PartnerRecord extends PartnerFields {
   id: string;
   scope: PartnerScope;
@@ -156,6 +164,11 @@ export interface PartnerRecord extends PartnerFields {
   /** the last change by hand (not imports), and the last 30 changes (staff only) */
   updatedBy: ChangeMark | null;
   edits: PartnerEdit[];
+  /**
+   * addresses gian took off because they can't receive email (hard bounce, failed check),
+   * newest last: who found it (hotel ndid, null = the background check) and why
+   */
+  removedEmails: RemovedEmail[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -281,6 +294,13 @@ export interface AccessRecord {
   note: string | null;
   decidedBy: string | null;
   decidedAt: Date | null;
+  /**
+   * the categories of Eazotel's directory this client may use (e.g. only travel agents);
+   * null = every category. Staff set it in the console when approving, or change it later.
+   */
+  segments: Segment[] | null;
+  /** staff's note when they gave access without a request (requestedBy null) */
+  staffNote: string | null;
 }
 
 // ── outreach ─────────────────────────────────────────────────────────────────

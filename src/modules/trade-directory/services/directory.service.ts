@@ -1,5 +1,5 @@
-import { EmptyPartnerError, MergeNotAllowedError, PartnerNotFoundError, TooManySelectedError } from "../errors/trade-directory.errors.js";
-import type { AccessRepository } from "../repositories/access.repository.js";
+import { AccessNotFoundError, EmptyPartnerError, MergeNotAllowedError, PartnerNotFoundError, TooManySelectedError } from "../errors/trade-directory.errors.js";
+import type { AccessDecision, AccessRepository } from "../repositories/access.repository.js";
 import { BULK_MAX, type BulkAction, type PartnerRepository, type PoolQuery, type Selection } from "../repositories/partner.repository.js";
 import {
   type AccessRecord,
@@ -287,8 +287,34 @@ export class DirectoryService {
     return this.access.request({ ndid, by, hotelName, note, approve: this.autoApprove }, this.now());
   }
 
-  decideAccess(ndid: string, status: "approved" | "rejected" | "revoked", by: string, hotelName: string | null) {
-    return this.access.decide(ndid, status, by, hotelName, this.now());
+  decideAccess(ndid: string, status: AccessDecision, by: string, hotelName: string | null, segments?: Segment[] | null, staffNote?: string | null) {
+    return this.access.decide(ndid, status, by, hotelName, this.now(), segments, staffNote);
+  }
+
+  decideAccessMany(ndids: string[], status: AccessDecision, by: string) {
+    return this.access.decideMany(ndids, status, by, this.now());
+  }
+
+  async setAccessSegments(ndid: string, segments: Segment[] | null) {
+    const result = await this.access.setSegments(ndid, segments);
+    if (!result) throw new AccessNotFoundError();
+    this.invalidate();
+    return result;
+  }
+
+  /**
+   * What a client may see of Eazotel's directory: null when it has no approved access, else the
+   * categories it is limited to (undefined = every category).
+   */
+  async sharedLimit(ndid: string): Promise<{ segments: Segment[] | undefined } | null> {
+    const a = await this.access.get(ndid);
+    if (a.status !== "approved") return null;
+    return { segments: a.segments ?? undefined };
+  }
+
+  /** true when a shared contact is in the categories the client may use */
+  static inLimit(p: PartnerRecord, limit: { segments: Segment[] | undefined }): boolean {
+    return !limit.segments || limit.segments.includes(p.segment);
   }
 
   listAccess(status: AccessStatus | undefined, limit: number): Promise<AccessRecord[]> {

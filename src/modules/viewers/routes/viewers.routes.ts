@@ -5,6 +5,8 @@ import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { ViewersController } from "../controllers/viewers.controller.js";
 import {
+  addViewersResultSchema,
+  AddViewersDto,
   CreateViewerDto,
   ResetViewerPasswordDto,
   SetViewerEnabledDto,
@@ -96,15 +98,32 @@ class ViewerAccountsRoutes extends BaseRoutes {
       {
         summary: "Make a view-only login",
         description:
-          "The password is made by the server and is in this answer only. The login sees every property and page " +
-          `(not Team management), changes nothing, and gets no notifications. ${managers}`,
+          "Login ID: an email (name@company.com) or <who>.<hotel>. A password left out is made by the server and is " +
+          "in this answer only. The login sees every property and page (not Team management), changes nothing, and " +
+          `gets no notifications. ${managers}`,
         body: CreateViewerDto,
         response: { status: 201, schema: viewerWithPasswordSchema },
-        errors: { 400: "VIEWER_INVALID", 409: "VIEWER_LOGIN_ID_TAKEN, VIEWER_LIMIT" },
+        errors: { 400: "VIEWER_INVALID", 409: "VIEWER_LOGIN_ID_TAKEN, VIEWER_EMAIL_HAS_ACCOUNT, VIEWER_LIMIT" },
       },
       manageLimit,
       signedIn,
       c.create,
+    );
+    this.post(
+      "/bulk",
+      {
+        summary: "Make several view-only logins at once",
+        description:
+          "Every row is checked first: when any has a problem nothing is made (`rejected`, `problems` by row). " +
+          "`checkOnly` stops after the check. Then they are made one by one; `created` carries each password made by " +
+          `the server (in this answer only), \`failed\` a row that failed meanwhile. ${managers}`,
+        body: AddViewersDto,
+        response: { schema: addViewersResultSchema },
+        errors: { 400: "VIEWER_INVALID" },
+      },
+      manageLimit,
+      signedIn,
+      c.createMany,
     );
     this.post(
       "/:id/reset-password",

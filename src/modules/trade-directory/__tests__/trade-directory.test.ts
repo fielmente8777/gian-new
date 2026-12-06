@@ -428,10 +428,39 @@ describe("client hide / edit and staff filters", () => {
       hiddenBy: [],
       updatedBy: null,
       edits: [],
+      removedEmails: [{ email: "old@x.com", why: "550 no such user", kind: "bounce", ndid: "N2", at: now }],
       createdAt: now,
       updatedAt: now,
     } satisfies PartnerRecord;
     const view = PartnerView.own(record) as Record<string, unknown>;
     for (const k of ["hiddenFor", "hiddenBy", "edits", "updatedBy", "scope", "ownerNdid"]) assert.equal(k in view, false, k);
+  });
+});
+
+describe("access limited to some categories", () => {
+  it("a limited client's directory list only has those categories; a filter narrows it further", () => {
+    const q = PartnerRepository.query({ ...SHARED_POOL, includeHidden: false, viewerNdid: "N1", sharedSegments: ["travel_agent"] }, {});
+    assert.deepEqual(q.$and, [{ segment: { $in: ["travel_agent"] } }]);
+    // picking a category on top keeps the limit (a wedding filter finds nothing)
+    const f = PartnerRepository.query({ ...SHARED_POOL, includeHidden: false, sharedSegments: ["travel_agent"] }, { segment: "wedding_planner" });
+    assert.equal(f.segment, "wedding_planner");
+    assert.deepEqual(f.$and, [{ segment: { $in: ["travel_agent"] } }]);
+  });
+
+  it("'both' limits only Eazotel's rows, never the client's own contacts", () => {
+    const q = PartnerRepository.query(
+      { scope: "any", clientNdid: "N1", includeHidden: false, viewerNdid: "N1", sharedSegments: ["travel_agent", "mice"] },
+      {},
+    );
+    assert.deepEqual(q.$or, [
+      { scope: "shared", ownerNdid: null, segment: { $in: ["travel_agent", "mice"] } },
+      { scope: "private", ownerNdid: "N1" },
+    ]);
+  });
+
+  it("no limit = every category, as before", () => {
+    const q = PartnerRepository.query({ ...SHARED_POOL, includeHidden: false }, {});
+    assert.equal(q.$and, undefined);
+    assert.equal(q.segment, undefined);
   });
 });

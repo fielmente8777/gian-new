@@ -44,17 +44,37 @@ The same thing within 5 minutes is one line. Ordinary list reads are not logged.
 
 There is no mailbox behind a view-only login.
 
-- **Login ID** `<who>.<hotel>`: lower case letters, digits and hyphens, joined by one dot, 5–40
-  characters. For example `spectra.northwellness`. When none is given it is made from the name and
-  the hotel name, with `-2`, `-3`… added if it is taken. It has no `@`, which is how the sign-in
-  page tells it apart from an email.
+- **Login ID**, 5–100 characters, kept in lower case, one of:
+  - a short ID `<who>.<hotel>`: letters, digits and hyphens, joined by one dot, e.g.
+    `spectra.northwellness`. When no Login ID is given it is made from the name and the hotel
+    name, with `-2`, `-3`… added if it is taken;
+  - **an email address** (added 2026-12-02 for Spectra), e.g.
+    `ashoo.bhatnaggar@spectrahospitality.com`. It is only a name to sign in with: Eazotel never
+    mails it, and it can't reset the password or sign in with Google. It is refused (409
+    `VIEWER_EMAIL_HAS_ACCOUNT`) when that email is already an Eazotel account (owner or team
+    member), because the dashboard's sign-in page tries the normal sign-in first and falls back
+    to the view-only sign-in only when that fails.
+- **Name**: may be left out when a Login ID is given; it is then made from it
+  (`ashoo.bhatnaggar@…` -> "Ashoo Bhatnaggar").
 - **Password**: made by the server (14 characters from an alphabet without look-alikes, no 0/O, 1/l/I;
   shown once in the answer), **or typed** by the person making or changing it (8–100 characters;
   the answer then has `password: null`). Only its bcrypt hash is kept. Changing it signs the
   person out.
-- Inside `Zucks_users` the row's email is `<login id>@view.invalid`. `.invalid` is reserved
+- Inside `Zucks_users` the row's email is `<login id>@view.invalid`, with the `@` of an email
+  Login ID written `_at_` (`ashoo.bhatnaggar_at_spectrahospitality.com@view.invalid`). `.invalid` is reserved
   (RFC 2606) and can never receive mail, so "Forgot password" and "Sign in with Google" can't be
   used to take the login over. People never see this form.
+
+## Add several at once
+
+`POST /viewers/bulk` (dashboard) and `POST /admin/clients/:ndid/viewers/bulk` (console), body
+`{ viewers: [{ name?, loginId?, password?, access? }], access?, checkOnly? }`, at most 10 rows.
+Same pattern as the team "Add several": every row is checked first (bad or repeated Login ID,
+already used, already an Eazotel account, short password, unknown property); when any has a
+problem nothing is made and the answer is `{ rejected: true, problems: [{ row, field, message }] }`.
+`checkOnly` stops there. Otherwise logins are made one by one: `created` (with each password made
+by the server, in this answer only) and `failed` (a row that failed meanwhile). The whole batch
+must fit in the 10-per-client limit. `access` is for rows without their own.
 
 ## Where things are stored
 
@@ -121,7 +141,7 @@ make nexon/gian tokens. The dashboard's address must be in `CORS_ORIGINS`.
 
 ## Limits
 
-- At most 10 view-only logins per client.
+- At most 10 view-only logins per client (and 10 rows per "Add several").
 - Sign-in: 10 failed tries per Login ID and address in 15 minutes.
 - Management: 30 changes a minute.
 - Console: staff assigned to only some of a client's properties can't make one, because it sees
