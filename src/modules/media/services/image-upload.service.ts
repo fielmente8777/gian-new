@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestError, ForbiddenError, ServiceUnavailableError } from "../../../shared/errors/http-errors.js";
 import type { AuthContext } from "../../auth/index.js";
 
-export type ImageFolder = "rooms" | "packages" | "engine";
+export type ImageFolder = "rooms" | "website" | "packages" | "engine";
 
 export interface ImageUploader {
   putObject(key: string, body: Buffer, contentType: string): Promise<void>;
