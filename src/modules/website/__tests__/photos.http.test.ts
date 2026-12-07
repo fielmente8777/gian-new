@@ -37,6 +37,13 @@ class FakeSites implements WebsiteStore {
   async setEngineBanner() {
     return true;
   }
+  async replaceList() {
+    return true;
+  }
+  async setFields() {
+    return true;
+  }
+  async mirrorToEngine() {}
 }
 
 describe("GET /api/v1/website/photos and /api/v1/public/property-photos (one photo source)", () => {

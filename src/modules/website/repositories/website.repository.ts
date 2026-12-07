@@ -53,4 +53,22 @@ export class WebsiteRepository implements WebsiteStore {
     const result = await mongoose.connection.collection("BookingEngineData").updateOne({ ndid, hId: hid }, { $set: { "Details.BgImage": image } });
     return result.matchedCount === 1;
   }
+
+  async replaceList(site: SiteRef, hid: string, stored: string, current: unknown[] | null, next: unknown[]): Promise<boolean> {
+    const path = `hotels.${hid}.${stored}`;
+    // the whole list in one write, guarded by its old value: no lost edits, no half-done deletes
+    const result = await this.sites.updateOne({ _id: site.id, [path]: current ?? null } as never, { $set: { [path]: next } } as never);
+    return result.matchedCount === 1;
+  }
+
+  async setFields(site: SiteRef, hid: string, fields: Record<string, unknown>): Promise<boolean> {
+    const set = Object.fromEntries(Object.entries(fields).map(([k, v]) => [`hotels.${hid}.${k}`, v]));
+    const result = await this.sites.updateOne({ _id: site.id } as never, { $set: set } as never);
+    return result.matchedCount === 1;
+  }
+
+  async mirrorToEngine(ndid: string, hid: string, fields: Record<string, unknown>): Promise<void> {
+    const set = Object.fromEntries(Object.entries(fields).map(([k, v]) => [`hotels.${hid}.${k}`, v]));
+    await mongoose.connection.collection("BookingEngineData").updateMany({ ndid }, { $set: set });
+  }
 }

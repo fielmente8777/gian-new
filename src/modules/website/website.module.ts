@@ -5,9 +5,11 @@ import type { AppModule } from "../../shared/module/app-module.js";
 import type { AuthenticateMiddleware } from "../auth/index.js";
 import { RateLimiter } from "../../shared/middlewares/rate-limit.middleware.js";
 import type { RoomPhotoGroup } from "./types/website.types.js";
+import { ContentController } from "./controllers/content.controller.js";
 import { GalleryController } from "./controllers/gallery.controller.js";
 import { WebsiteRepository } from "./repositories/website.repository.js";
 import { WebsiteRoutes } from "./routes/website.routes.js";
+import { ContentService } from "./services/content.service.js";
 import { GalleryService } from "./services/gallery.service.js";
 import type { WebsiteStore } from "./types/website.types.js";
 
@@ -30,6 +32,7 @@ export class WebsiteModule implements AppModule {
     const store = overrides.store ?? new WebsiteRepository();
     const gallery = new GalleryController(new GalleryService(store, domainOf, mediaUrls, roomPhotos));
     // public: a booking page loads it once per visit; 120 a minute per address is plenty
-    this.router = new WebsiteRoutes(gallery, auth, RateLimiter.create({ windowMs: 60_000, limit: 120 })).router;
+    const content = new ContentController(new ContentService(store, domainOf, mediaUrls));
+    this.router = new WebsiteRoutes(gallery, content, auth, RateLimiter.create({ windowMs: 60_000, limit: 120 })).router;
   }
 }
