@@ -38,3 +38,15 @@ export const galleryViewSchema = z.object({
   categories: z.array(z.object({ name: z.string(), images: z.array(z.string()), required: z.boolean() })),
   engineBanner: z.string().nullable(),
 });
+
+export class PublicPhotosQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    id: z.string().trim().min(1).max(64).meta({ description: "the account (ndid), as in the booking link ?id=" }),
+    hid,
+  });
+}
+export type PublicPhotosQuery = z.infer<typeof PublicPhotosQueryDto.schema>;
+
+export const photoLibrarySchema = galleryViewSchema.extend({
+  rooms: z.array(z.object({ id: z.string(), name: z.string(), type: z.string(), photos: z.array(z.string()) })),
+});

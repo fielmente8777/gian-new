@@ -3,6 +3,8 @@ import type { Router } from "express";
 import type { MediaUrls } from "../../integrations/aws/media-urls.js";
 import type { AppModule } from "../../shared/module/app-module.js";
 import type { AuthenticateMiddleware } from "../auth/index.js";
+import { RateLimiter } from "../../shared/middlewares/rate-limit.middleware.js";
+import type { RoomPhotoGroup } from "./types/website.types.js";
 import { GalleryController } from "./controllers/gallery.controller.js";
 import { WebsiteRepository } from "./repositories/website.repository.js";
 import { WebsiteRoutes } from "./routes/website.routes.js";
@@ -14,6 +16,8 @@ export interface WebsiteModuleDeps {
   /** the account's website domain (Zucks_profile.domain), as nexon finds its WebsiteData */
   domainOf: (ndid: string) => Promise<string | null>;
   mediaUrls?: MediaUrls;
+  /** the property's room photos (rooms module) */
+  roomPhotos?: (ndid: string, hid: string) => Promise<RoomPhotoGroup[]>;
   overrides?: { store?: WebsiteStore };
 }
 
@@ -22,8 +26,10 @@ export class WebsiteModule implements AppModule {
   readonly name = "website";
   readonly router: Router;
 
-  constructor({ auth, domainOf, mediaUrls, overrides = {} }: WebsiteModuleDeps) {
+  constructor({ auth, domainOf, mediaUrls, roomPhotos, overrides = {} }: WebsiteModuleDeps) {
     const store = overrides.store ?? new WebsiteRepository();
-    this.router = new WebsiteRoutes(new GalleryController(new GalleryService(store, domainOf, mediaUrls)), auth).router;
+    const gallery = new GalleryController(new GalleryService(store, domainOf, mediaUrls, roomPhotos));
+    // public: a booking page loads it once per visit; 120 a minute per address is plenty
+    this.router = new WebsiteRoutes(gallery, auth, RateLimiter.create({ windowMs: 60_000, limit: 120 })).router;
   }
 }
