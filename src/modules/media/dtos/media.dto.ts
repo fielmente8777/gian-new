@@ -5,7 +5,7 @@ import { BaseDto } from "../../../shared/http/base-dto.js";
 export class ImageUploadQueryDto extends BaseDto {
   static override readonly schema = z.object({
     hid: z.string().trim().min(1).max(32),
-    folder: z.enum(["rooms", "packages", "engine"]).default("rooms"),
+    folder: z.enum(["rooms", "website", "packages", "engine"]).default("rooms"),
   });
 }
 export type ImageUploadQuery = z.infer<typeof ImageUploadQueryDto.schema>;
