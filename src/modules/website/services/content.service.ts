@@ -1,7 +1,7 @@
 import { BadRequestError, ConflictError, NotFoundError } from "../../../shared/errors/http-errors.js";
 import type { MediaUrls } from "../../../integrations/aws/media-urls.js";
 import type { AuthContext } from "../../auth/index.js";
-import type { ContentItem, ContentList, Policies, Profile, ProfilePatch, PropertyKey, SiteRef, WebsiteStore } from "../types/website.types.js";
+import type { ContentItem, ContentList, Policies, Profile, ProfilePatch, PropertyKey, PublicContent, SiteRef, WebsiteStore } from "../types/website.types.js";
 import {
   cleanText,
   FOOTER_FIELDS,
@@ -247,6 +247,28 @@ export class ContentService {
       return Object.fromEntries(Object.entries(changes).map(([k, v]) => [`${stored}.${k}`, v]));
     }
     return { [stored]: { ...Object.fromEntries(allFields.map((f) => [f, ""])), ...changes } };
+  }
+
+  /* ------------------------------------------------------------ public */
+
+  /**
+   * All the website's text content in one read, for the hotel's own site or a developer's: the
+   * same content the live site shows anyway. No sign-in, so no keys (they are for editing).
+   * A property without a website answers empty sections, never an error.
+   */
+  async publicContent(ndid: string, hid: string): Promise<PublicContent> {
+    const site = await this.store.site({ ndid, hid }, await this.domainOf(ndid));
+    const empty: SiteRef = { id: null, hotel: {} };
+    const s = site?.hotel ? site : empty;
+    const list = (section: ListSection) => this.view(s, section).items.map(({ key: _key, ...item }) => item);
+    return {
+      faq: list("faq"),
+      events: list("events"),
+      blogs: list("blogs"),
+      offers: list("offers"),
+      policies: ContentService.policiesOf(s),
+      profile: this.profileOf(s),
+    };
   }
 
   /* ------------------------------------------------------------ shared */

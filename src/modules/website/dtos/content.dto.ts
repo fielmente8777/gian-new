@@ -104,3 +104,17 @@ export const profileSchema = z.object({
   reviews: z.record(z.string(), z.string()),
   tracking: z.record(z.string(), z.string()),
 });
+
+export const publicContentSchema = z.object({
+  photos: z.object({
+    categories: z.array(z.object({ name: z.string(), images: z.array(z.string()), required: z.boolean() })),
+    engineBanner: z.string().nullable(),
+    rooms: z.array(z.object({ id: z.string(), name: z.string(), type: z.string(), photos: z.array(z.string()) })),
+  }),
+  faq: z.array(z.record(z.string(), z.unknown())),
+  events: z.array(z.record(z.string(), z.unknown())),
+  blogs: z.array(z.record(z.string(), z.unknown())),
+  offers: z.array(z.record(z.string(), z.unknown())),
+  policies: policiesSchema,
+  profile: profileSchema,
+});
