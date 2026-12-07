@@ -93,3 +93,13 @@ export interface ProfilePatch {
   reviews?: Partial<Profile["reviews"]>;
   tracking?: Partial<Profile["tracking"]>;
 }
+
+/** Everything the hotel's website shows, for its own site or a developer (public, read-only). */
+export interface PublicContent {
+  faq: Record<string, unknown>[];
+  events: Record<string, unknown>[];
+  blogs: Record<string, unknown>[];
+  offers: Record<string, unknown>[];
+  policies: Policies;
+  profile: Profile;
+}

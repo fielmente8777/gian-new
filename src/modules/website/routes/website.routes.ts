@@ -2,6 +2,7 @@ import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { ContentController } from "../controllers/content.controller.js";
 import type { GalleryController } from "../controllers/gallery.controller.js";
+import type { PublicContentController } from "../controllers/public-content.controller.js";
 import type { RequestHandler } from "express";
 
 import {
@@ -13,6 +14,7 @@ import {
   policiesSchema,
   ProfileBodyDto,
   profileSchema,
+  publicContentSchema,
   SectionParamsDto,
 } from "../dtos/content.dto.js";
 
@@ -31,7 +33,13 @@ const WRITE = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED", 404: "WEBSITE
 
 /** /api/v1/website/* (the hotel's website content, nexon's WebsiteData) */
 export class WebsiteRoutes extends BaseRoutes {
-  constructor(gallery: GalleryController, content: ContentController, auth: AuthenticateMiddleware, publicLimit: RequestHandler) {
+  constructor(
+    gallery: GalleryController,
+    content: ContentController,
+    publicContent: PublicContentController,
+    auth: AuthenticateMiddleware,
+    publicLimit: RequestHandler,
+  ) {
     // root prefix: the public route below sits beside /website/*
     super("/", { tag: "Website" });
     const signedIn = auth.require();
@@ -111,13 +119,13 @@ export class WebsiteRoutes extends BaseRoutes {
     );
 
     this.include(new ContentRoutes(content, signedIn));
-    this.include(new PublicPhotoRoutes(gallery, publicLimit));
+    this.include(new PublicPhotoRoutes(gallery, publicContent, publicLimit));
   }
 }
 
 /** /api/v1/public/property-photos: the booking link's and website's photos, no sign-in */
 class PublicPhotoRoutes extends BaseRoutes {
-  constructor(gallery: GalleryController, limit: RequestHandler) {
+  constructor(gallery: GalleryController, publicContent: PublicContentController, limit: RequestHandler) {
     super("/", { tag: "Website" });
     this.get(
       "/public/property-photos",
@@ -131,6 +139,21 @@ class PublicPhotoRoutes extends BaseRoutes {
       },
       limit,
       gallery.publicLibrary,
+    );
+    this.get(
+      "/public/website-content",
+      {
+        summary: "A property's whole website content (public, for developers)",
+        description:
+          "No sign-in: everything the hotel's website shows, in one answer: photos (gallery by category, each room " +
+          "type's photos, engine banner), FAQ, events, blog posts, offers, the three policies and the profile (contact " +
+          "details, logo, social and review links, tracking codes). `id` = the account (ndid), `hid` = the property, as " +
+          "in the booking link; both are shown in the dashboard under Settings → Developer API. Cached 60 s; 120 a minute per address.",
+        query: PublicPhotosQueryDto,
+        response: { schema: publicContentSchema },
+      },
+      limit,
+      publicContent.all,
     );
   }
 }

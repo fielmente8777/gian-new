@@ -13,6 +13,7 @@ The hotel's website content on gian-new, over nexon's `WebsiteData` (what the li
 | `PUT /api/v1/website/engine-banner` `{ hid, image }` | the booking engine's top banner |
 | `GET /api/v1/website/photos?hid=` | **one photo source**: gallery by category + each room type's photos (`rooms: [{ id, name, type, photos }]`) + the engine banner |
 | `GET /api/v1/public/property-photos?id=<ndid>&hid=` | the same, **no sign-in**, for the booking link and website (cached 60 s, 120 a minute per address) |
+| `GET /api/v1/public/website-content?id=<ndid>&hid=` | **developer API**, no sign-in: `{ photos, faq, events, blogs, offers, policies, profile }`, everything the website shows (no edit keys; empty sections for a property without a website; cached 60 s, 120 a minute). Shown in the dashboard under Settings → Developer API |
 | `GET /api/v1/website/content/:section?hid=` | `section` = `faq` \| `events` \| `blogs` \| `offers` → `{ section, max, items: [{ key, ... }] }` |
 | `POST /api/v1/website/content/:section` `{ hid, item }` | add at the end (201) |
 | `PUT /api/v1/website/content/:section/:key` `{ hid, item }` | edit one item |

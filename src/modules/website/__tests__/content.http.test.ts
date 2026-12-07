@@ -126,4 +126,20 @@ describe("/api/v1/website/content, /policies, /profile over HTTP", () => {
     assert.equal(data.footer.city, "Nainital");
     assert.equal((await call("PATCH", "/website/profile", { hid: "11111111", footer: { email: "nope" } })).status, 400);
   });
+
+  it("public website content: everything in one answer, no sign-in, no edit keys", async () => {
+    const res = await fetch(`${base}/public/website-content?id=lake&hid=11111111`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("cache-control"), "public, max-age=60");
+    const { data } = await json(res);
+    assert.deepEqual(Object.keys(data).sort(), ["blogs", "events", "faq", "offers", "photos", "policies", "profile"]);
+    assert.deepEqual(data.faq[0], { question: "Check-in?", answer: "2 pm" });
+    assert.equal(data.policies.privacy, "<p>We keep your data safe</p>");
+    assert.deepEqual(Object.keys(data.photos).sort(), ["categories", "engineBanner", "rooms"]);
+    // a property without a website: empty sections, never an error page
+    const none = (await json(await fetch(`${base}/public/website-content?id=lake&hid=99999999`))).data;
+    assert.deepEqual(none.faq, []);
+    assert.equal(none.policies.terms, "");
+    assert.equal((await fetch(`${base}/public/website-content?hid=11111111`)).status, 400);
+  });
 });
