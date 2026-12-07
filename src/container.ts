@@ -79,6 +79,7 @@ export class Container {
       auth: auth.authenticate,
       domainOf: async (ndid) => (await profiles.port.findByNdid(ndid))?.domain ?? null,
       mediaUrls,
+      roomPhotos: (ndid, hid) => rooms.photos(ndid, hid),
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
