@@ -1,11 +1,11 @@
-import { BadRequestError, ForbiddenError, NotFoundError } from "../../../shared/errors/http-errors.js";
+import { BadRequestError, NotFoundError } from "../../../shared/errors/http-errors.js";
 import type { MediaUrls } from "../../../integrations/aws/media-urls.js";
 import type { AuthContext } from "../../auth/index.js";
+import { WebsiteAccess } from "./website-access.js";
 import type { GalleryCategory, GalleryView, PhotoLibrary, PropertyKey, RoomPhotoGroup, SiteRef, WebsiteStore } from "../types/website.types.js";
 
 /** photos per gallery category (live: at most 13) */
 export const MAX_CATEGORY_IMAGES = 30;
-const WRITE_PERMISSION = "cms";
 
 /**
  * The website gallery (WebsiteData.hotels.<hid>.Gallery) and the booking engine's top banner
@@ -28,7 +28,7 @@ export class GalleryService {
    * picker and the booking engine all read photos from here (one source).
    */
   async library(ctx: AuthContext, hid: string): Promise<PhotoLibrary> {
-    const key = GalleryService.read(ctx, hid);
+    const key = WebsiteAccess.read(ctx, hid);
     return this.libraryOf(key);
   }
 
@@ -58,13 +58,13 @@ export class GalleryService {
   private cdn = (link: string) => (this.mediaUrls ? this.mediaUrls.toPublic(link) : link);
 
   async view(ctx: AuthContext, hid: string): Promise<GalleryView> {
-    const key = GalleryService.read(ctx, hid);
+    const key = WebsiteAccess.read(ctx, hid);
     const [site, banner] = await Promise.all([this.site(key), this.store.engineBanner(key)]);
     return { categories: GalleryService.categories(site).map((c) => ({ ...c, images: c.images.map(this.cdn) })), engineBanner: banner ? this.cdn(banner) : null };
   }
 
   async addImages(ctx: AuthContext, hid: string, category: string, images: string[]): Promise<GalleryView> {
-    const key = GalleryService.write(ctx, hid);
+    const key = WebsiteAccess.write(ctx, hid);
     const site = await this.site(key);
     const current = GalleryService.categories(site).find((c) => c.name === category);
     const have = new Set((current?.images ?? []).map(this.cdn));
@@ -77,7 +77,7 @@ export class GalleryService {
   }
 
   async removeImage(ctx: AuthContext, hid: string, category: string, image: string): Promise<GalleryView> {
-    const key = GalleryService.write(ctx, hid);
+    const key = WebsiteAccess.write(ctx, hid);
     const site = await this.site(key);
     const current = GalleryService.categories(site).find((c) => c.name === category);
     // the link as stored (an old S3 link shows as its CloudFront one)
@@ -90,7 +90,7 @@ export class GalleryService {
 
   /** the category's photos in a new order (the same photos; CloudFront links) */
   async reorder(ctx: AuthContext, hid: string, category: string, images: string[]): Promise<GalleryView> {
-    const key = GalleryService.write(ctx, hid);
+    const key = WebsiteAccess.write(ctx, hid);
     const site = await this.site(key);
     const current = GalleryService.categories(site).find((c) => c.name === category);
     if (!current) throw new NotFoundError("This category was not found", { code: "GALLERY_CATEGORY_NOT_FOUND" });
@@ -105,7 +105,7 @@ export class GalleryService {
 
   /** the booking engine's top banner: one of the gallery photos (or any https photo of ours) */
   async setEngineBanner(ctx: AuthContext, hid: string, image: string): Promise<GalleryView> {
-    const key = GalleryService.write(ctx, hid);
+    const key = WebsiteAccess.write(ctx, hid);
     if (!(await this.store.setEngineBanner(key, this.cdn(image)))) {
       throw new NotFoundError("This property has no booking engine yet", { code: "ENGINE_NOT_FOUND" });
     }
@@ -127,19 +127,6 @@ export class GalleryService {
         images: (Array.isArray(c.Images) ? c.Images : []).filter((i: unknown): i is string => typeof i === "string" && i.trim() !== ""),
         required: c.Required === true,
       }));
-  }
-
-  private static read(ctx: AuthContext, hid: string): PropertyKey {
-    if (!ctx.canOpenProperty(hid)) throw new ForbiddenError("You don't have access to this property", { code: "PROPERTY_ACCESS_DENIED" });
-    return { ndid: ctx.ndid, hid };
-  }
-
-  private static write(ctx: AuthContext, hid: string): PropertyKey {
-    const key = GalleryService.read(ctx, hid);
-    if (!ctx.isAdmin && !ctx.can(WRITE_PERMISSION, hid)) {
-      throw new ForbiddenError("You need Website (CMS) access to change the website", { code: "PERMISSION_DENIED" });
-    }
-    return key;
   }
 
   private static notFound(): NotFoundError {
