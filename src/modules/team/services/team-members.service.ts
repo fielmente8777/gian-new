@@ -51,6 +51,8 @@ export class TeamMembersService {
     private readonly welcomeStore: Pick<WelcomeEmailStore, "states" | "forget">,
     private readonly activity: Pick<ActivityStore, "create">,
     private readonly now: () => Date = () => new Date(),
+    /** signs a person out of every device (auth module); after a password change or removal */
+    private readonly endSessions: (userId: string) => Promise<void> = async () => {},
   ) {}
 
   /** nexon's password hash: unsalted SHA-256 hex (usecases/user_usecase.py test_add_user). */
@@ -166,6 +168,8 @@ export class TeamMembersService {
       ...(changes.password ? { legacyPasswordHash: TeamMembersService.legacyHash(changes.password) } : {}),
     });
     if (!saved) throw new TeamMemberNotFoundError();
+    // whoever knew the old password is out at once, not when their session runs out
+    if (changes.password) await this.endSessions(saved.id);
     const after = this.view(saved, false, names, null);
 
     const changed = TeamMembersService.diff(before, after);
@@ -186,6 +190,8 @@ export class TeamMembersService {
     const visible = new Set(properties.map((p) => p.hid));
     if (member.locations.some((l) => !visible.has(l.hid))) throw new TeamMemberOutOfScopeError();
     if (!(await this.users.removeTeamMember(member.id, ndid))) throw new TeamMemberNotFoundError();
+    // their refresh tokens already fail (no user), but end them so nothing is left behind
+    await this.endSessions(member.id).catch(() => undefined);
     await this.welcomeStore.forget(member.id);
     const removed = this.view(member, false, new Map(properties.map((p) => [p.hid, p.name])), null);
     await this.log([

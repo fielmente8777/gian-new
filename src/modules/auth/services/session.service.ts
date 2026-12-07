@@ -63,7 +63,7 @@ export class SessionService {
   }
 
   /** Logs the user out of every device, this one included. */
-  async endAll(userId: string, reason: Extract<RevokeReason, "logout_all" | "password_reset">): Promise<void> {
+  async endAll(userId: string, reason: Extract<RevokeReason, "logout_all" | "password_reset" | "team_change">): Promise<void> {
     await this.refreshTokens.revokeAllForUser(userId, reason);
   }
 

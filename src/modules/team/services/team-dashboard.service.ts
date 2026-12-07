@@ -6,7 +6,9 @@ import {
   TeamManageDeniedError,
   TeamMemberInvalidError,
   TeamMemberIsAdminError,
+  TeamMemberIsSelfError,
   TeamMemberNotFoundError,
+  TeamMemberOutOfScopeError,
 } from "../errors/team.errors.js";
 import type {
   ActivityActor,
@@ -14,11 +16,32 @@ import type {
   ActivityStore,
   AddMembersResult,
   ClientProperty,
+  MemberChangesInput,
   NewActivityEntry,
   NewMemberInput,
+  TeamMemberView,
   WelcomeRequestOutcome,
 } from "../types/team.types.js";
 import { MAX_ROWS_PER_ADD, type TeamMembersService } from "./team-members.service.js";
+
+/** The dashboard's team page: the team, and what the signed-in user may give or change. */
+export interface TeamPage extends TeamAddOptions {
+  members: (TeamMemberView & { canEdit: boolean; canRemove: boolean; isYou: boolean })[];
+}
+
+/** One person in the account's team directory: who they are, never what they may do. */
+export interface TeamDirectoryEntry {
+  id: string;
+  name: string | null;
+  email: string;
+  phone: string | null;
+  role: string | null;
+  isOwner: boolean;
+  isAdmin: boolean;
+  isActive: boolean;
+  /** the properties they work at (admins: none listed, they reach every property) */
+  locations: { hid: string; name: string | null }[];
+}
 
 /** What the signed-in dashboard user may give a new member, and the form's limits. */
 export interface TeamAddOptions {
@@ -169,6 +192,91 @@ export class TeamDashboardService {
       ...(before ? { before } : {}),
       ...(memberId ? { actorId: memberId } : {}),
     });
+  }
+
+  /**
+   * GET /team/directory, for every signed-in user of the account: the names the dashboard shows
+   * for "assigned to", "called by" and the like. No access areas and no welcome-email state, so
+   * it gives nothing a team member without Team management should not see.
+   */
+  async directory(ctx: AuthContext): Promise<TeamDirectoryEntry[]> {
+    const hotel = await this.hotels(ctx.ndid);
+    const members = await this.members.members(ctx.ndid, hotel?.properties ?? []);
+    return members.map((m) => ({
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      phone: m.phone,
+      role: m.role,
+      isOwner: m.isOwner,
+      isAdmin: m.isAdmin,
+      isActive: m.isActive,
+      locations: m.locations.map((l) => ({ hid: l.hid, name: l.name })),
+    }));
+  }
+
+  /**
+   * GET /team/members. Everyone on the account (view-only logins have their own screen), never
+   * a password hash. A team member with Team management sees each person's properties only
+   * where they work themselves. `canEdit` / `canRemove` say what this user may do to each row.
+   */
+  async listMembers(ctx: AuthContext): Promise<TeamPage> {
+    const options = await this.addOptions(ctx);
+    const visible = new Set(options.properties.map((p) => p.hid));
+    const members = await this.members.members(ctx.ndid, options.properties);
+    return {
+      ...options,
+      members: members.map((m) => {
+        const inScope = this.inScope(ctx, m, visible);
+        const isYou = m.id === ctx.userId;
+        const editable = !m.isAdmin && !isYou && inScope;
+        return {
+          ...m,
+          locations: ctx.isAdmin ? m.locations : m.locations.filter((l) => visible.has(l.hid)),
+          canEdit: editable,
+          canRemove: editable,
+          isYou,
+        };
+      }),
+    };
+  }
+
+  /**
+   * PATCH /team/members/:id. Only team members (never the owner, an admin or yourself). A team
+   * member with Team management changes only people whose every property is one of theirs, and
+   * gives only areas they have themselves. A password change signs the person out everywhere.
+   */
+  async updateMember(ctx: AuthContext, userId: string, changes: MemberChangesInput, ip?: string): Promise<TeamMemberView> {
+    const options = await this.writable(ctx, userId, "change");
+    if (changes.locations) {
+      const areaIds = new Set<string>(options.areas.map((a) => a.id));
+      if (changes.locations.some((l) => l.areas.some((a) => !areaIds.has(a))))
+        throw new TeamMemberInvalidError("You can only give access you have yourself");
+    }
+    const { after } = await this.members.update(ctx.ndid, options.properties, userId, changes, await this.actor(ctx), ip);
+    return after;
+  }
+
+  /** DELETE /team/members/:id. Same limits as updateMember; the person is signed out everywhere. */
+  async removeMember(ctx: AuthContext, userId: string, ip?: string): Promise<TeamMemberView> {
+    const options = await this.writable(ctx, userId, "remove");
+    return this.members.remove(ctx.ndid, options.properties, userId, await this.actor(ctx), ip);
+  }
+
+  /** Checks that this user may change or remove that person; answers the user's options. */
+  private async writable(ctx: AuthContext, userId: string, action: "change" | "remove"): Promise<TeamAddOptions> {
+    const options = await this.addOptions(ctx);
+    if (userId === ctx.userId) throw new TeamMemberIsSelfError();
+    // not found, an admin or a view-only login: the same answers as everywhere else
+    const member = await this.members.findMember(ctx.ndid, userId);
+    const visible = new Set(options.properties.map((p) => p.hid));
+    if (!ctx.isAdmin && member.locations.some((l) => !visible.has(l.hid))) throw new TeamMemberOutOfScopeError(action);
+    return options;
+  }
+
+  /** An admin reaches everyone; a team member only people whose every property is one of theirs. */
+  private inScope(ctx: AuthContext, member: TeamMemberView, visible: Set<string>): boolean {
+    return ctx.isAdmin || member.locations.every((l) => visible.has(l.hid));
   }
 
   /** The signed-in user, or the Eazotel staff member who opened this account from the console. */

@@ -118,6 +118,15 @@ export class AuthContext implements AuthContextFields {
     return this.isAdmin && this.perms.includes(permission);
   }
 
+  /**
+   * Whether the user may open property `hid` of their account: an account admin (owner) any of
+   * its properties, a team member only the ones they are assigned to. That `hid` belongs to this
+   * ndid is guaranteed by scoping every query with `ndid` as well.
+   */
+  canOpenProperty(hid: string): boolean {
+    return this.isAdmin || this.props.some((p) => p.hid === hid);
+  }
+
   toClaims(sessionId: string): AccessClaims {
     return {
       sub: this.userId,

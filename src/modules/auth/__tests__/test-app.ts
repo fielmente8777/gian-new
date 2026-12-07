@@ -22,6 +22,8 @@ import {
  * the limits pass their own values.
  */
 const RELAXED_LIMITS = {
+  // these tests cover the two-step sign-in; auth.direct-login.http.test.ts covers the default
+  AUTH_LOGIN_CODE_METHODS: "password,google",
   AUTH_OTP_MAX_PER_HOUR: "1000",
   AUTH_OTP_REQUEST_LIMIT: "1000",
   AUTH_OTP_VERIFY_FAILURE_LIMIT: "1000",

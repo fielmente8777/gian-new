@@ -16,10 +16,17 @@ export class TeamMemberIsAdminError extends ConflictError {
 }
 
 export class TeamMemberOutOfScopeError extends ForbiddenError {
-  constructor() {
-    super("This person also works on properties you are not assigned to, so you can't remove them", {
+  constructor(action: "remove" | "change" = "remove") {
+    super(`This person also works on properties you are not assigned to, so you can't ${action} them`, {
       code: "TEAM_MEMBER_OUT_OF_SCOPE",
     });
+  }
+}
+
+/** Your own name, phone and password are changed in your profile, never from the team list. */
+export class TeamMemberIsSelfError extends ConflictError {
+  constructor() {
+    super("You can't change or remove yourself from the team list", { code: "TEAM_MEMBER_IS_SELF" });
   }
 }
 

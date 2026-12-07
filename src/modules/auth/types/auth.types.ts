@@ -72,7 +72,9 @@ export interface CredentialStore {
 }
 
 export type RevokeReason =
-  "rotated" | "logout" | "logout_all" | "session_ended" | "reuse" | "password_changed" | "password_reset" | "inactive";
+  "rotated" | "logout" | "logout_all" | "session_ended" | "reuse" | "password_changed" | "password_reset" | "inactive"
+  /** the owner changed this person's password or removed them from the team */
+  | "team_change";
 
 export interface StoredRefreshToken {
   tokenHash: string;

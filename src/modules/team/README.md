@@ -84,6 +84,21 @@ The hotel dashboard calls these with its own token (`/api/v1/team`):
   IP come from the token and the request. Staff who opened the account from the console are
   recorded as `actor.kind = "staff"`.
 - `GET /team/activity`: the account's log. Admins and users with `usermanagement` only.
+- `GET /team/members`: the team page. It gives:
+  - Everyone on the account. View-only logins are left out (they have their own screen), and password hashes are never sent.
+  - What the caller may give (`properties`, `areas`, the same as `/members/options`).
+  - Per person: `canEdit`, `canRemove` and `isYou`.
+- `PATCH /team/members/:id { name?, phone?, password?, locations? }` and `DELETE /team/members/:id`
+  (added 2026-12-06; they replace nexon's `/user/<token>`, `/user/edit`, `/user/delete`).
+
+  The rules for changing and removing:
+  - Who may: admins, and users with `usermanagement`.
+  - Only team members. The account holder, an admin or yourself answers 409 (`TEAM_MEMBER_IS_ADMIN` / `TEAM_MEMBER_IS_SELF`).
+  - A user who is not an admin only reaches people whose every property is one of theirs. Anyone else answers 403 `TEAM_MEMBER_OUT_OF_SCOPE`.
+  - That user only gives areas they have, and sees other people's properties only where they work themselves.
+  - An empty `password` means keep it.
+  - A new password, or a removal, signs the person out on every device. `TeamMembersService` calls the auth module's `endAllSessions`, with revoke reason `team_change`. The admin console's changes go through the same service, so they get it too.
+  - Every change is written to the hotel activity log.
 
 The admin console uses the admin module's `/admin/clients/:ndid/team*` and
 `/admin/clients/:ndid/activity`, which call this module through `TeamPort`. Those routes are

@@ -11,13 +11,18 @@ import {
   addOptionsSchema,
   activityPageSchema,
   ReportActivityDto,
+  teamDirectorySchema,
+  TeamMemberIdDto,
+  teamMemberSchema,
+  teamPageSchema,
+  UpdateMemberDto,
   WelcomeEmailDto,
   welcomeOutcomeSchema,
 } from "../dtos/team.dto.js";
 
 /** /api/v1/team/*: the hotel dashboard's team welcome email and activity log. */
 export class TeamRoutes extends BaseRoutes {
-  constructor(c: TeamController, auth: AuthenticateMiddleware, limits: { welcome: RequestHandler; report: RequestHandler; add: RequestHandler }) {
+  constructor(c: TeamController, auth: AuthenticateMiddleware, limits: { welcome: RequestHandler; report: RequestHandler; add: RequestHandler; change: RequestHandler }) {
     super("/team", { tag: "Team" });
     const signedIn = auth.require();
 
@@ -79,6 +84,75 @@ export class TeamRoutes extends BaseRoutes {
       limits.add,
       signedIn,
       c.addMembers,
+    );
+    this.get(
+      "/directory",
+      {
+        summary: "Who is on the account's team (names only), for any signed-in user",
+        description:
+          "Names, emails, phones and properties of everyone on the account, for showing who a lead, call or " +
+          "booking belongs to. No access areas: managing the team uses GET /team/members. View-only logins " +
+          "are left out.",
+        response: { schema: teamDirectorySchema },
+      },
+      signedIn,
+      c.directory,
+    );
+    this.get(
+      "/members",
+      {
+        summary: "The account's team, for the dashboard's team page",
+        description:
+          "Everyone on the account (view-only logins are on their own screen), never a password hash, with what the " +
+          "signed-in user may give (`properties`, `areas`) and do to each person (`canEdit`, `canRemove`). A team " +
+          "member with Team management sees each person's properties only where they work themselves. Admins and " +
+          "users with Team management.",
+        response: { schema: teamPageSchema },
+        errors: { 403: "PERMISSION_DENIED" },
+      },
+      signedIn,
+      c.listMembers,
+    );
+    this.patch(
+      "/members/:id",
+      {
+        summary: "Change a team member's name, phone, password or access",
+        description:
+          "Only team members: never the account holder, an admin or yourself. A team member with Team management " +
+          "changes only people whose every property is one of theirs, and gives only areas they have. A new " +
+          "password signs the person out on every device. Written to the activity log.",
+        params: TeamMemberIdDto,
+        body: UpdateMemberDto,
+        response: { schema: teamMemberSchema },
+        errors: {
+          400: "TEAM_MEMBER_INVALID",
+          403: "PERMISSION_DENIED | TEAM_MEMBER_OUT_OF_SCOPE",
+          404: "TEAM_MEMBER_NOT_FOUND",
+          409: "TEAM_MEMBER_IS_ADMIN | TEAM_MEMBER_IS_SELF",
+        },
+      },
+      limits.change,
+      signedIn,
+      c.updateMember,
+    );
+    this.delete(
+      "/members/:id",
+      {
+        summary: "Remove a team member",
+        description:
+          "Same limits as changing one. The person is signed out on every device and can no longer sign in. " +
+          "Written to the activity log. Answers the removed person.",
+        params: TeamMemberIdDto,
+        response: { schema: teamMemberSchema },
+        errors: {
+          403: "PERMISSION_DENIED | TEAM_MEMBER_OUT_OF_SCOPE",
+          404: "TEAM_MEMBER_NOT_FOUND",
+          409: "TEAM_MEMBER_IS_ADMIN | TEAM_MEMBER_IS_SELF",
+        },
+      },
+      limits.change,
+      signedIn,
+      c.removeMember,
     );
     this.get(
       "/activity",

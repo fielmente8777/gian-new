@@ -381,12 +381,9 @@ describe("admin login", () => {
 
   describe("kept apart from hotel accounts", () => {
     it("a hotel token is refused on the admin API, even from a staff domain", async () => {
+      // hotel Google sign-in gives a session at once (no code by default)
       const hotelSignIn = async (email: string) => {
-        const started = await json(await post("/api/v1/auth/google", { idToken: idToken(email) }));
-        const res = await post("/api/v1/auth/otp/verify", {
-          challengeId: started.data.challengeId,
-          code: hotelMailbox.lastCode,
-        });
+        const res = await post("/api/v1/auth/google", { idToken: idToken(email) });
         assert.ok(res.status === 200 || res.status === 201, `hotel sign-in answered ${res.status}`);
         return json(res);
       };
