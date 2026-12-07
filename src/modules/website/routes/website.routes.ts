@@ -1,7 +1,20 @@
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
+import type { ContentController } from "../controllers/content.controller.js";
 import type { GalleryController } from "../controllers/gallery.controller.js";
 import type { RequestHandler } from "express";
+
+import {
+  contentListSchema,
+  ItemBodyDto,
+  ItemParamsDto,
+  OrderBodyDto,
+  PoliciesBodyDto,
+  policiesSchema,
+  ProfileBodyDto,
+  profileSchema,
+  SectionParamsDto,
+} from "../dtos/content.dto.js";
 
 import {
   AddImagesDto,
@@ -18,7 +31,7 @@ const WRITE = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED", 404: "WEBSITE
 
 /** /api/v1/website/* (the hotel's website content, nexon's WebsiteData) */
 export class WebsiteRoutes extends BaseRoutes {
-  constructor(gallery: GalleryController, auth: AuthenticateMiddleware, publicLimit: RequestHandler) {
+  constructor(gallery: GalleryController, content: ContentController, auth: AuthenticateMiddleware, publicLimit: RequestHandler) {
     // root prefix: the public route below sits beside /website/*
     super("/", { tag: "Website" });
     const signedIn = auth.require();
@@ -97,6 +110,7 @@ export class WebsiteRoutes extends BaseRoutes {
       gallery.engineBanner,
     );
 
+    this.include(new ContentRoutes(content, signedIn));
     this.include(new PublicPhotoRoutes(gallery, publicLimit));
   }
 }
@@ -121,3 +135,130 @@ class PublicPhotoRoutes extends BaseRoutes {
   }
 }
 
+
+const CHANGED = { 409: "CONTENT_CHANGED" };
+
+/** FAQ, events, blog posts, offers, policies and profile (nexon's WebsiteData shapes) */
+class ContentRoutes extends BaseRoutes {
+  constructor(content: ContentController, signedIn: RequestHandler) {
+    super("/", { tag: "Website" });
+
+    this.get(
+      "/website/content/:section",
+      {
+        summary: "A list section of the website: faq, events, blogs or offers",
+        description:
+          "Clean names; each item has a `key` to edit, delete or order it (it changes when the item changes). Replaces " +
+          "reading Faq/Events/Blogs/Offers from nexon /cms/get/navbar.",
+        params: SectionParamsDto,
+        query: HidQueryDto,
+        response: { schema: contentListSchema },
+        errors: { 403: "PROPERTY_ACCESS_DENIED", 404: "WEBSITE_NOT_FOUND" },
+      },
+      signedIn,
+      content.list,
+    );
+    this.post(
+      "/website/content/:section",
+      {
+        summary: "Add an item at the end of a list section",
+        description: "Replaces nexon /cms/operation/Faq|Events|Blogs (append) and /cms/edit/offers.",
+        params: SectionParamsDto,
+        body: ItemBodyDto,
+        response: { status: 201, schema: contentListSchema },
+        errors: { ...WRITE, 400: "VALIDATION_FAILED | CONTENT_FULL", ...CHANGED },
+      },
+      signedIn,
+      content.add,
+    );
+    // before /:key, which "order" isn't
+    this.put(
+      "/website/content/:section/order",
+      {
+        summary: "Put a list section's items in a new order (every key once)",
+        params: SectionParamsDto,
+        body: OrderBodyDto,
+        response: { schema: contentListSchema },
+        errors: { ...WRITE, 400: "CONTENT_ORDER_MISMATCH", ...CHANGED },
+      },
+      signedIn,
+      content.reorder,
+    );
+    this.put(
+      "/website/content/:section/:key",
+      {
+        summary: "Edit one item (fields the dashboard doesn't know are kept)",
+        description: "Replaces nexon /cms/edit/Faq|Events|Blogs. 409 when the item was changed or deleted meanwhile.",
+        params: ItemParamsDto,
+        body: ItemBodyDto,
+        response: { schema: contentListSchema },
+        errors: { ...WRITE, 400: "VALIDATION_FAILED", ...CHANGED },
+      },
+      signedIn,
+      content.update,
+    );
+    this.delete(
+      "/website/content/:section/:key",
+      {
+        summary: "Delete one item",
+        description: "Replaces nexon /cms/operation/* (remove/pop). 409 when the item was changed or deleted meanwhile.",
+        params: ItemParamsDto,
+        query: HidQueryDto,
+        response: { schema: contentListSchema },
+        errors: { ...WRITE, ...CHANGED },
+      },
+      signedIn,
+      content.remove,
+    );
+
+    this.get(
+      "/website/policies",
+      {
+        summary: "The privacy, cancellation and terms texts (HTML)",
+        query: HidQueryDto,
+        response: { schema: policiesSchema },
+        errors: { 403: "PROPERTY_ACCESS_DENIED", 404: "WEBSITE_NOT_FOUND" },
+      },
+      signedIn,
+      content.policies,
+    );
+    this.patch(
+      "/website/policies",
+      {
+        summary: "Change one or more policy texts (the others stay)",
+        description: "Replaces nexon /cms/edit/termsandconditions, which needed all three every time.",
+        body: PoliciesBodyDto,
+        response: { schema: policiesSchema },
+        errors: WRITE,
+      },
+      signedIn,
+      content.updatePolicies,
+    );
+
+    this.get(
+      "/website/profile",
+      {
+        summary: "Footer contact details, social links, review links and tracking codes",
+        query: HidQueryDto,
+        response: { schema: profileSchema },
+        errors: { 403: "PROPERTY_ACCESS_DENIED", 404: "WEBSITE_NOT_FOUND" },
+      },
+      signedIn,
+      content.profile,
+    );
+    this.patch(
+      "/website/profile",
+      {
+        summary: "Change profile fields (only the ones sent)",
+        description:
+          "Replaces nexon /cms/edit/footer, /cms/edit/sociallinks(/status) and /cms/post/reviewsection. Footer and social " +
+          "links are also kept on the booking engine records, as nexon did.",
+        body: ProfileBodyDto,
+        response: { schema: profileSchema },
+        errors: { ...WRITE, 400: "VALIDATION_FAILED" },
+      },
+      signedIn,
+      content.updateProfile,
+    );
+  }
+}
