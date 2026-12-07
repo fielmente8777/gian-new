@@ -2,6 +2,8 @@
 export { ProfilesModule } from "./profiles.module.js";
 export type {
   EditableProfileField,
+  HotelLinks,
+  HotelLinksPort,
   EditablePropertyField,
   ProfileChanges,
   ProfilePage,

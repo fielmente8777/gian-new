@@ -77,6 +77,11 @@ export class AuthModule implements AppModule {
   readonly legacyRouter?: Router;
   readonly authenticate: AuthenticateMiddleware;
   readonly tokens: TokenService;
+  /**
+   * Signs a person out of every device (their refresh tokens stop working at once). The team
+   * module calls it when an owner changes a member's password or removes them.
+   */
+  readonly endAllSessions: (userId: string) => Promise<void>;
 
   private readonly stores: {
     credentials: CredentialStore;
@@ -118,6 +123,7 @@ export class AuthModule implements AppModule {
       config.AUTH_JWT_AUDIENCE,
     );
     const sessions = new SessionService(this.tokens, refreshTokens, users, staffPolicy);
+    this.endAllSessions = (userId) => sessions.endAll(userId, "team_change");
     this.clientAccountTokens = new ClientAccountTokens(legacyTokens, Duration.toSeconds(config.AUTH_IMPERSONATION_TTL));
     const passwordLogin = new PasswordStrategy(users, credentials, passwords);
     const googleLogin = new GoogleStrategy(users, google, staffPolicy);
@@ -161,7 +167,7 @@ export class AuthModule implements AppModule {
         .trim()
         .toLowerCase();
     this.router = new AuthRoutes(
-      new AuthController(auth, flow, sessions, new RefreshCookie(config)),
+      new AuthController(auth, flow, sessions, new RefreshCookie(config), new Set(config.AUTH_LOGIN_CODE_METHODS)),
       this.authenticate,
       {
         login: loginLimit(),

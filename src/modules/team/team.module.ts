@@ -28,6 +28,8 @@ export interface TeamModuleDeps {
   >;
   /** the client's name and properties (profiles module) */
   hotels: HotelLookup;
+  /** signs a person out of every device (auth module), after a password change or removal */
+  endSessions?: (userId: string) => Promise<void>;
   /** Tests replace the Mongo stores, the clock and the pause between emails. */
   overrides?: {
     welcomeEmails?: WelcomeEmailStore;
@@ -63,7 +65,7 @@ export class TeamModule implements AppModule {
       now,
       ...(overrides.sleep ? { sleep: overrides.sleep } : {}),
     });
-    const members = new TeamMembersService(users, this.welcomeQueue, welcomeStore, this.activity, now);
+    const members = new TeamMembersService(users, this.welcomeQueue, welcomeStore, this.activity, now, deps.endSessions);
     const dashboard = new TeamDashboardService(members, users, deps.hotels, this.activity, now);
 
     const activity = this.activity;
@@ -86,6 +88,8 @@ export class TeamModule implements AppModule {
       report: RateLimiter.create({ windowMs: 60_000, limit: 60 }),
       // a bulk add is up to 100 people; 10 calls a minute (checks included) is plenty
       add: RateLimiter.create({ windowMs: 60_000, limit: 10 }),
+      // changing or removing people one at a time; 30 a minute is far above a person clicking
+      change: RateLimiter.create({ windowMs: 60_000, limit: 30 }),
     }).router;
   }
 

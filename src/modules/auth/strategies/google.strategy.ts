@@ -40,10 +40,10 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
     let identity: GoogleIdentity;
     try {
       identity = await this.verifier.verify(idToken);
-    } catch {
-      throw new InvalidGoogleTokenError();
+    } catch (error) {
+      throw new InvalidGoogleTokenError(GoogleStrategy.reason(error));
     }
-    if (!identity.emailVerified) throw new InvalidGoogleTokenError();
+    if (!identity.emailVerified) throw new InvalidGoogleTokenError("this Google email is not verified");
     return {
       identity,
       user: await this.users.findByEmail(identity.email),
@@ -70,5 +70,15 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
   /** Google's name, else the part of the email before "@". */
   static displayName(identity: GoogleIdentity): string {
     return identity.name?.trim() || identity.email.split("@")[0] || identity.email;
+  }
+
+  /** Google's library error, as a short reason the dashboard can show and support can act on. */
+  static reason(error: unknown): string {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/too late|expired/i.test(text)) return "the Google token has expired, try again";
+    if (/too early/i.test(text)) return "the Google token is not valid yet: check this computer's clock";
+    if (/recipient|audience/i.test(text)) return "the Google token was made for another app (client id not allowed on the server)";
+    if (/certificate|fetch|network|ENOTFOUND|ECONN|timeout/i.test(text)) return "Google's keys could not be fetched, try again";
+    return "the Google token could not be read";
   }
 }

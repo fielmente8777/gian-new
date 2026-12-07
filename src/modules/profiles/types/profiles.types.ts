@@ -63,3 +63,16 @@ export interface ProfilesPort {
   /** Writes only the fields given. Null when the client does not exist. */
   update(ndid: string, changes: ProfileChanges): Promise<ProfileRecord | null>;
 }
+
+/**
+ * A client's links (nexon's Zucks_hotellinks, one per ndid, written at onboarding). nexon stores
+ * the text "None" for a link the plan does not include; here that is null.
+ */
+export interface HotelLinks {
+  website: string | null;
+  bookingEngine: string | null;
+}
+
+export interface HotelLinksPort {
+  findByNdid(ndid: string): Promise<HotelLinks | null>;
+}
