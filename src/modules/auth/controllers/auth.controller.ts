@@ -46,17 +46,23 @@ export class AuthController extends BaseController {
     private readonly flow: LoginFlowService,
     private readonly sessions: SessionService,
     private readonly cookie: RefreshCookie,
+    /** sign-in methods that also need the emailed code (AUTH_LOGIN_CODE_METHODS) */
+    private readonly codeMethods: ReadonlySet<"password" | "google"> = new Set(),
   ) {
     super();
   }
 
   // ── step 1 ──────────────────────────────────────────────────────────────
 
+  /** A right password signs in at once (a session), or emails a code when the setting asks for one. */
   async login(req: Request, res: Response): Promise<void> {
-    this.ok(
-      res,
-      PendingLoginDto.from(await this.flow.startWithPassword(req.body as LoginInput, RequestClient.of(req))),
-    );
+    const client = RequestClient.of(req);
+    if (this.codeMethods.has("password")) {
+      this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(req.body as LoginInput, client)));
+      return;
+    }
+    const { user, staff } = await this.auth.loginWithPassword(req.body as LoginInput, client);
+    this.ok(res, await this.startSession(req, res, user, staff));
   }
 
   async requestCode(req: Request, res: Response): Promise<void> {
@@ -64,9 +70,20 @@ export class AuthController extends BaseController {
     this.ok(res, PendingLoginDto.from(await this.flow.startWithCode(email, RequestClient.of(req))));
   }
 
+  /**
+   * Google already proved the person owns the address: a session at once (a new email becomes a
+   * new owner account, 201), or an emailed code when the setting asks for one.
+   */
   async loginWithGoogle(req: Request, res: Response): Promise<void> {
-    const pending = await this.flow.startWithGoogle(req.body as GoogleLoginBody, RequestClient.of(req));
-    this.ok(res, PendingLoginDto.from(pending));
+    const client = RequestClient.of(req);
+    if (this.codeMethods.has("google")) {
+      this.ok(res, PendingLoginDto.from(await this.flow.startWithGoogle(req.body as GoogleLoginBody, client)));
+      return;
+    }
+    const { user, staff, created } = await this.auth.loginWithGoogle(req.body as GoogleLoginBody, client);
+    const body = await this.startSession(req, res, user, staff);
+    if (created) this.created(res, body);
+    else this.ok(res, body);
   }
 
   async register(req: Request, res: Response): Promise<void> {

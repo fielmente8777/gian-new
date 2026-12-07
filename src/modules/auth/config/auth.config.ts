@@ -51,8 +51,12 @@ const schema = z.object({
       z.array(z.string().regex(/\.apps\.googleusercontent\.com$/, "each id must end with .apps.googleusercontent.com")),
     )
     .default([]),
-  // ── email codes: every login (password, Google or code only), sign-up and password reset
-  // is finished with a 6-digit code emailed to the account's address ─────────
+  // Which sign-in methods also need the emailed 6-digit code after they succeed. Owner's
+  // decision 2026-12-07: none. Email + password and Google sign in at once; "email me a code"
+  // is its own way in (no password). Set "password,google" to make both two-step again.
+  AUTH_LOGIN_CODE_METHODS: csv.pipe(z.array(z.enum(["password", "google"]))).default([]),
+  // ── email codes: the code login, sign-up and password reset are finished with a 6-digit
+  // code emailed to the account's address ─────────
   AUTH_OTP_TTL_SECONDS: positiveInt.default(300),
   // wrong codes allowed per login; asking for a new code never gives more
   AUTH_OTP_MAX_ATTEMPTS: positiveInt.default(5),

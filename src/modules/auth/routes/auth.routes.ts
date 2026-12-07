@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { RequestHandler } from "express";
 
 import type { HeaderDoc } from "../../../shared/docs/route-doc.js";
@@ -39,6 +40,13 @@ const PENDING = {
   description: "A 6-digit code was emailed. No session yet: send `challengeId` + `code` to POST /auth/otp/verify",
 };
 const CODE_ERRORS = { 429: "OTP_HOURLY_LIMIT", 503: "OTP_SEND_FAILED" };
+/** password and Google: a session at once, or a code first when AUTH_LOGIN_CODE_METHODS lists the method */
+const SESSION_OR_PENDING = {
+  schema: z.union([sessionResponseSchema, pendingLoginSchema]),
+  description:
+    "Signed in (`accessToken`; web: refresh token set as httpOnly cookie). Only when the server's " +
+    "AUTH_LOGIN_CODE_METHODS lists this method: `challengeId` instead, finish at POST /auth/otp/verify",
+};
 
 /** Middlewares for the routes, built by AuthModule. */
 export interface AuthRouteLimits {
@@ -59,10 +67,13 @@ export class AuthRoutes extends BaseRoutes {
     this.post(
       "/login",
       {
-        summary: "Step 1: email and password",
-        description: "A right password emails a 6-digit code. The session starts at POST /auth/otp/verify.",
+        summary: "Sign in with email and password",
+        description:
+          "A right password signs in at once. (If AUTH_LOGIN_CODE_METHODS includes `password`, it emails a 6-digit " +
+          "code instead and the session starts at POST /auth/otp/verify.) Tell the two answers apart by " +
+          "`accessToken` vs `challengeId`.",
         body: LoginDto,
-        response: PENDING,
+        response: SESSION_OR_PENDING,
         errors: { 401: "INVALID_CREDENTIALS", 403: "ACCOUNT_INACTIVE, ACCOUNT_NOT_READY", ...CODE_ERRORS },
       },
       limits.login,
@@ -71,7 +82,7 @@ export class AuthRoutes extends BaseRoutes {
     this.post(
       "/otp/request",
       {
-        summary: "Step 1: email me a code (no password)",
+        summary: "Sign in without a password: email me a code",
         description:
           "Emails a 6-digit code to the account. The answer is the same whether or not the email has an account, " +
           "so it cannot be used to find out who is a client.",
@@ -85,13 +96,14 @@ export class AuthRoutes extends BaseRoutes {
     this.post(
       "/google",
       {
-        summary: "Step 1: sign in with Google",
+        summary: "Sign in with Google",
         description:
           "Send the Google ID token (web button `credential`, or Android Credential Manager with `serverClientId` = web client id). " +
-          "A code is emailed to the Google address. An unknown email becomes a new owner account once the code is entered " +
-          "(`isNewAccount: true`). A verified @eazotel.com / @fielmente.com email signs in as staff.",
+          "Signs in at once; an unknown email becomes a new owner account (201). (If AUTH_LOGIN_CODE_METHODS includes " +
+          "`google`, a code is emailed first.) A verified @eazotel.com / @fielmente.com email signs in as staff. " +
+          "GOOGLE_TOKEN_INVALID carries the reason in `details`.",
         body: GoogleLoginDto,
-        response: PENDING,
+        response: SESSION_OR_PENDING,
         errors: {
           401: "GOOGLE_TOKEN_INVALID",
           403: "ACCOUNT_INACTIVE, ACCOUNT_NOT_READY",

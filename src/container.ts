@@ -1,6 +1,8 @@
 import type { Config } from "./config/index.js";
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
+import { AnalyticsModule } from "./modules/analytics/index.js";
+import { LeadsModule } from "./modules/leads/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
 import { AuthModule, PasswordService } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
@@ -12,6 +14,7 @@ import { GoogleAdsModule } from "./modules/google-ads/index.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
+import { SessionModule } from "./modules/session/index.js";
 import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
@@ -72,6 +75,18 @@ export class Container {
       users: users.port,
       mailer,
     });
+    // the hotel dashboard's one start-up call
+    const session = new SessionModule({
+      auth: auth.authenticate,
+      users: users.port,
+      profiles: profiles.port,
+      links: profiles.links,
+      subscriptions: subscriptions.port,
+    });
+    // the dashboard's numbers: lead counts, call analytics
+    const analytics = new AnalyticsModule({ auth: auth.authenticate });
+    // the hotel's leads (read side for now)
+    const leads = new LeadsModule({ auth: auth.authenticate });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,
@@ -205,6 +220,7 @@ export class Container {
           ? { hotelName: profile.hotelName, properties: profile.properties.map((p) => ({ hid: p.hid, name: p.name })) }
           : null;
       },
+      endSessions: auth.endAllSessions,
     });
     const viewers = new ViewersModule({
       config: config.viewers,
@@ -268,6 +284,9 @@ export class Container {
       hotelNotifications,
       metaPages,
       auth,
+      session,
+      analytics,
+      leads,
       billing,
       reminders,
       aiCredits,

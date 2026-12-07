@@ -1,7 +1,14 @@
 import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
-import type { ActivityListQuery, AddMembersBody, ReportActivityBody, WelcomeEmailBody } from "../dtos/team.dto.js";
+import type {
+  ActivityListQuery,
+  AddMembersBody,
+  ReportActivityBody,
+  TeamMemberIdParams,
+  UpdateMemberBody,
+  WelcomeEmailBody,
+} from "../dtos/team.dto.js";
 import type { TeamDashboardService } from "../services/team-dashboard.service.js";
 
 /** /api/v1/team: the hotel dashboard's calls. Every call is scoped to the signed-in client. */
@@ -34,5 +41,25 @@ export class TeamController extends BaseController {
   async addMembers(req: Request, res: Response): Promise<void> {
     const { rows, sendWelcome, checkOnly } = req.body as AddMembersBody;
     this.ok(res, await this.team.addMembers(req.auth!, rows, { sendWelcome, checkOnly }, req.ip));
+  }
+
+  async directory(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.team.directory(req.auth!));
+  }
+
+  async listMembers(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.team.listMembers(req.auth!));
+  }
+
+  async updateMember(req: Request, res: Response): Promise<void> {
+    const { id } = req.validated?.params as TeamMemberIdParams;
+    const { password, ...changes } = req.body as UpdateMemberBody;
+    // an empty password means "keep it", as in the admin console
+    this.ok(res, await this.team.updateMember(req.auth!, id, { ...changes, ...(password ? { password } : {}) }, req.ip));
+  }
+
+  async removeMember(req: Request, res: Response): Promise<void> {
+    const { id } = req.validated?.params as TeamMemberIdParams;
+    this.ok(res, await this.team.removeMember(req.auth!, id, req.ip));
   }
 }

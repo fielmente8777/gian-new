@@ -59,8 +59,12 @@ export class RefreshTokenReuseError extends UnauthorizedError {
 }
 
 export class InvalidGoogleTokenError extends UnauthorizedError {
-  constructor() {
-    super("Google sign-in could not be verified", { code: "GOOGLE_TOKEN_INVALID" });
+  /** `reason`: a short, safe why (expired, for another app, email not verified), never the token */
+  constructor(reason?: string) {
+    super(reason ? `Google sign-in could not be verified: ${reason}` : "Google sign-in could not be verified", {
+      code: "GOOGLE_TOKEN_INVALID",
+      ...(reason ? { details: [{ field: "idToken", message: reason }] } : {}),
+    });
   }
 }
 
