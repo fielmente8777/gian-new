@@ -1,6 +1,6 @@
 # media module
 
-`POST /api/v1/media/images?hid=&folder=rooms|packages|engine`. The photo is the raw request body, with its Content-Type.
+`POST /api/v1/media/images?hid=&folder=rooms|website|packages|engine`. The photo is the raw request body, with its Content-Type.
 
 - **Accepted:** JPEG, PNG or WebP only, decided from the file's own first bytes (not its name or header), up to `MEDIA_MAX_IMAGE_MB`.
 - **Stored** in `MEDIA_S3_BUCKET` as `<folder>/<ndid>/<hid>/<random uuid>.<ext>`, with a one-year cache header. A new name every time, so nothing is ever overwritten.

@@ -17,6 +17,7 @@ import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.clie
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { RoomsModule } from "./modules/rooms/index.js";
 import { FrontDeskModule } from "./modules/front-desk/index.js";
+import { WebsiteModule } from "./modules/website/index.js";
 import { MediaModule } from "./modules/media/index.js";
 import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
@@ -71,9 +72,13 @@ export class Container {
     });
     const auth = new AuthModule({ config: config.auth, logger: this.logger, events: this.events, users: users.port });
     // the booking engine's room types (phase 1: nexon's Rooms)
-    const rooms = new RoomsModule({
+    const mediaUrls = new MediaUrls(config.aws.MEDIA_S3_BUCKET, config.aws.MEDIA_S3_REGION, config.aws.MEDIA_PUBLIC_URL);
+    const rooms = new RoomsModule({ auth: auth.authenticate, mediaUrls });
+    // the hotel's website content (nexon WebsiteData) and the engine banner
+    const website = new WebsiteModule({
       auth: auth.authenticate,
-      mediaUrls: new MediaUrls(config.aws.MEDIA_S3_BUCKET, config.aws.MEDIA_S3_REGION, config.aws.MEDIA_PUBLIC_URL),
+      domainOf: async (ndid) => (await profiles.port.findByNdid(ndid))?.domain ?? null,
+      mediaUrls,
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
@@ -277,6 +282,7 @@ export class Container {
       auth,
       rooms,
       frontDesk,
+      website,
       media,
       billing,
       reminders,
