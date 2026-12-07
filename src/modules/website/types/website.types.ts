@@ -17,6 +17,19 @@ export interface GalleryView {
   engineBanner: string | null;
 }
 
+/** One room type's photos (from the rooms module). */
+export interface RoomPhotoGroup {
+  id: string;
+  name: string;
+  type: string;
+  photos: string[];
+}
+
+/** Every photo of a property in one place: the website gallery, the rooms, the engine banner. */
+export interface PhotoLibrary extends GalleryView {
+  rooms: RoomPhotoGroup[];
+}
+
 /** The website record nexon and the live sites use for an account (first match by its domain). */
 export interface SiteRef {
   id: unknown;

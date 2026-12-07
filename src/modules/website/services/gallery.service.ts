@@ -1,7 +1,7 @@
 import { BadRequestError, ForbiddenError, NotFoundError } from "../../../shared/errors/http-errors.js";
 import type { MediaUrls } from "../../../integrations/aws/media-urls.js";
 import type { AuthContext } from "../../auth/index.js";
-import type { GalleryCategory, GalleryView, PropertyKey, SiteRef, WebsiteStore } from "../types/website.types.js";
+import type { GalleryCategory, GalleryView, PhotoLibrary, PropertyKey, RoomPhotoGroup, SiteRef, WebsiteStore } from "../types/website.types.js";
 
 /** photos per gallery category (live: at most 13) */
 export const MAX_CATEGORY_IMAGES = 30;
@@ -18,7 +18,42 @@ export class GalleryService {
     private readonly store: WebsiteStore,
     private readonly domainOf: (ndid: string) => Promise<string | null>,
     private readonly mediaUrls?: MediaUrls,
+    /** the property's room photos (rooms module), read-only */
+    private readonly roomPhotos: (ndid: string, hid: string) => Promise<RoomPhotoGroup[]> = async () => [],
   ) {}
+
+  /**
+   * Every photo of the property in one answer: the website gallery by category, each room type's
+   * photos, and the engine banner. The dashboard's Gallery page, the AI knowledge base's photo
+   * picker and the booking engine all read photos from here (one source).
+   */
+  async library(ctx: AuthContext, hid: string): Promise<PhotoLibrary> {
+    const key = GalleryService.read(ctx, hid);
+    return this.libraryOf(key);
+  }
+
+  /**
+   * The same for the public booking link and website (no sign-in): only photos, which are public
+   * on the hotel's website anyway. A property without a website answers its rooms only.
+   */
+  async publicLibrary(ndid: string, hid: string): Promise<PhotoLibrary> {
+    return this.libraryOf({ ndid, hid }, true);
+  }
+
+  private async libraryOf(key: PropertyKey, lenient = false): Promise<PhotoLibrary> {
+    const [site, banner, rooms] = await Promise.all([
+      this.store.site(key, await this.domainOf(key.ndid)),
+      this.store.engineBanner(key),
+      this.roomPhotos(key.ndid, key.hid),
+    ]);
+    if ((!site || !site.hotel) && !lenient && rooms.length === 0) throw GalleryService.notFound();
+    const categories = site?.hotel ? GalleryService.categories(site) : [];
+    return {
+      categories: categories.map((c) => ({ ...c, images: c.images.map(this.cdn) })),
+      engineBanner: banner ? this.cdn(banner) : null,
+      rooms: rooms.map((r) => ({ ...r, photos: r.photos.map(this.cdn) })),
+    };
+  }
 
   private cdn = (link: string) => (this.mediaUrls ? this.mediaUrls.toPublic(link) : link);
 

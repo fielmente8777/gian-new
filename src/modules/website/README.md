@@ -12,6 +12,15 @@ The hotel's website content on gian-new, over nexon's `WebsiteData` (what the li
 | `DELETE /api/v1/website/gallery/images` `{ hid, category, image }` | remove one photo |
 | `PUT /api/v1/website/gallery/order` `{ hid, category, images[] }` | the same photos in a new order |
 | `PUT /api/v1/website/engine-banner` `{ hid, image }` | the booking engine's top banner |
+| `GET /api/v1/website/photos?hid=` | **one photo source**: gallery by category + each room type's photos (`rooms: [{ id, name, type, photos }]`) + the engine banner |
+| `GET /api/v1/public/property-photos?id=<ndid>&hid=` | the same, **no sign-in**, for the booking link and website (cached 60 s, 120 a minute per address) |
+
+## One photo source (owner's decision, 2026-12-07)
+
+- **Room photos** live in Rooms (`/api/v1/rooms`, nexon `Rooms.roomImage`). **Website photos** live in the Gallery.
+- `/website/photos` shows both together, plus the engine banner.
+- The dashboard's Gallery page, the AI knowledge base's "From property photos" picker and the booking engine all read from it. Nothing is uploaded twice.
+- The public route needs the engine's address (engine.eazotel.com) in `CORS_ORIGINS` when the new engine calls it from the browser.
 
 ## Rules
 
