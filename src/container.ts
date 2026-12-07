@@ -15,6 +15,9 @@ import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
 import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
+import { RoomsModule } from "./modules/rooms/index.js";
+import { MediaModule } from "./modules/media/index.js";
+import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule } from "./modules/team/index.js";
 import { UsersModule } from "./modules/users/index.js";
@@ -66,6 +69,13 @@ export class Container {
       },
     });
     const auth = new AuthModule({ config: config.auth, logger: this.logger, events: this.events, users: users.port });
+    // the booking engine's room types (phase 1: nexon's Rooms)
+    const rooms = new RoomsModule({
+      auth: auth.authenticate,
+      mediaUrls: new MediaUrls(config.aws.MEDIA_S3_BUCKET, config.aws.MEDIA_S3_REGION, config.aws.MEDIA_PUBLIC_URL),
+    });
+    // photo uploads to S3 (media.eazotel.com)
+    const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,
@@ -262,6 +272,8 @@ export class Container {
       hotelNotifications,
       metaPages,
       auth,
+      rooms,
+      media,
       billing,
       reminders,
       aiCredits,
