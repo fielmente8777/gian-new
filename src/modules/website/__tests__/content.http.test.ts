@@ -125,6 +125,9 @@ describe("/api/v1/website/content, /policies, /profile over HTTP", () => {
     assert.deepEqual(data.social.facebook, { url: "https://www.facebook.com/lake", show: true });
     assert.equal(data.footer.city, "Nainital");
     assert.equal((await call("PATCH", "/website/profile", { hid: "11111111", footer: { email: "nope" } })).status, 400);
+    // review fields keep IDs and tokens as typed (a Google Place ID is not a link)
+    const ids = await json(await call("PATCH", "/website/profile", { hid: "11111111", reviews: { google: "ChIJ0YrmJnnvvzsRy8wa1IFnSPs" } }));
+    assert.equal(ids.data.reviews.google, "ChIJ0YrmJnnvvzsRy8wa1IFnSPs");
   });
 
   it("public website content: everything in one answer, no sign-in, no edit keys", async () => {

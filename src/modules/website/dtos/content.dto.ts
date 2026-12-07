@@ -70,8 +70,16 @@ export class ProfileBodyDto extends BaseDto {
         z.object({ url: opt(link), show: opt(z.boolean()) }).strict(),
       )
       .optional(),
+    // not always links: website templates keep a Google Place ID, an Instagram feed token or a
+    // review link here, so they are saved exactly as typed (never turned into https://...)
     reviews: z
-      .object({ google: opt(link), tripadvisor: opt(link), facebook: opt(link), instagram: opt(link), write: opt(link) })
+      .object({
+        google: opt(z.string().trim().max(2000)),
+        tripadvisor: opt(z.string().trim().max(2000)),
+        facebook: opt(z.string().trim().max(2000)),
+        instagram: opt(z.string().trim().max(2000)),
+        write: opt(z.string().trim().max(2000)),
+      })
       .strict()
       .optional(),
     // an ID (G-XXXX, GTM-XXXX) or the snippet the tool gives
