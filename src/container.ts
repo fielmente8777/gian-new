@@ -16,6 +16,7 @@ import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-dir
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { RoomsModule } from "./modules/rooms/index.js";
+import { FrontDeskModule } from "./modules/front-desk/index.js";
 import { MediaModule } from "./modules/media/index.js";
 import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
@@ -74,6 +75,8 @@ export class Container {
       auth: auth.authenticate,
       mediaUrls: new MediaUrls(config.aws.MEDIA_S3_BUCKET, config.aws.MEDIA_S3_REGION, config.aws.MEDIA_PUBLIC_URL),
     });
+    // the front desk's room calendar (nexon Rooms + Bookings)
+    const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
     // photo uploads to S3 (media.eazotel.com)
     const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
     const billing = new BillingModule({
@@ -273,6 +276,7 @@ export class Container {
       metaPages,
       auth,
       rooms,
+      frontDesk,
       media,
       billing,
       reminders,
