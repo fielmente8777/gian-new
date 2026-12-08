@@ -25,6 +25,10 @@ import type { TradeDirectoryPort } from "../trade-directory/index.js";
 import { AdminClientTeamController } from "./controllers/admin-client-team.controller.js";
 import { AdminClientViewersController } from "./controllers/admin-client-viewers.controller.js";
 import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
+import { AdminBookingEngineRoutes } from "./routes/admin-booking-engine.routes.js";
+import { AdminBookingEngineController } from "./controllers/admin-booking-engine.controller.js";
+import { AdminBookingEngineService } from "./services/admin-booking-engine.service.js";
+import type { EngineSettingsService } from "../booking-engine/index.js";
 import { AdminClientViewersRoutes } from "./routes/admin-client-viewers.routes.js";
 import { AdminClientTeamService } from "./services/admin-client-team.service.js";
 import { AdminClientViewersService } from "./services/admin-client-viewers.service.js";
@@ -143,6 +147,8 @@ export interface AdminModuleDeps {
   team?: TeamPort;
   /** a client's view-only logins (viewers module); its routes are left out when absent (tests) */
   viewers?: ViewersPort;
+  /** each property's booking engine settings (booking-engine module); its routes are left out when absent (tests) */
+  bookingEngine?: Pick<EngineSettingsService, "view" | "update">;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -190,6 +196,7 @@ export class AdminModule implements AppModule {
       tradeDirectory,
       team: hotelTeam,
       viewers,
+      bookingEngine,
       overrides = {},
     } = deps;
 
@@ -284,6 +291,14 @@ export class AdminModule implements AppModule {
         ? [
             new AdminClientViewersRoutes(
               new AdminClientViewersController(new AdminClientViewersService(profiles, viewers, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...(bookingEngine
+        ? [
+            new AdminBookingEngineRoutes(
+              new AdminBookingEngineController(new AdminBookingEngineService(profiles, bookingEngine, audit)),
               this.authenticate,
             ),
           ]
