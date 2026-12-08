@@ -22,6 +22,12 @@ export interface AppDeps {
 
 export const API_PREFIX = "/api/v1";
 
+/**
+ * The public API (booking engine, hotel websites): called from any hotel's domain with no
+ * cookies, so open CORS like nexon. Signed-in /api/v1 routes keep the strict list.
+ */
+const PUBLIC_PATH = "/public/";
+
 /** the view-only gateway (viewers module); limited per login there, not per address here */
 const VIEWER_GATEWAY_PATH = `${API_PREFIX}/viewer/proxy/`;
 
@@ -74,7 +80,9 @@ export class App {
 
     const api = Router();
     for (const module of modules) if (module.router) api.use(module.router);
-    app.use(API_PREFIX, App.apiCors(config.CORS_ORIGINS), api);
+    const strictCors = App.apiCors(config.CORS_ORIGINS);
+    const openCors = cors({ maxAge: 600 });
+    app.use(API_PREFIX, (req, res, next) => (req.path.startsWith(PUBLIC_PATH) ? openCors : strictCors)(req, res, next), api);
 
     app.use(cors());
     for (const module of modules) if (module.rootRouter) app.use(module.rootRouter);

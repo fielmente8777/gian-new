@@ -16,6 +16,7 @@ import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-dir
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { RoomsModule } from "./modules/rooms/index.js";
+import { BookingEngineModule } from "./modules/booking-engine/index.js";
 import { FrontDeskModule } from "./modules/front-desk/index.js";
 import { WebsiteModule } from "./modules/website/index.js";
 import { MediaModule } from "./modules/media/index.js";
@@ -80,6 +81,14 @@ export class Container {
       domainOf: async (ndid) => (await profiles.port.findByNdid(ndid))?.domain ?? null,
       mediaUrls,
       roomPhotos: (ndid, hid) => rooms.photos(ndid, hid),
+    });
+    // the public booking API of the new booking engine (nexon BookingEngineData, Rooms, Bookings)
+    const bookingEngine = new BookingEngineModule({
+      logger: this.logger,
+      mailer,
+      auth: auth.authenticate,
+      roomDisplays: (ndid, hid) => rooms.views(ndid, hid),
+      publicUrl: (link) => mediaUrls.toPublic(link),
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
@@ -268,6 +277,7 @@ export class Container {
       tradeDirectory: tradeDirectory.port,
       team: team.port,
       viewers: viewers.port,
+      bookingEngine: bookingEngine.settings,
     });
     superAdmins = () => admin.superAdminEmails();
 
@@ -282,6 +292,7 @@ export class Container {
       metaPages,
       auth,
       rooms,
+      bookingEngine,
       frontDesk,
       website,
       media,

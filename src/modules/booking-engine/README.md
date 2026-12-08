@@ -1,0 +1,98 @@
+# booking-engine module
+
+The public API of the new booking engine (`bookingengine` repo, opened as
+`https://engine.eazotel.com/?id=<ndid>&hid=<hid>`). Everything is under `/api/v1/public/*`:
+no staff sign-in, and open CORS with no cookies, so any hotel domain can call it.
+
+## Phase 1: runs on nexon's data
+
+Hotels go live with the settings they already have. Nothing is migrated.
+
+| Reads / writes | Collection | What |
+| --- | --- | --- |
+| read | `BookingEngineData` | name, logo, photos, contact, payment switches, `addTax`, Razorpay keys (`{ndid, hId}`, else `hotels[hid]` override) |
+| read | `WebsiteData` | `hotels.<hid>.Footer` / `.Links` the CMS saves (logo, contact, social); with `BookingEngineData.hotels.<hid>` they win over `Details`, empty values never hide filled ones |
+| read | `Zucks_profile` | city, state, currency |
+| read, `$inc` | `Rooms` | price rules and `inventoryStatus.<date>` (rooms left that night; missing = `noOfRooms`) |
+| insert, `$set` | `Bookings` | nexon's shape, so the dashboard and front desk show the booking; gian-new's data sits in `engine` |
+| insert | `Query_Clients` | group / corporate enquiries |
+| own | `booking_engine_quotes`, `_codes`, `_sessions`, `_guests` | TTL-indexed, made in `init()` |
+
+nexon's rules, kept exactly:
+
+- **Price of a night:** with `isWeekendFormat`, Saturday and Sunday use `changedPrice.weekend` and other nights use `changedPrice.weekday`. Otherwise the night uses `changedPrice[date]`. Each falls back to `price`. The price is per room, whoever stays (up to the room's capacity).
+- **Tax:** a flat 18% when `addTax` is on.
+- **Payment options:**
+  - Pay in full needs online payment and the hotel's Razorpay keys.
+  - Pay part now (25%) needs `isSemiPayment`.
+  - Pay at hotel needs `isPayatHotel`.
+- **Payment status names:**
+  - `PENDING` → `SUCCESS` (paid in full) or `ADVANCED` (part paid);
+  - `PAY_AT_HOTEL` for pay at hotel;
+  - `CANCELLED` when cancelled.
+- **Booking ids:** `B` + yyyymmdd + the day's count.
+
+## What is safer than nexon
+
+- The price is computed on the server. A quote token is stored hashed and lasts 15 minutes; creating the booking re-prices it and answers `PRICE_CHANGED` if the price moved.
+- **Paid only when Razorpay says so.** While the engine polls `GET /bookings/:ref`, the server asks the hotel's Razorpay account at most every 4 s. An authorised payment is captured. Confirming is a conditional update, so a booking is confirmed and mailed once.
+- **Rooms come off the inventory with atomic conditional `$inc`:**
+  - Pay at hotel takes them at once, so two guests can't book the last room.
+  - Online bookings take them on payment. If they ran out meanwhile, the hotel is emailed.
+  - An unpaid booking expires after 45 minutes.
+- A booking ref never shows a booking without its access token, which is stored hashed. A replayed `Idempotency-Key` returns the same booking.
+- **Guest login sends a 6-digit code by email**, always to the email on the number's latest booking when one exists, so nobody can register someone else's number.
+  - Codes allow 5 tries, 5 sends an hour and one every 30 s.
+  - Sessions last 7 days and are stored hashed.
+- **Cancelling needs a code.** nexon has no refund rules, so the screen promises no refund. The hotel is emailed to decide, and the rooms are given back.
+- Gateway secrets never leave the server.
+
+## Server safety (SERVER-SAFETY.md)
+
+- **Rule 1:** at most 2 emails per event (guest, hotel). Razorpay calls are throttled per booking and have a 15 s timeout.
+- **Rule 2:** confirming and cancelling are conditional updates, so they run once.
+- **Rule 3:** reads are capped: rooms 50, listings 50, a guest's bookings 100.
+- **Rules 4 and 6:** emails are fire-and-forget and logged, never failing a booking. Code emails are awaited and answer `EMAIL_UNAVAILABLE` on failure.
+- Per-IP rate limits apply on codes, bookings and enquiries.
+- Settings: every list is capped (50 promo codes, 30 add-ons, 20 rules, 12 places, 8 highlights, policies 20,000 characters); a save is one property's fields (repeating it changes nothing; two saves at once: the last wins).
+
+## The engine's home page (no hotel in the link)
+
+- `GET /public/booking/hotels?q=` searches Eazotel hotels by name, city or address. It returns only hotels with rooms set up, at most 24, and treats the text as plain words, never as a pattern.
+- `ndid=all` on the guest routes is an Eazotel-wide login:
+  - the login code email comes from "Eazotel";
+  - the session sees the guest's bookings at every hotel, and also works on each hotel's pages;
+  - a hotel's own login stays limited to that hotel.
+- The property answer also carries the hotel's policy texts (`policyTexts`), the social links switched on in nexon (`social`) and Google's map embed (`mapEmbedUrl`). Placeholder texts and typed names instead of links are left out.
+
+## Settings: hotel dashboard and admin console (2026-12-08)
+
+One set of settings per property, edited from both places with the same checks (`EngineSettingsService`):
+
+- the hotel dashboard: `GET/PATCH /api/v1/booking-engine/settings` (`?hid=` / body `hid`). Anyone who can open the property reads; changing needs Booking engine access (`bookingEngine`);
+- the admin console: `GET/PATCH /api/v1/admin/clients/:ndid/booking-engine/:hid` (`clients.view` / `clients.edit`, scoped to the staff member's properties, logged as `client.booking_engine_changed`; the secret only as "changed").
+
+Where each setting is kept:
+
+| setting | stored in |
+| --- | --- |
+| pay in full / part / at hotel, GST on, Razorpay keys, brand colour, banner, map, cancellation / privacy / terms | nexon `BookingEngineData` (`Details.*`, or `hotels.<hid>.*` for an override property), so the old engine shows the same |
+| bookings and enquiries on/off, check-in and check-out times, longest stay, house rules, highlights, nearby places, GST rate, part-payment %, the engine's own logo, promo codes, add-ons | `booking_engine_settings` { ndid, hid, settings, updatedAt, updatedBy }, unique on (ndid, hid) |
+
+- **Defaults** (never saved): what the engine did before, i.e. 14:00 / 11:00, 30 nights, 18% GST while tax is on, 25% part payment, the ID rule, no codes, no add-ons.
+- **Razorpay secret:** never sent back (`hasRazorpaySecret`).
+- **Policies:** edited as plain paragraphs and saved as escaped `<p>` HTML.
+- **Map:** a pasted "Embed a map" `<iframe>`, an embed link, or an address. An address is saved as Google's keyless embed `https://www.google.com/maps/embed?origin=mfe&pb=!1m2!2m1!1s<address>`; other links are refused.
+- **Logo:** the engine's own logo, else the website (CMS) logo: `WebsiteData.hotels.<hid>.Footer.Logo`, then `BookingEngineData.hotels.<hid>`, then `Details`. Empty values never hide filled ones.
+- **Promo codes:** a percent off the room price before tax, with check-in dates and minimum nights; public ones are shown as offers.
+- **Add-ons:** per stay, per night, or per adult per night, taxed at the GST rate.
+- **Priced on the server:** both are priced in the quote and saved on the booking (nexon `extrasLabel`, `promocode`).
+- **Switches:** with bookings off, the engine answers `BOOKINGS_OFF`; with enquiries off, `ENQUIRIES_OFF`.
+
+## Not in phase 1
+
+Cancellation tiers and automatic refunds, a Razorpay webhook (polling covers it), promo-code usage limits.
+
+## Tests
+
+`TEST_MONGO_URI="mongodb://127.0.0.1:27098" npm test` runs `__tests__/booking-engine.mongo.test.ts`: the whole API over HTTP on a throwaway local MongoDB with nexon-shaped data, a fake Razorpay and a fake mailer. `engine-settings.http.test.ts` checks who may read and change the settings; `admin/__tests__/admin-booking-engine.test.ts` the staff scope and the log.
