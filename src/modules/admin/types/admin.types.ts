@@ -136,6 +136,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "trade_directory.access_categories_changed",
   "trade_directory.outreach_cancelled",
   "email_checks.settings_changed",
+  "client.products_changed",
+  "booking_engine.listing_changed",
 ] as const;
 export type AdminAuditAction = (typeof ADMIN_AUDIT_ACTIONS)[number];
 

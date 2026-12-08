@@ -9,6 +9,8 @@ import { EngineController } from "./controllers/engine.controller.js";
 import { EngineSettingsRepository, type EngineSettingsStore } from "./repositories/engine-settings.repository.js";
 import { EngineSettingsRoutes } from "./routes/engine-settings.routes.js";
 import { EngineSettingsService } from "./services/engine-settings.service.js";
+import { EngineListingRepository, type ListingStore } from "./repositories/engine-listing.repository.js";
+import { EngineListingService } from "./services/engine-listing.service.js";
 import { BookingRepository, type BookingStore } from "./repositories/booking.repository.js";
 import { EngineStoreRepository, type EngineStore } from "./repositories/engine-store.repository.js";
 import { HotelRepository, type HotelStore } from "./repositories/hotel.repository.js";
@@ -29,11 +31,14 @@ export interface BookingEngineModuleDeps {
   publicUrl: (link: string) => string;
   /** hotel sign-in for the settings routes; without it only the public API is mounted (tests) */
   auth?: AuthenticateMiddleware;
+  /** Eazotel's own test accounts (holder logs in with an Eazotel address): left out of the hotel search */
+  testAccounts?: () => Promise<string[]>;
   overrides?: {
     hotels?: HotelStore;
     bookings?: BookingStore;
     store?: EngineStore;
     settings?: EngineSettingsStore;
+    listing?: ListingStore;
     payments?: HotelPayments;
     now?: () => Date;
   };
@@ -51,15 +56,20 @@ export class BookingEngineModule implements AppModule {
   private readonly settingsStore: EngineSettingsStore;
   /** the booking engine settings, for the admin console (staff change the same settings) */
   readonly settings: EngineSettingsService;
+  /** who the Eazotel-wide hotel search offers, for the admin console */
+  readonly listing: EngineListingService;
+  private readonly listingStore: ListingStore;
 
-  constructor({ logger, mailer, roomDisplays, publicUrl, auth, overrides = {} }: BookingEngineModuleDeps) {
+  constructor({ logger, mailer, roomDisplays, publicUrl, auth, testAccounts, overrides = {} }: BookingEngineModuleDeps) {
     const now = overrides.now ?? (() => new Date());
     this.settingsStore = overrides.settings ?? new EngineSettingsRepository();
     const hotels = overrides.hotels ?? new HotelRepository(this.settingsStore);
     const bookingStore = overrides.bookings ?? new BookingRepository();
     this.store = overrides.store ?? new EngineStoreRepository();
     const notifier = new EngineNotifier(mailer, logger);
-    const catalog = new HotelCatalogService({ hotels, roomDisplays, publicUrl, now });
+    this.listingStore = overrides.listing ?? new EngineListingRepository();
+    this.listing = new EngineListingService({ store: this.listingStore, hotels, testAccounts: testAccounts ?? (async () => []), now });
+    const catalog = new HotelCatalogService({ hotels, roomDisplays, publicUrl, now, listed: () => this.listing.rule() });
     const stays = new StayService(catalog, this.store, now);
     const bookings = new BookingService({
       catalog,
@@ -81,5 +91,6 @@ export class BookingEngineModule implements AppModule {
   async init(): Promise<void> {
     if (this.store instanceof EngineStoreRepository) await this.store.ensureIndexes();
     if (this.settingsStore instanceof EngineSettingsRepository) await this.settingsStore.ensureIndexes();
+    if (this.listingStore instanceof EngineListingRepository) await this.listingStore.ensureIndexes();
   }
 }

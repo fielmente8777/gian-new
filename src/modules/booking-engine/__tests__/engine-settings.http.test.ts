@@ -56,6 +56,9 @@ class MemoryHotels implements HotelStore {
   async search() {
     return [];
   }
+  async directory() {
+    return [];
+  }
   async listings() {
     return [];
   }
