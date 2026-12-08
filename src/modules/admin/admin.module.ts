@@ -28,7 +28,12 @@ import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
 import { AdminBookingEngineRoutes } from "./routes/admin-booking-engine.routes.js";
 import { AdminBookingEngineController } from "./controllers/admin-booking-engine.controller.js";
 import { AdminBookingEngineService } from "./services/admin-booking-engine.service.js";
-import type { EngineSettingsService } from "../booking-engine/index.js";
+import type { EngineListingService, EngineSettingsService } from "../booking-engine/index.js";
+import { AdminRecordsController } from "./controllers/admin-records.controller.js";
+import { ClientProductsRepository, type ClientProductsStore } from "./repositories/client-products.repository.js";
+import { AdminClientProductsRoutes, AdminEngineListingRoutes } from "./routes/admin-records.routes.js";
+import { AdminClientProductsService } from "./services/admin-client-products.service.js";
+import { AdminEngineListingService } from "./services/admin-engine-listing.service.js";
 import { AdminClientViewersRoutes } from "./routes/admin-client-viewers.routes.js";
 import { AdminClientTeamService } from "./services/admin-client-team.service.js";
 import { AdminClientViewersService } from "./services/admin-client-viewers.service.js";
@@ -149,6 +154,8 @@ export interface AdminModuleDeps {
   viewers?: ViewersPort;
   /** each property's booking engine settings (booking-engine module); its routes are left out when absent (tests) */
   bookingEngine?: Pick<EngineSettingsService, "view" | "update">;
+  /** who the booking engine's hotel search offers (booking-engine module); its routes are left out when absent (tests) */
+  engineListing?: Pick<EngineListingService, "overview" | "setMode">;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -156,6 +163,7 @@ export interface AdminModuleDeps {
     auditLog?: AdminAuditStore;
     refreshTokens?: RefreshTokenStore;
     google?: GoogleIdentityVerifier | null;
+    clientProducts?: ClientProductsStore;
     /** 0 in tests: re-read the test accounts on every list */
     testAccountsCacheMs?: number;
   };
@@ -170,7 +178,7 @@ export class AdminModule implements AppModule {
   readonly router: Router;
   readonly authenticate: AdminAuthenticateMiddleware;
 
-  private readonly stores: { admins: AdminUserStore; challenges: OtpChallengeStore; auditLog: AdminAuditStore };
+  private readonly stores: { admins: AdminUserStore; challenges: OtpChallengeStore; auditLog: AdminAuditStore; clientProducts: ClientProductsStore };
 
   constructor(deps: AdminModuleDeps) {
     const {
@@ -197,6 +205,7 @@ export class AdminModule implements AppModule {
       team: hotelTeam,
       viewers,
       bookingEngine,
+      engineListing,
       overrides = {},
     } = deps;
 
@@ -204,6 +213,7 @@ export class AdminModule implements AppModule {
       admins: overrides.admins ?? new AdminUserRepository(),
       challenges: overrides.challenges ?? new AdminLoginChallengeRepository(),
       auditLog: overrides.auditLog ?? new AdminAuditLogRepository(),
+      clientProducts: overrides.clientProducts ?? new ClientProductsRepository(),
     };
     const google =
       overrides.google !== undefined
@@ -303,6 +313,15 @@ export class AdminModule implements AppModule {
             ),
           ]
         : []),
+      ...[
+        new AdminRecordsController(
+          new AdminClientProductsService(clients, subscriptions, this.stores.clientProducts, audit),
+          engineListing ? new AdminEngineListingService(engineListing, audit) : null,
+        ),
+      ].flatMap((records) => [
+        new AdminClientProductsRoutes(records, this.authenticate),
+        ...(engineListing ? [new AdminEngineListingRoutes(records, this.authenticate)] : []),
+      ]),
       new AdminTeamPhonesRoutes(
         new AdminTeamPhonesController(
           new AdminTeamPhonesService(profiles, users, hotelNotifications, clientTrash, audit),
@@ -368,9 +387,10 @@ export class AdminModule implements AppModule {
   }
 
   async init(): Promise<void> {
-    const { admins, challenges, auditLog } = this.stores;
+    const { admins, challenges, auditLog, clientProducts } = this.stores;
     if (admins instanceof AdminUserRepository) await admins.ensureIndexes();
     if (challenges instanceof AdminLoginChallengeRepository) await challenges.ensureIndexes();
     if (auditLog instanceof AdminAuditLogRepository) await auditLog.ensureIndexes();
+    if (clientProducts instanceof ClientProductsRepository) await clientProducts.ensureIndexes();
   }
 }

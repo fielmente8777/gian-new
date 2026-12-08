@@ -89,6 +89,8 @@ export class Container {
       auth: auth.authenticate,
       roomDisplays: (ndid, hid) => rooms.views(ndid, hid),
       publicUrl: (link) => mediaUrls.toPublic(link),
+      // the same test accounts the console keeps apart from real clients
+      testAccounts: () => users.port.ownerNdidsWithEmailDomains(config.admin.ADMIN_TEST_EMAIL_DOMAINS),
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
@@ -278,6 +280,7 @@ export class Container {
       team: team.port,
       viewers: viewers.port,
       bookingEngine: bookingEngine.settings,
+      engineListing: bookingEngine.listing,
     });
     superAdmins = () => admin.superAdminEmails();
 

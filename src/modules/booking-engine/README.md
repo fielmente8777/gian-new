@@ -89,6 +89,16 @@ Where each setting is kept:
 - **Priced on the server:** both are priced in the quote and saved on the booking (nexon `extrasLabel`, `promocode`).
 - **Switches:** with bookings off, the engine answers `BOOKINGS_OFF`; with enquiries off, `ENQUIRIES_OFF`.
 
+## Who the hotel search offers (2026-12-08)
+
+`GET /public/booking/hotels` leaves out Eazotel's own test and support accounts: the account
+holder logs in with an address on `ADMIN_TEST_EMAIL_DOMAINS` (eazotel.com, fielmente.com).
+Staff can show or hide any property from the admin console (Hotel search screen,
+`GET/PUT /admin/booking-engine/listing[/:ndid/:hid]`). Their choices are in
+`booking_engine_listing` ({ ndid, hid, mode: show | hide }); a property without a row follows the
+default. Only the search changes: `/?id=…&hid=…` always works. `EngineListingService` reads at
+most once a minute and the answer is cached 2 minutes, so a change shows within about 3 minutes.
+
 ## Not in phase 1
 
 Cancellation tiers and automatic refunds, a Razorpay webhook (polling covers it), promo-code usage limits.
