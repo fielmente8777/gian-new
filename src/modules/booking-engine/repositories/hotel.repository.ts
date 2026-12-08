@@ -19,9 +19,17 @@ export interface HotelSearchHit extends HotelListing {
   ndid: string;
 }
 
+/** A property with an engine, for the console's hotel search screen. */
+export interface DirectoryEntry extends HotelSearchHit {
+  /** has rooms set up */
+  bookable: boolean;
+}
+
 export interface HotelStore {
-  /** Hotels whose name or city matches, that have rooms set up; newest first. At most 24. */
-  search(query: string): Promise<HotelSearchHit[]>;
+  /** Hotels whose name or city matches, that have rooms set up; newest first. At most `limit`. */
+  search(query: string, limit: number): Promise<HotelSearchHit[]>;
+  /** Every property with its own engine settings and a name, newest first (at most 1,000). */
+  directory(): Promise<DirectoryEntry[]>;
   setup(ndid: string, hid: string): Promise<HotelSetup | null>;
   listings(ndid: string): Promise<HotelListing[]>;
   rooms(ndid: string, hid: string): Promise<NexonRoom[]>;
@@ -97,7 +105,7 @@ export class HotelRepository implements HotelStore {
     };
   }
 
-  async search(query: string): Promise<HotelSearchHit[]> {
+  async search(query: string, limit: number): Promise<HotelSearchHit[]> {
     // the search text is matched literally, never as a pattern
     const q = query.trim().slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const filter = q
@@ -107,7 +115,7 @@ export class HotelRepository implements HotelStore {
       .collection("BookingEngineData")
       .find({ ...filter, hId: { $type: "string" } }, { projection: { ndid: 1, hId: 1, "Details.HotelName": 1, "Details.Footer.City": 1, "Details.BgImage": 1 } })
       .sort({ _id: -1 })
-      .limit(80)
+      .limit(Math.max(80, limit))
       .toArray();
     if (!docs.length) return [];
     // only hotels that can actually be booked: they have rooms
@@ -119,14 +127,35 @@ export class HotelRepository implements HotelStore {
     const bookable = new Set(withRooms.map((r) => `${r.ndid}|${r.hId}`));
     return docs
       .filter((d) => bookable.has(`${d.ndid}|${d.hId}`) && d.Details?.HotelName)
-      .slice(0, 24)
-      .map((d) => ({
-        ndid: String(d.ndid),
-        hid: String(d.hId),
-        name: String(d.Details.HotelName),
-        city: String(d.Details?.Footer?.City ?? ""),
-        photo: typeof d.Details?.BgImage === "string" ? d.Details.BgImage : undefined,
-      }));
+      .slice(0, limit)
+      .map((d) => HotelRepository.hit(d));
+  }
+
+  async directory(): Promise<DirectoryEntry[]> {
+    const docs = await this.db
+      .collection("BookingEngineData")
+      .find({ hId: { $type: "string" }, "Details.HotelName": { $type: "string", $ne: "" } }, { projection: { ndid: 1, hId: 1, "Details.HotelName": 1, "Details.Footer.City": 1, "Details.BgImage": 1 } })
+      .sort({ _id: -1 })
+      .limit(1000)
+      .toArray();
+    if (!docs.length) return [];
+    const withRooms = await this.db
+      .collection("Rooms")
+      .aggregate<{ _id: { ndid: unknown; hId: unknown } }>([{ $group: { _id: { ndid: "$ndid", hId: "$hId" } } }])
+      .toArray();
+    const bookable = new Set(withRooms.map((r) => `${String(r._id.ndid)}|${String(r._id.hId)}`));
+    return docs.map((d) => ({ ...HotelRepository.hit(d), bookable: bookable.has(`${d.ndid}|${d.hId}`) }));
+  }
+
+  private static hit(d: Record<string, unknown>): HotelSearchHit {
+    const details = (d.Details ?? {}) as { HotelName?: unknown; Footer?: { City?: unknown }; BgImage?: unknown };
+    return {
+      ndid: String(d.ndid),
+      hid: String(d.hId),
+      name: String(details.HotelName ?? ""),
+      city: String(details.Footer?.City ?? ""),
+      photo: typeof details.BgImage === "string" ? details.BgImage : undefined,
+    };
   }
 
   async listings(ndid: string): Promise<HotelListing[]> {

@@ -256,6 +256,18 @@ Dashboards the team makes for testing are kept out of the client and subscriptio
 
 Audit actions: `credits.granted`, `credits.deducted`, `credits.wallet_suspended`, `credits.wallet_resumed`, `credits.bulk_granted`, `credits.pricing_changed`, `credits.package_changed`, `credits.settings_changed`, `credits.openai_topup_added`, `credits.openai_topup_edited`. A replayed adjust (same key) is not logged twice. Price changes reach gian's AI requests within 30 s (gian's cache), shown as `appliesWithinSeconds`.
 
+## Products record and hotel search (2026-12-08)
+
+- **Products** (`GET /admin/client-products?kind=`, `PUT /admin/client-products/:ndid`): which
+  Eazotel products each client really uses, ticked by staff, plus a note. A record only, stored in
+  `client_products`; nothing reads it to switch features (the plan and add-on apps still do).
+  The list shows the plan and the paid add-ons still running, so "paid, not used" stands out.
+  The product list is `constants/client-products.ts`: add new keys, never rename one.
+  Logged as `client.products_changed`.
+- **Hotel search** (`GET /admin/booking-engine/listing`, `PUT …/listing/:ndid/:hid` with mode
+  auto | show | hide): which properties guests can find on the booking engine's home page. See the
+  booking-engine README. Logged as `booking_engine.listing_changed`.
+
 ## Status and next steps (keep this updated)
 
 **Built, tested, not committed or deployed yet (2026-11-06):** login (Google + emailed code), team, activity log, clients (list, view, edit, scope by assigned properties), open account, service switches (chatbot, leads) with held leads, lead alerts per property, subscriptions (pause, resume, renew, expire, change plan), add-on apps, client deletion with archive, billing (plans, apps, cycles, offers, payments, revenue). `npm test` in gian-new: 185 tests, all passing (incl. invoices).

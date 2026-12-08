@@ -37,6 +37,8 @@ export interface CatalogDeps {
   /** S3 links → CloudFront (media.eazotel.com) */
   publicUrl: (link: string) => string;
   now: () => Date;
+  /** who the Eazotel-wide search may offer (test accounts left out); everyone when absent */
+  listed?: () => Promise<(ndid: string, hid: string) => boolean>;
 }
 
 export const TIMEZONE = "Asia/Kolkata";
@@ -80,7 +82,9 @@ export class HotelCatalogService {
 
   /** Eazotel-wide hotel search for the engine's home page. */
   async search(query: string): Promise<(PropertyLocation & { ndid: string })[]> {
-    return (await this.deps.hotels.search(query)).map((h) => ({
+    const listed = this.deps.listed ? await this.deps.listed() : () => true;
+    const hits = (await this.deps.hotels.search(query, 80)).filter((h) => listed(h.ndid, h.hid)).slice(0, 24);
+    return hits.map((h) => ({
       ndid: h.ndid,
       hid: h.hid,
       name: h.name,
