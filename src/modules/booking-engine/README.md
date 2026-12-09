@@ -106,3 +106,22 @@ Cancellation tiers and automatic refunds, a Razorpay webhook (polling covers it)
 ## Tests
 
 `TEST_MONGO_URI="mongodb://127.0.0.1:27098" npm test` runs `__tests__/booking-engine.mongo.test.ts`: the whole API over HTTP on a throwaway local MongoDB with nexon-shaped data, a fake Razorpay and a fake mailer. `engine-settings.http.test.ts` checks who may read and change the settings; `admin/__tests__/admin-booking-engine.test.ts` the staff scope and the log.
+
+## Razorpay keys behind an email code (Payment Gateway page)
+
+The hotel dashboard shows the saved Razorpay keys, or replaces them, only after a 6-digit code
+emailed to the person signed in (`services/payment-keys.service.ts`). Eazotel staff who switched
+into the account get the code at their own address.
+
+| Route | Body | Answer |
+| --- | --- | --- |
+| `POST /api/v1/booking-engine/payment-keys/code` | `{ hid, purpose: "view" \| "change" }` | `{ sentTo, resendAfterSeconds }` |
+| `POST /api/v1/booking-engine/payment-keys/reveal` | `{ hid, code }` | `{ keyId, keySecret }` (no-store) |
+| `PUT /api/v1/booking-engine/payment-keys` | `{ hid, code, keyId, keySecret }` | the settings (never the secret) |
+
+- All three need Booking engine access to the property.
+- Codes are stored hashed in `booking_engine_codes`, one per purpose, property and login. A code
+  works 10 minutes and 5 tries, and is used once. One email per 30 s, 5 an hour.
+- `PATCH /booking-engine/settings` from the hotel refuses Razorpay key changes. The admin console
+  route still changes them (staff, audit-logged).
+- Each view or change is logged as `payment keys` (who, property; never the secret).
