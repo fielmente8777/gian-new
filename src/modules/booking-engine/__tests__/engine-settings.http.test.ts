@@ -14,6 +14,7 @@ import { BookingEngineModule } from "../booking-engine.module.js";
 import { EngineSettingsRules } from "../domain/engine-settings.js";
 import type { HotelSetup } from "../domain/nexon-hotel.js";
 import type { EngineSettingsStore, StoredEngineSettings } from "../repositories/engine-settings.repository.js";
+import type { EngineStore, StoredCode } from "../repositories/engine-store.repository.js";
 import type { HotelStore } from "../repositories/hotel.repository.js";
 import type { OwnEngineSettings } from "../types/engine-settings.types.js";
 
@@ -39,6 +40,25 @@ class MemorySettings implements EngineSettingsStore {
   async touch() {}
 }
 
+/** Only the code part of the engine store: what the payment keys need. */
+class MemoryCodes {
+  codes = new Map<string, StoredCode>();
+  async code(key: string) {
+    return this.codes.get(key) ?? null;
+  }
+  async saveCode(c: StoredCode) {
+    this.codes.set(c.key, { ...c });
+  }
+  async codeAttempt(key: string) {
+    const c = this.codes.get(key);
+    if (c) c.attempts += 1;
+  }
+  async dropCode(key: string) {
+    this.codes.delete(key);
+  }
+  async ensureIndexes() {}
+}
+
 class MemoryHotels implements HotelStore {
   constructor(private readonly settings: MemorySettings) {}
   async setup(ndid: string, hid: string): Promise<HotelSetup | null> {
@@ -46,7 +66,15 @@ class MemoryHotels implements HotelStore {
     return {
       ndid,
       hid,
-      details: { HotelName: "Lake House", addTax: true, Gateway: { Type: "Razorpay", API_KEY: "rzp_live_abc", SECRET_KEY: "topsecretvalue123" } },
+      details: {
+        HotelName: "Lake House",
+        addTax: true,
+        Gateway: {
+          Type: "Razorpay",
+          API_KEY: (this.settings.nexon["Gateway.API_KEY"] as string) ?? "rzp_live_abc",
+          SECRET_KEY: (this.settings.nexon["Gateway.SECRET_KEY"] as string) ?? "topsecretvalue123",
+        },
+      },
       profile: null,
       engine: EngineSettingsRules.withDefaults(this.settings.own_?.settings),
       engineUpdatedAt: this.settings.own_?.updatedAt ?? null,
@@ -84,13 +112,16 @@ describe("/api/v1/booking-engine/settings over HTTP", () => {
     overrides: { credentials: new InMemoryCredentials(), refreshTokens: new InMemoryRefreshTokens(), google: new FakeGoogle() },
   });
   const settings = new MemorySettings();
+  const codes = new MemoryCodes();
+  const sent: { to: string; subject: string; text: string }[] = [];
+  let clock = new Date("2026-12-09T10:00:00Z");
   const engine = new BookingEngineModule({
     logger,
-    mailer: { delivers: false, send: async () => {} } as unknown as Mailer,
+    mailer: { delivers: true, send: async (m: { to: string; subject: string; text: string }) => void sent.push(m) } as unknown as Mailer,
     roomDisplays: async () => [],
     publicUrl: (l) => l,
     auth: auth.authenticate,
-    overrides: { hotels: new MemoryHotels(settings), settings },
+    overrides: { hotels: new MemoryHotels(settings), settings, store: codes as unknown as EngineStore, now: () => clock },
   });
   const server = new App({ config: config.app, logger, modules: [auth, engine] }).express.listen(0);
   let base = "";
@@ -147,5 +178,72 @@ describe("/api/v1/booking-engine/settings over HTTP", () => {
     const bad = await call("owner", "PATCH", "/booking-engine/settings", { hid: "11111111", mapEmbedUrl: "https://example.com/x" });
     assert.equal(bad.status, 422);
     assert.equal(bad.body.error.code, "INVALID_SETTINGS");
+  });
+
+  describe("Razorpay keys behind an email code", () => {
+    const lastCode = (to: string) => {
+      const m = [...sent].reverse().find((x) => x.to === to);
+      return m?.text.match(/is (\d{6})\./)?.[1] ?? "";
+    };
+    const later = (seconds: number) => {
+      clock = new Date(clock.getTime() + seconds * 1000);
+    };
+
+    it("settings can't change the keys without a code", async () => {
+      const r = await call("owner", "PATCH", "/booking-engine/settings", { hid: "11111111", razorpayKeyId: "rzp_live_other" });
+      assert.equal(r.status, 422);
+      assert.match(r.body.error.message, /Payment Gateway/);
+      const secret = await call("owner", "PATCH", "/booking-engine/settings", { hid: "11111111", razorpayKeySecret: "abcdefghijklmnop1234" });
+      assert.equal(secret.status, 422);
+      // the same Key ID sent back unchanged is fine
+      assert.equal((await call("owner", "PATCH", "/booking-engine/settings", { hid: "11111111", razorpayKeyId: "rzp_live_abc" })).status, 200);
+    });
+
+    it("needs Booking engine access", async () => {
+      assert.equal((await call("web", "POST", "/booking-engine/payment-keys/code", { hid: "11111111", purpose: "view" })).status, 403);
+    });
+
+    it("view: the code goes to the person signed in, and shows the secret once", async () => {
+      const sentNow = await call("be", "POST", "/booking-engine/payment-keys/code", { hid: "11111111", purpose: "view" });
+      assert.equal(sentNow.status, 200);
+      assert.match(sentNow.body.data.sentTo, /^be••@lake\.test$/);
+      assert.equal(sent.at(-1)!.to, "be@lake.test");
+      assert.doesNotMatch(sent.at(-1)!.text, /topsecretvalue123/);
+      // another code within 30 s is refused
+      assert.equal((await call("be", "POST", "/booking-engine/payment-keys/code", { hid: "11111111", purpose: "view" })).status, 429);
+      // someone else's code doesn't work for this login
+      assert.equal((await call("owner", "POST", "/booking-engine/payment-keys/reveal", { hid: "11111111", code: lastCode("be@lake.test") })).status, 409);
+      const wrong = await call("be", "POST", "/booking-engine/payment-keys/reveal", { hid: "11111111", code: "000000" === lastCode("be@lake.test") ? "111111" : "000000" });
+      assert.equal(wrong.status, 401);
+      const ok = await call("be", "POST", "/booking-engine/payment-keys/reveal", { hid: "11111111", code: lastCode("be@lake.test") });
+      assert.equal(ok.status, 200);
+      assert.deepEqual(ok.body.data, { keyId: "rzp_live_abc", keySecret: "topsecretvalue123" });
+      // used once
+      assert.equal((await call("be", "POST", "/booking-engine/payment-keys/reveal", { hid: "11111111", code: lastCode("be@lake.test") })).status, 409);
+    });
+
+    it("a view code can't change the keys, and an old code expires", async () => {
+      later(60);
+      await call("owner", "POST", "/booking-engine/payment-keys/code", { hid: "11111111", purpose: "view" });
+      const viewCode = lastCode("owner@lake.test");
+      const r = await call("owner", "PUT", "/booking-engine/payment-keys", { hid: "11111111", code: viewCode, keyId: "rzp_live_new1", keySecret: "newsecretvalue12345" });
+      assert.equal(r.status, 409);
+      later(11 * 60);
+      assert.equal((await call("owner", "POST", "/booking-engine/payment-keys/reveal", { hid: "11111111", code: viewCode })).status, 401);
+    });
+
+    it("change: replaces both keys with the change code", async () => {
+      later(60);
+      assert.equal((await call("owner", "POST", "/booking-engine/payment-keys/code", { hid: "11111111", purpose: "change" })).status, 200);
+      const code = lastCode("owner@lake.test");
+      const bad = await call("owner", "PUT", "/booking-engine/payment-keys", { hid: "11111111", code, keyId: "pk_live_x", keySecret: "newsecretvalue12345" });
+      assert.equal(bad.status, 422);
+      const ok = await call("owner", "PUT", "/booking-engine/payment-keys", { hid: "11111111", code, keyId: "rzp_live_new1", keySecret: "newsecretvalue12345" });
+      assert.equal(ok.status, 200);
+      assert.equal(ok.body.data.razorpayKeyId, "rzp_live_new1");
+      assert.doesNotMatch(JSON.stringify(ok.body), /newsecretvalue12345/);
+      assert.equal(settings.nexon["Gateway.API_KEY"], "rzp_live_new1");
+      assert.equal(settings.nexon["Gateway.SECRET_KEY"], "newsecretvalue12345");
+    });
   });
 });

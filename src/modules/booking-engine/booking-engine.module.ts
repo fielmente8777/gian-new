@@ -18,6 +18,7 @@ import { EngineRoutes } from "./routes/engine.routes.js";
 import { BookingService } from "./services/booking.service.js";
 import { EngineNotifier } from "./services/engine-notifier.js";
 import { GuestService } from "./services/guest.service.js";
+import { PaymentKeysService } from "./services/payment-keys.service.js";
 import { HotelCatalogService, type RoomDisplay } from "./services/hotel-catalog.service.js";
 import { RazorpayHotelPayments, type HotelPayments } from "./services/hotel-payments.js";
 import { StayService } from "./services/stay.service.js";
@@ -85,7 +86,15 @@ export class BookingEngineModule implements AppModule {
     this.settings = new EngineSettingsService({ hotels, store: this.settingsStore, now });
     this.router = Router();
     this.router.use(new EngineRoutes(new EngineController(catalog, stays, bookings, guests)).router);
-    if (auth) this.router.use(new EngineSettingsRoutes(new EngineSettingsController(this.settings), auth).router);
+    const keys = new PaymentKeysService({
+      hotels,
+      settings: this.settings,
+      store: this.store,
+      notifier,
+      audit: (event) => logger.info(event, "payment keys"),
+      now,
+    });
+    if (auth) this.router.use(new EngineSettingsRoutes(new EngineSettingsController(this.settings, keys), auth).router);
   }
 
   async init(): Promise<void> {

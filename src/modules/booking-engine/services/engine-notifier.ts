@@ -38,6 +38,22 @@ export class EngineNotifier {
     });
   }
 
+  /** A 6-digit code to see or replace the hotel's Razorpay keys on the dashboard. */
+  async keysCode(hotel: string, to: string, code: string, purpose: "view" | "change"): Promise<void> {
+    const what = purpose === "view" ? `see the Razorpay keys of ${hotel}` : `change the Razorpay keys of ${hotel}`;
+    await this.mailer.send({
+      to,
+      subject: `${code} is your Eazotel code to ${purpose === "view" ? "see" : "change"} payment keys`,
+      fromName: "Eazotel",
+      text: [
+        `Your code to ${what} on the Eazotel dashboard is ${code}.`,
+        "",
+        "It works for 10 minutes. Don't share it with anyone: Eazotel will never ask for it.",
+        "If you didn't ask for this code, someone may be using your dashboard login. Change your password and tell your Eazotel contact.",
+      ].join("\n"),
+    });
+  }
+
   bookingConfirmed(ctx: HotelContext, doc: BookingDoc, inventoryShort = false): void {
     const e = doc.engine;
     const p = ctx.property;
