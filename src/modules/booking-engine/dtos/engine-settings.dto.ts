@@ -73,3 +73,19 @@ export class SettingsBodyDto extends BaseDto {
 export class AdminSettingsBodyDto extends BaseDto {
   static override readonly schema = settingsPatchSchema;
 }
+
+const code = z.string().regex(/^\d{6}$/, "Enter the 6-digit code").meta({ description: "the code emailed to the person signed in" });
+
+export class KeysCodeBodyDto extends BaseDto {
+  static override readonly schema = z.object({ hid, purpose: z.enum(["view", "change"]) }).strict();
+}
+
+export class KeysRevealBodyDto extends BaseDto {
+  static override readonly schema = z.object({ hid, code }).strict();
+}
+
+export class KeysChangeBodyDto extends BaseDto {
+  static override readonly schema = z
+    .object({ hid, code, keyId: z.string().trim().min(1).max(60), keySecret: z.string().trim().min(1).max(100).meta({ description: "write-only" }) })
+    .strict();
+}
