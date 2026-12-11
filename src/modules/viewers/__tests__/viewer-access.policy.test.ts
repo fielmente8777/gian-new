@@ -73,6 +73,17 @@ describe("view-only access policy", () => {
       assert.equal(decide("app", "GET", path).allowed, false, path);
     }
     assert.equal(decide("app", "POST", "/api/v1/google-ads/sync").allowed, false);
+    // Google Analytics and Search Console: the numbers, never the sign-in or the property list
+    assert.deepEqual(decide("app", "GET", "/api/v1/google/analytics/overview"), { allowed: true });
+    assert.deepEqual(decide("app", "GET", "/api/v1/google/analytics/connection"), { allowed: true });
+    assert.deepEqual(decide("app", "GET", "/api/v1/google/search-console/queries"), { allowed: true });
+    for (const path of ["/api/v1/google/oauth/callback", "/api/v1/google/analytics/properties", "/api/v1/googlex"]) {
+      assert.deepEqual(decide("app", "GET", path), { allowed: false, reason: "path" }, path);
+    }
+    for (const method of ["POST", "PUT", "DELETE"]) {
+      assert.equal(decide("app", method, "/api/v1/google/analytics/connection").allowed, false);
+    }
+    assert.equal(ViewerAccessPolicy.areaOf("app", "/api/v1/google/analytics/geo"), "analytics");
     assert.equal(decide("app", "POST", "/api/v1/google-ads/manage/status").allowed, false);
   });
 });
