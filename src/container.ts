@@ -9,6 +9,7 @@ import { ClientArchiveModule } from "./modules/client-archive/index.js";
 import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
+import { GoogleAnalyticsModule } from "./modules/google-analytics/index.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
@@ -256,6 +257,18 @@ export class Container {
       properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
       schedule: Container.schedules(config),
     });
+    // the dashboard's Google Analytics and Search Console pages (was nexon's /google/*)
+    const googleAnalytics = new GoogleAnalyticsModule({
+      config: config.googleAnalytics,
+      logger: this.logger,
+      auth: auth.authenticate,
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+      hotel: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        return profile ? { hids: profile.properties.map((p) => p.hid), domain: profile.domain } : null;
+      },
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -307,6 +320,7 @@ export class Container {
       team,
       viewers,
       googleAds,
+      googleAnalytics,
       admin,
     ];
   }

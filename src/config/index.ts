@@ -4,6 +4,7 @@ import { whatsappConfig } from "../integrations/whatsapp/whatsapp.config.js";
 import { zohoConfig } from "../integrations/zoho/zoho.config.js";
 import { openAiAdminConfig } from "../integrations/openai/openai-admin.config.js";
 import { googleAdsConfig } from "../integrations/google-ads/google-ads.config.js";
+import { googleAnalyticsConfig } from "../integrations/google-analytics/google-analytics.config.js";
 import { awsConfig } from "../integrations/aws/aws.config.js";
 import { adminConfig } from "../modules/admin/config/admin.config.js";
 import { clientServicesConfig } from "../modules/client-services/config/client-services.config.js";
@@ -32,6 +33,7 @@ export const configSections = {
   zoho: zohoConfig,
   openai: openAiAdminConfig,
   googleAds: googleAdsConfig,
+  googleAnalytics: googleAnalyticsConfig,
   aws: awsConfig,
   auth: authConfig,
   admin: adminConfig,
