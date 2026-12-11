@@ -52,6 +52,8 @@ export class GoogleOAuthClient implements GoogleAdsOAuth {
     private readonly clientId: string,
     private readonly clientSecret: string,
     private readonly redirectUri: string,
+    /** what the consent page asks for (Google Analytics asks for its own) */
+    private readonly scopes: string = SCOPES,
   ) {}
 
   consentUrl(state: string): string {
@@ -59,7 +61,7 @@ export class GoogleOAuthClient implements GoogleAdsOAuth {
       client_id: this.clientId,
       redirect_uri: this.redirectUri,
       response_type: "code",
-      scope: SCOPES,
+      scope: this.scopes,
       access_type: "offline",
       include_granted_scopes: "true",
       prompt: "select_account consent",
