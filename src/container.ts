@@ -10,6 +10,9 @@ import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
+import { IntegrationsModule } from "./modules/integrations/index.js";
+import { BusinessCategoriesModule } from "./modules/business-categories/index.js";
+import { MetaOAuthClient } from "./integrations/meta/meta-oauth.client.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
 import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
@@ -57,7 +60,13 @@ export class Container {
     const subscriptions = new SubscriptionsModule();
     const clientArchive = new ClientArchiveModule();
     const hotelNotifications = new HotelNotificationsModule();
-    const metaPages = new MetaPagesModule();
+    const { META_APP_ID, META_APP_SECRET, META_GRAPH_VERSION } = config.integrations;
+    // Meta's sign-in calls; also stops lead webhooks of pages a disconnect leaves with nobody
+    const metaLogin =
+      META_APP_ID && META_APP_SECRET
+        ? new MetaOAuthClient({ appId: META_APP_ID, appSecret: META_APP_SECRET, version: META_GRAPH_VERSION })
+        : null;
+    const metaPages = new MetaPagesModule({ unsubscriber: metaLogin });
     const mailer = MailerFactory.create(config.mail, config.app.APP_ENV, this.logger);
     const clientServices = new ClientServicesModule({
       config: config.clientServices,
@@ -256,6 +265,20 @@ export class Container {
       properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
       schedule: Container.schedules(config),
     });
+    const integrations = new IntegrationsModule({
+      config: config.integrations,
+      logger: this.logger,
+      auth: auth.authenticate,
+      metaPages: metaPages.port,
+      metaLogin,
+      publicUrl: config.app.PUBLIC_URL,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+    });
+    const businessCategories = new BusinessCategoriesModule({
+      logger: this.logger,
+      auth: auth.authenticate,
+      profiles: profiles.port,
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -274,6 +297,8 @@ export class Container {
       billing: billing.port,
       metaPages: metaPages.port,
       googleAds: googleAds.staff,
+      integrations: integrations.port,
+      businessCategories: businessCategories.port,
       reminders: reminders.port,
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
@@ -307,6 +332,8 @@ export class Container {
       team,
       viewers,
       googleAds,
+      integrations,
+      businessCategories,
       admin,
     ];
   }
