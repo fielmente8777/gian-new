@@ -1,4 +1,4 @@
-import type { TeamAccessAreaId } from "../constants/team-access.js";
+import type { TeamAccessAreaId, TeamMemberKind } from "../constants/team-access.js";
 
 // ── team members ─────────────────────────────────────────────────────────────
 
@@ -61,7 +61,35 @@ export interface TeamMemberView {
   /** nexon's createdAt text */
   createdAt: string | null;
   locations: MemberLocationView[];
+  /** full user or front-desk user, from the areas (TeamAccess.kindOf) */
+  kind: TeamMemberKind;
   welcomeEmail: WelcomeEmailState | null;
+}
+
+/**
+ * How many people the client's plan pays for (billing module), -1 = unlimited. Not enforced on
+ * the trial, without a plan bought on the plans page, or once the plan has ended.
+ */
+export interface TeamSeatAllowance {
+  enforced: boolean;
+  planName: string | null;
+  fullUsers: number;
+  frontDeskUsers: number;
+  /** rupees per month for one more */
+  extraUserPrice: number;
+  frontDeskUserPrice: number;
+}
+
+export type SeatAllowanceLookup = (ndid: string) => Promise<TeamSeatAllowance>;
+
+/** What the plan pays for next to who is on the team. allowed -1 = unlimited. */
+export interface TeamSeats {
+  enforced: boolean;
+  planName: string | null;
+  full: { allowed: number; used: number };
+  frontDesk: { allowed: number; used: number };
+  extraUserPrice: number;
+  frontDeskUserPrice: number;
 }
 
 /** A problem with one row: row is the 0-based index in what was sent. */
@@ -199,6 +227,8 @@ export interface TeamPort {
     ip?: string,
   ): Promise<{ before: TeamMemberView; after: TeamMemberView }>;
   remove(ndid: string, properties: ClientProperty[], userId: string, by: ActivityActor, ip?: string): Promise<TeamMemberView>;
+  /** users the plan pays for and users on the team (the console shows it; only the dashboard is held to it) */
+  seats(ndid: string): Promise<TeamSeats>;
   sendWelcome(
     ndid: string,
     hotelName: string | null,

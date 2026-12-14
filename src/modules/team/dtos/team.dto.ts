@@ -70,6 +70,7 @@ export class AddMembersDto extends BaseDto {
 }
 export type AddMembersBody = z.infer<typeof AddMembersDto.schema>;
 
+
 // ── responses ───────────────────────────────────────────────────────────────
 
 export const welcomeOutcomeSchema = z.object({
@@ -103,7 +104,18 @@ export const addOptionsSchema = z.object({
   hotelName: z.string().nullable(),
   properties: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
   areas: z.array(z.object({ id: z.string(), label: z.string(), keys: z.array(z.string()) })),
+  frontDeskAreas: z.array(z.string()).meta({ description: "a member with only these areas is a front-desk user" }),
   maxRows: z.number().int(),
+});
+
+const seatCount = z.object({ allowed: z.number().int().meta({ description: "-1 = unlimited" }), used: z.number().int() });
+export const seatsSchema = z.object({
+  enforced: z.boolean().meta({ description: "false: trial, no plan bought on the plans page, or ended; nothing is limited" }),
+  planName: z.string().nullable(),
+  full: seatCount,
+  frontDesk: seatCount,
+  extraUserPrice: z.number(),
+  frontDeskUserPrice: z.number(),
 });
 
 export const addMembersResultSchema = z.object({
@@ -112,3 +124,80 @@ export const addMembersResultSchema = z.object({
   created: z.array(z.object({ row: z.number().int(), id: z.string(), email: z.string(), welcomeEmail: z.string() })),
   failed: z.array(z.object({ row: z.number().int(), email: z.string(), message: z.string() })),
 });
+
+// ── team members (the dashboard's team page) ────────────────────────────────
+
+export class TeamMemberIdDto extends BaseDto {
+  static override readonly schema = z.object({ id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid id") });
+}
+export type TeamMemberIdParams = z.infer<typeof TeamMemberIdDto.schema>;
+
+export class UpdateMemberDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      name: z.string().max(200).optional(),
+      phone: z.string().max(40).optional(),
+      password: z
+        .string()
+        .max(200)
+        .optional()
+        .meta({ description: "empty or left out = keep it; a new one signs the person out on every device" }),
+      locations: z
+        .array(z.object({ hid: z.string().trim().min(1).max(32), areas: z.array(z.enum(TEAM_ACCESS_AREA_IDS)).max(30) }))
+        .max(50)
+        .optional()
+        .meta({ description: "replaces the properties you can see; the ones you can't see stay as they are" }),
+    })
+    .refine((b) => Object.values(b).some((v) => v !== undefined), "Send at least one change");
+}
+export type UpdateMemberBody = z.infer<typeof UpdateMemberDto.schema>;
+
+const welcomeStateSchema = z
+  .object({
+    status: z.enum(["queued", "sending", "sent", "failed"]),
+    requestedAt: z.date(),
+    requestedBy: z.string().nullable(),
+    sentAt: z.date().nullable(),
+    error: z.string().nullable(),
+    sends: z.number().int(),
+  })
+  .nullable();
+
+export const teamMemberSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+  email: z.string(),
+  phone: z.string().nullable(),
+  role: z.string().nullable(),
+  isOwner: z.boolean(),
+  isAdmin: z.boolean().meta({ description: "admins see every property and area; they are not edited here" }),
+  isActive: z.boolean(),
+  createdAt: z.string().nullable(),
+  locations: z.array(z.object({ hid: z.string(), name: z.string().nullable(), areas: z.array(z.string()) })),
+  kind: z.enum(["full", "front_desk"]).meta({ description: "front_desk = only Front desk and Reservation desk" }),
+  welcomeEmail: welcomeStateSchema,
+});
+
+export const teamPageSchema = addOptionsSchema.extend({
+  members: z.array(
+    teamMemberSchema.extend({
+      canEdit: z.boolean(),
+      canRemove: z.boolean(),
+      isYou: z.boolean().meta({ description: "the signed-in user; change yourself in your profile" }),
+    }),
+  ),
+});
+
+export const teamDirectorySchema = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    email: z.string(),
+    phone: z.string().nullable(),
+    role: z.string().nullable(),
+    isOwner: z.boolean(),
+    isAdmin: z.boolean(),
+    isActive: z.boolean(),
+    locations: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
+  }),
+);

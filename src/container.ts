@@ -238,6 +238,8 @@ export class Container {
           ? { hotelName: profile.hotelName, properties: profile.properties.map((p) => ({ hid: p.hid, name: p.name })) }
           : null;
       },
+      // the dashboard may add only as many users as the plan pays for
+      seats: (ndid) => billing.port.seats.forNdid(ndid),
     });
     const viewers = new ViewersModule({
       config: config.viewers,

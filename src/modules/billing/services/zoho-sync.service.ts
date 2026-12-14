@@ -25,6 +25,8 @@ export interface ZohoApplyChoice {
   cycleMonths: number;
   addonCodes: string[];
   seats: number;
+  /** left out = 0 */
+  frontDeskSeats?: number;
 }
 
 export interface ZohoSyncSummary {
@@ -139,6 +141,7 @@ export class ZohoSyncService {
       cycleMonths: choice.cycleMonths,
       addonCodes: choice.addonCodes,
       seats: choice.seats,
+      frontDeskSeats: choice.frontDeskSeats ?? 0,
     };
     const orderId = `zoho_${invoiceId}`;
     const paymentId = `zoho:${record.number || invoiceId}`;

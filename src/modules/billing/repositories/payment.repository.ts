@@ -325,7 +325,8 @@ export class PaymentRepository implements PaymentStore {
       createdAt: d.createdAt ?? d._id.getTimestamp(),
       source: d.source ?? null,
       kind: d.kind ?? null,
-      terms: d.terms ?? null,
+      // orders made before front-desk users existed have no frontDeskSeats
+      terms: d.terms ? { ...d.terms, frontDeskSeats: d.terms.frontDeskSeats ?? 0 } : null,
       quote: d.quote ?? null,
       offerCode: d.offerCode ?? null,
       periodStart: d.periodStart ?? null,
