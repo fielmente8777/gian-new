@@ -272,7 +272,7 @@ describe("admin subscriptions", () => {
         createdAt: new Date("2026-03-01T08:59:00Z"),
         source: "gian-new",
         kind: "renew",
-        terms: { planId: PLANS[1]!.id, planCode: "PRO", cycleMonths: 3, addonCodes: [], seats: 0 },
+        terms: { planId: PLANS[1]!.id, planCode: "PRO", cycleMonths: 3, addonCodes: [], seats: 0, frontDeskSeats: 0 },
         quote: null,
         offerCode: null,
         periodStart: new Date("2026-03-10T00:00:00Z"),

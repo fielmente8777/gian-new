@@ -13,6 +13,7 @@ import {
   PriceChangedError,
 } from "../errors/billing.errors.js";
 import type {
+  BillingSettings,
   CataloguePlan,
   Offer,
   OfferStore,
@@ -70,8 +71,13 @@ export interface BillingAccount {
   /** apps on in the dashboard now, and the limits that come with the plan */
   entitlements: {
     apps: string[];
+    /** full users: the plan's own plus the extra ones bought (-1 = unlimited) */
     teamMembers: number;
+    /** front-desk users bought */
+    frontDeskUsers: number;
     properties: number;
+    aiCreditsPerUser: number;
+    /** aiCreditsPerUser × full users */
     aiCreditsMonthly: number;
     maxLeadsPerMonth: number;
   };
@@ -200,13 +206,7 @@ export class CheckoutService {
           }
         : null,
       current,
-      entitlements: {
-        apps: enabledApps,
-        teamMembers: (plan?.limits.teamMembers ?? 1) + (current?.seats ?? 0),
-        properties: plan?.limits.properties ?? 1,
-        aiCreditsMonthly: plan?.limits.aiCreditsMonthly ?? 0,
-        maxLeadsPerMonth: plan?.limits.maxLeadsPerMonth ?? -1,
-      },
+      entitlements: CheckoutService.entitlements(enabledApps, plan, current, settings),
       catalogue,
       payments: payments.items.map((p) => ({
         id: p.id,
@@ -246,7 +246,7 @@ export class CheckoutService {
     const addons = PriceCalculator.addons(plan, apps, choice.addonCodes).map((a) => a.code);
     const phase = PurchasePlanner.phase(snapshot, now);
     const current = PurchasePlanner.currentTerms(snapshot, plans, apps, settings, now);
-    const kind = PurchasePlanner.kind(phase, current, plan, addons, choice.seats);
+    const kind = PurchasePlanner.kind(phase, current, plan, addons, choice.seats, choice.frontDeskSeats ?? 0);
 
     let creditPaise = 0;
     if (kind === "change") {
@@ -266,6 +266,7 @@ export class CheckoutService {
       cycleMonths: choice.cycleMonths,
       addonCodes: addons,
       seats: choice.seats,
+      frontDeskSeats: choice.frontDeskSeats ?? 0,
       kind,
       periodStart: kind === "renew" && snapshot ? snapshot.endDate : now,
       creditPaise,
@@ -423,6 +424,25 @@ export class CheckoutService {
     if (payment?.source === "gian-new") await this.payments.markFailed(orderId, reason, paymentId);
   }
 
+  /** The limits that come with the plan and the users bought (the plan's own when nothing was bought here). */
+  static entitlements(
+    apps: string[],
+    plan: CataloguePlan | null,
+    current: PurchaseTerms | null,
+    settings: BillingSettings,
+  ): BillingAccount["entitlements"] {
+    const users = plan ? PriceCalculator.users(settings, plan, current?.seats ?? 0, current?.frontDeskSeats ?? 0) : null;
+    return {
+      apps,
+      teamMembers: users?.full ?? 1,
+      frontDeskUsers: users?.frontDesk ?? 0,
+      properties: plan?.limits.properties ?? 1,
+      aiCreditsPerUser: users?.aiCreditsPerUser ?? 0,
+      aiCreditsMonthly: users?.aiCreditsMonthly ?? 0,
+      maxLeadsPerMonth: plan?.limits.maxLeadsPerMonth ?? -1,
+    };
+  }
+
   static mustPay(actor: BillingActor): void {
     if (!actor.isAdmin && !actor.staffEmail) throw new BillingOwnerOnlyError();
   }
@@ -434,6 +454,7 @@ export class CheckoutService {
       cycleMonths: quote.cycleMonths,
       addonCodes: quote.addonCodes,
       seats: quote.seats,
+      frontDeskSeats: quote.frontDeskSeats,
     };
   }
 

@@ -45,6 +45,7 @@ const choice = {
   cycleMonths: z.number().int().min(1).max(60),
   addonCodes: z.array(z.string().trim().min(1).max(64)).max(30).default([]),
   seats: z.number().int().min(0).max(500).default(0),
+  frontDeskSeats: z.number().int().min(0).max(500).default(0),
 };
 
 export class ZohoApplyDto extends BaseDto {

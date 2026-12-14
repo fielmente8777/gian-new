@@ -61,8 +61,13 @@ export class SubscriptionBillingRepository implements SubscriptionBillingPort {
         })),
       appAccess: Object.fromEntries(Object.entries(doc.appAccess ?? {}).map(([k, v]) => [k, v === true])),
       autoRenew: doc.autoRenew === true,
-      billing: doc.billing ? { ...doc.billing, planId: String(doc.billing.planId) } : null,
-      autoRenewal: doc.autoRenewal ?? null,
+      // periods and mandates made before front-desk users existed have no frontDeskSeats
+      billing: doc.billing
+        ? { ...doc.billing, planId: String(doc.billing.planId), frontDeskSeats: doc.billing.frontDeskSeats ?? 0 }
+        : null,
+      autoRenewal: doc.autoRenewal
+        ? { ...doc.autoRenewal, terms: { ...doc.autoRenewal.terms, frontDeskSeats: doc.autoRenewal.terms.frontDeskSeats ?? 0 } }
+        : null,
     };
   }
 
