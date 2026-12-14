@@ -1,7 +1,11 @@
 import { MetaGraphError } from "../../../integrations/meta/meta-graph.client.js";
 import { MetaSyncFailedError, MetaTokenMissingError } from "../errors/meta-pages.errors.js";
+import { MetaPageOwnership, type PropertyPage } from "./meta-page-ownership.js";
 import type {
   GraphPage,
+  MetaDisconnectResult,
+  MetaSignIn,
+  MetaSignInResult,
   MetaConnectionRecord,
   MetaGraph,
   MetaPageRecord,
@@ -24,11 +28,80 @@ const SUBSCRIBE_CONCURRENCY = 5;
  * A page often sits in several pageconnections documents (the agency account and the hotel
  * both signed in), so a link is always written to every copy of the page.
  */
+/** Stopping a page's lead webhooks; without it (Meta not set up here) pages simply stay subscribed. */
+export interface LeadgenUnsubscriber {
+  unsubscribeLeadgen(pageId: string, pageToken: string): Promise<{ ok: boolean; reason?: string }>;
+}
+
 export class MetaPagesService implements MetaPagesPort {
   constructor(
     private readonly store: PageConnectionStore,
     private readonly graph: MetaGraph,
+    private readonly unsubscriber: LeadgenUnsubscriber | null = null,
   ) {}
+
+  async forProperty(property: PageLink): Promise<PropertyPage[]> {
+    return MetaPageOwnership.forProperty(await this.store.all(), property);
+  }
+
+  async disconnectProperty(property: PageLink): Promise<MetaDisconnectResult> {
+    const docs = await this.store.all();
+    const plan = MetaPageOwnership.disconnectPlan(docs, property);
+    await this.store.unlinkProperty(property);
+    const own = plan.ownConnectionId ? docs.find((d) => d.id === plan.ownConnectionId) : undefined;
+    if (own && plan.deleteOwn) {
+      await this.store.deleteById(own.id);
+    } else if (own && plan.removeFromOwn.length) {
+      const removing = new Set(plan.removeFromOwn);
+      // unlinkProperty has already cleared this property's links; the rest keep theirs
+      const fresh = await this.store.findById(own.id);
+      await this.store.savePages(own.id, (fresh?.pages ?? []).filter((p) => !removing.has(p.id)));
+    }
+    const unsubscribeFailed: { pageId: string; reason: string }[] = [];
+    let unsubscribed = 0;
+    if (this.unsubscriber) {
+      for (const { pageId, pageToken } of plan.unsubscribe) {
+        const result = await this.unsubscriber.unsubscribeLeadgen(pageId, pageToken);
+        if (result.ok) unsubscribed++;
+        else unsubscribeFailed.push({ pageId, reason: result.reason ?? "Meta refused" });
+      }
+    }
+    return { pages: plan.pages, removedSignIn: Boolean(own && plan.deleteOwn), unsubscribed, unsubscribeFailed };
+  }
+
+  async saveSignIn(property: PageLink, signIn: MetaSignIn): Promise<MetaSignInResult> {
+    const docs = await this.store.all();
+    const plan = MetaPageOwnership.signInPlan(docs, property, signIn.pages);
+    const connectionId = await this.store.saveSignIn(
+      property.ndid,
+      property.hid,
+      {
+        accountId: signIn.account.id,
+        accountName: signIn.account.name,
+        accountEmail: signIn.account.email,
+        longLivedToken: signIn.userToken,
+      },
+      plan.pages,
+    );
+    // every other copy of a newly linked page gets the same link, so the webhook agrees whichever it reads
+    for (const pageId of plan.linkToSigner) await this.store.setLink(pageId, property);
+
+    const names = new Map(signIn.pages.map((p) => [p.id, p.name]));
+    const linkToSigner = new Set(plan.linkToSigner);
+    const linked = plan.pages
+      .filter((p) => p.ndid === property.ndid && p.hid === property.hid)
+      .map((p) => ({ pageId: p.id, name: names.get(p.id) ?? (typeof p.name === "string" ? p.name : null) }));
+    const unlinked = plan.pages
+      .filter((p) => !p.ndid && names.has(p.id) && !linkToSigner.has(p.id))
+      .map((p) => ({ pageId: p.id, name: names.get(p.id) ?? null }));
+    return {
+      connectionId,
+      linked,
+      keptWithOthers: plan.keptWithOthers,
+      unlinked,
+      subscribeFailed: await this.subscribeAll(signIn.pages),
+    };
+  }
 
   async listPages(): Promise<MetaPageRecord[]> {
     const pages = MetaPagesService.merge(await this.store.all());
@@ -126,7 +199,7 @@ export class MetaPagesService implements MetaPagesPort {
         ? {
             instagram_business_account: {
               ig_id: page.instagram.igId,
-              ...(page.instagram.username ? { user_name: page.instagram.username } : {}),
+              ...(page.instagram.username ? { username: page.instagram.username } : {}),
               ...(page.instagram.pictureUrl ? { profile_picture_url: page.instagram.pictureUrl } : {}),
               ...(page.instagram.followers !== null ? { followers_count: page.instagram.followers } : {}),
             },
@@ -161,7 +234,7 @@ export class MetaPagesService implements MetaPagesPort {
         record.category = MetaPagesService.text(page.category) ?? record.category;
         record.pictureUrl = MetaPagesService.pictureUrl(page.picture) ?? record.pictureUrl;
         const ig = page.instagram_business_account;
-        if (ig?.ig_id) record.instagram = { username: ig.user_name ?? null, followers: ig.followers_count ?? null };
+        if (ig?.ig_id) record.instagram = { username: ig.username ?? ig.user_name ?? null, followers: ig.followers_count ?? null };
 
         const link = MetaPagesService.linkOf(page);
         const copy: PageInConnection = {

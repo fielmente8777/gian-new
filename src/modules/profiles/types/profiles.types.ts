@@ -23,6 +23,8 @@ export interface ProfileRecord {
   /** As recorded on the profile; the subscriptions module will own this later. */
   plan: { name: string | null; activationDate: string | null; expiryDate: string | null } | null;
   onboardedAt: string | null;
+  /** what kind of business it is (a business_categories code, e.g. "hotel", "travel_company"); null: not chosen */
+  businessCategory: string | null;
   properties: PropertyRecord[];
 }
 
@@ -47,6 +49,8 @@ export interface ProfileSearch {
   excludeNdids?: string[];
   /** with `search`: these clients match too (e.g. their login email matched) */
   orNdids?: string[];
+  /** only clients of this business category code; "none": no category chosen yet */
+  businessCategory?: string;
 }
 
 export interface ProfilePage {
@@ -62,4 +66,8 @@ export interface ProfilesPort {
   findByDomain(domain: string): Promise<ProfileRecord | null>;
   /** Writes only the fields given. Null when the client does not exist. */
   update(ndid: string, changes: ProfileChanges): Promise<ProfileRecord | null>;
+  /** Sets (or with null, clears) the client's business category. Null when the client does not exist. */
+  setBusinessCategory(ndid: string, code: string | null): Promise<ProfileRecord | null>;
+  /** How many clients have each business category code ("none": not chosen). */
+  countByBusinessCategory(): Promise<Record<string, number>>;
 }

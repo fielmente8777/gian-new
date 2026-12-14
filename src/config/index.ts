@@ -6,6 +6,7 @@ import { openAiAdminConfig } from "../integrations/openai/openai-admin.config.js
 import { googleAdsConfig } from "../integrations/google-ads/google-ads.config.js";
 import { awsConfig } from "../integrations/aws/aws.config.js";
 import { adminConfig } from "../modules/admin/config/admin.config.js";
+import { integrationsConfig } from "../modules/integrations/config/integrations.config.js";
 import { clientServicesConfig } from "../modules/client-services/config/client-services.config.js";
 import { authConfig } from "../modules/auth/config/auth.config.js";
 import { newsletterConfig } from "../modules/newsletter/config/newsletter.config.js";
@@ -32,6 +33,7 @@ export const configSections = {
   zoho: zohoConfig,
   openai: openAiAdminConfig,
   googleAds: googleAdsConfig,
+  integrations: integrationsConfig,
   aws: awsConfig,
   auth: authConfig,
   admin: adminConfig,
