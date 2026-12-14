@@ -22,6 +22,7 @@ const input = (extra: Partial<PriceInput> = {}): PriceInput => ({
   cycleMonths: 12,
   addonCodes: [],
   seats: 0,
+  frontDeskSeats: 0,
   kind: "new",
   periodStart: NOW,
   creditPaise: 0,
@@ -54,11 +55,59 @@ describe("PriceCalculator", () => {
 
   it("charges add-ons the plan doesn't include and extra seats; included apps cost nothing", () => {
     const q = PriceCalculator.quote(input({ cycleMonths: 1, addonCodes: ["whatsapp", "exotel"], seats: 2 }));
-    // whatsapp is in PRO, so only exotel (₹1000) and 2 seats (₹500 each) are added
+    // whatsapp is in PRO, so only exotel (₹1000) and 2 extra full users (₹499 each) are added
     assert.deepEqual(q.addonCodes, ["exotel"]);
-    assert.equal(q.monthlyPaise, 99_900 + 100_000 + 100_000);
+    assert.equal(q.monthlyPaise, 99_900 + 100_000 + 99_800);
     assert.equal(q.cycleDiscountPaise, 0);
     assert.equal(q.lines.length, 3);
+  });
+
+  it("prices the plans page's example: Pro, 2 extra full users, 2 front-desk users, monthly = ₹2,708", () => {
+    const q = PriceCalculator.quote(input({ cycleMonths: 1, seats: 2, frontDeskSeats: 2 }));
+    assert.deepEqual(
+      q.lines.map((l) => [l.label, l.monthlyPaise]),
+      [
+        ["Pro platform (3 users incl.)", 99_900],
+        ["2 extra full users × ₹499", 99_800],
+        ["2 front-desk users × ₹149", 29_800],
+      ],
+    );
+    assert.equal(q.grossPaise, 229_500);
+    assert.equal(q.gstPaise, 41_310);
+    assert.equal(q.totalPaise, 270_810);
+    assert.deepEqual(q.users, {
+      included: 3,
+      extra: 2,
+      full: 5,
+      frontDesk: 2,
+      extraUserPrice: 499,
+      frontDeskUserPrice: 149,
+      aiCreditsPerUser: 100,
+      aiCreditsMonthly: 500,
+    });
+  });
+
+  it("uses a plan's own user prices; a front-desk price of 0 means included", () => {
+    const plan = { ...planByCode("PRO"), extraUserPrice: 299, frontDeskUserPrice: 0 };
+    const q = PriceCalculator.quote(input({ plan, cycleMonths: 1, seats: 1, frontDeskSeats: 4 }));
+    assert.equal(q.monthlyPaise, 99_900 + 29_900);
+    assert.equal(q.lines.at(-1)!.label, "4 front-desk users (included)");
+  });
+
+  it("an add-on no longer sold alone becomes the app that covers it; one nothing covers is dropped", () => {
+    const catalogue = [
+      { id: "x1", code: "webhook", name: "Integrations", description: "", price: 500, grants: ["wordpress_webhook"], isActive: true, sortOrder: 1 },
+      { id: "x2", code: "wordpress_webhook", name: "WordPress", description: "", price: 500, grants: [], isActive: false, sortOrder: 2 },
+      { id: "x3", code: "old_app", name: "Old", description: "", price: 500, grants: [], isActive: false, sortOrder: 3 },
+    ];
+    assert.deepEqual(PurchasePlanner.sellable(["wordpress_webhook", "webhook", "old_app"], catalogue), ["webhook"]);
+  });
+
+  it("a different number of front-desk users is a change, the same is a renewal", () => {
+    const plan = planByCode("PRO");
+    const current = { planId: plan.id, planCode: "PRO", cycleMonths: 12, addonCodes: [], seats: 1, frontDeskSeats: 2 };
+    assert.equal(PurchasePlanner.kind("active", current, plan, [], 1, 2), "renew");
+    assert.equal(PurchasePlanner.kind("active", current, plan, [], 1, 3), "change");
   });
 
   it("refuses an inactive or unknown app and a cycle that isn't offered", () => {
@@ -142,6 +191,7 @@ describe("PurchasePlanner", () => {
       cycleMonths: 12,
       addonCodes: ["exotel"],
       seats: 0,
+      frontDeskSeats: 0,
       periodStart: new Date(NOW.getTime() - 30 * DAY),
       periodEnd: new Date(NOW.getTime() + 335 * DAY),
       netPaise: 1_000_000,
@@ -210,11 +260,45 @@ describe("EntitlementBuilder", () => {
     assert.equal(result.apps.find((a) => a.appId === CAT_APPS[0]!.id)?.startDate.toISOString(), "2026-01-01T00:00:00.000Z");
     assert.ok(result.apps.every((a) => a.endDate === end));
   });
+
+  it("an app sold as one turns on every key it grants (Integrations = webhook + wordpress_webhook)", () => {
+    const catalogue = [
+      ...CAT_APPS,
+      { id: "a000000000000000000000f1", code: "webhook", name: "Integrations", description: "", price: 500, grants: ["wordpress_webhook"], isActive: true, sortOrder: 9 },
+      { id: "a000000000000000000000f2", code: "wordpress_webhook", name: "WordPress Webhook", description: "", price: 500, grants: [], isActive: false, sortOrder: 10 },
+    ];
+    const build = (addonCodes: string[]) =>
+      EntitlementBuilder.build({
+        plan: planByCode("BASIC"),
+        catalogue,
+        addonCodes,
+        periodStart: NOW,
+        periodEnd: BillingDates.addMonths(NOW, 1),
+        existing: [],
+      }).appAccess;
+    assert.equal(build(["webhook"]).wordpress_webhook, true);
+    assert.equal(build(["webhook"]).webhook, true);
+    assert.equal(build([]).wordpress_webhook, false);
+  });
 });
 
 describe("BillingDates", () => {
   it("adds months without running past the end of a short month", () => {
     assert.equal(BillingDates.addMonths(new Date("2026-01-31T12:00:00Z"), 1).toISOString(), "2026-02-28T12:00:00.000Z");
     assert.equal(BillingDates.addMonths(new Date("2026-03-15T00:00:00Z"), 12).toISOString(), "2027-03-15T00:00:00.000Z");
+  });
+});
+
+describe("plans saved before AI credits were per user", () => {
+  it("their included users share the stored monthly credits, so nobody gets 0", async () => {
+    const { CatalogueRepository } = await import("../repositories/catalogue.repository.js");
+    // the live plans on 2026-12-14
+    assert.equal(CatalogueRepository.perUserCredits(100, 2), 50);
+    assert.equal(CatalogueRepository.perUserCredits(1000, 10), 100);
+    assert.equal(CatalogueRepository.perUserCredits(10000, 50), 200);
+    assert.equal(CatalogueRepository.includedCredits({ teamMembers: 10, properties: 1, aiCreditsMonthly: 1000, aiCreditsPerUser: 100, maxLeadsPerMonth: 2000 }), 1000);
+    assert.equal(CatalogueRepository.perUserCredits(-1, 5), -1);
+    assert.equal(CatalogueRepository.perUserCredits(500, -1), 500);
+    assert.equal(CatalogueRepository.perUserCredits(undefined, 3), 0);
   });
 });

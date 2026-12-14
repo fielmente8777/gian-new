@@ -85,6 +85,7 @@ export class AutoRenewService {
       cycleMonths: terms.cycleMonths,
       addonCodes: terms.addonCodes,
       seats: terms.seats,
+      frontDeskSeats: terms.frontDeskSeats ?? 0,
       kind: "renew",
       periodStart: snapshot.endDate,
       creditPaise: 0,

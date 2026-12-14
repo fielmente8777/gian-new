@@ -1,5 +1,6 @@
 import type { ProfileRecord, ProfilesPort } from "../../profiles/index.js";
 import {
+  FRONT_DESK_AREAS,
   MAX_ROWS_PER_ADD,
   TEAM_ACCESS_AREAS,
   type ActivityActor,
@@ -9,6 +10,7 @@ import {
   type MemberChangesInput,
   type NewMemberInput,
   type TeamMemberView,
+  type TeamSeats,
   type TeamPort,
   type WelcomeRequestOutcome,
 } from "../../team/index.js";
@@ -23,8 +25,12 @@ export interface ClientTeamPage {
   /** the properties this staff member may give access to */
   properties: ClientProperty[];
   areas: { id: string; label: string }[];
+  /** a member with only these areas is a front-desk user */
+  frontDeskAreas: string[];
   maxRows: number;
   members: TeamMemberView[];
+  /** users the plan pays for next to users on the team; staff are never held to it, the dashboard is */
+  seats: TeamSeats;
 }
 
 /** One line of a client's activity: a staff action (audit log) or something done in the hotel's account. */
@@ -59,8 +65,10 @@ export class AdminClientTeamService {
       hotelName: profile.hotelName,
       properties,
       areas: TEAM_ACCESS_AREAS.map(({ id, label }) => ({ id, label })),
+      frontDeskAreas: [...FRONT_DESK_AREAS],
       maxRows: MAX_ROWS_PER_ADD,
       members: await this.team.members(profile.ndid, properties),
+      seats: await this.team.seats(profile.ndid),
     };
   }
 

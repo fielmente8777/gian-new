@@ -36,33 +36,51 @@ export class PurchasePlanner {
   ): PurchaseTerms | null {
     if (!snapshot || PurchasePlanner.isTrial(snapshot)) return null;
     if (snapshot.billing) {
-      const { planId, planCode, cycleMonths, addonCodes, seats } = snapshot.billing;
-      return { planId, planCode, cycleMonths, addonCodes, seats };
+      const { planId, planCode, cycleMonths, addonCodes, seats, frontDeskSeats } = snapshot.billing;
+      return {
+        planId,
+        planCode,
+        cycleMonths,
+        addonCodes: PurchasePlanner.sellable(addonCodes, catalogue),
+        seats,
+        frontDeskSeats: frontDeskSeats ?? 0,
+      };
     }
     const plan = plans.find((p) => p.id === snapshot.planId);
     if (!plan) return null;
     const included = new Set(plan.includedApps);
     const codes = new Map(catalogue.map((a) => [a.id, a.code]));
-    const addonCodes = [
-      ...new Set(
-        snapshot.apps
-          .filter((a) => !a.isTrial && a.endDate > now)
-          .map((a) => codes.get(a.appId))
-          .filter((c): c is string => Boolean(c) && !included.has(c!)),
-      ),
-    ];
+    const addonCodes = PurchasePlanner.sellable(
+      snapshot.apps
+        .filter((a) => !a.isTrial && a.endDate > now)
+        .map((a) => codes.get(a.appId))
+        .filter((c): c is string => Boolean(c)),
+      catalogue,
+    ).filter((c) => !included.has(c));
     // the closest cycle to the length of the current period
     const months = Math.max(1, Math.round((snapshot.endDate.getTime() - snapshot.startDate.getTime()) / (30.44 * 86_400_000)));
     const cycles = settings.cycles.filter((c) => c.isActive).map((c) => c.months);
     const cycleMonths = cycles.length
       ? cycles.reduce((best, m) => (Math.abs(m - months) < Math.abs(best - months) ? m : best), cycles[0]!)
       : 1;
-    return { planId: plan.id, planCode: plan.code, cycleMonths, addonCodes, seats: 0 };
+    return { planId: plan.id, planCode: plan.code, cycleMonths, addonCodes, seats: 0, frontDeskSeats: 0 };
+  }
+
+  /**
+   * Add-on codes as they are sold today: an app no longer sold on its own becomes the app that
+   * now turns it on (WordPress Webhook → Integrations), and one nothing covers is dropped, so a
+   * hotel's renewal never asks for an app that can't be bought.
+   */
+  static sellable(codes: string[], catalogue: CatalogueApp[]): string[] {
+    const active = catalogue.filter((a) => a.isActive);
+    const sold = new Set(active.map((a) => a.code));
+    const out = codes.map((code) => (sold.has(code) ? code : active.find((a) => a.grants?.includes(code))?.code));
+    return [...new Set(out.filter((c): c is string => Boolean(c)))];
   }
 
   /**
    * new: no paid plan is running (no subscription, trial, ended, stopped by staff).
-   * renew: the same plan, add-ons and seats: the period is added after the current one.
+   * renew: the same plan, add-ons, extra users and front-desk users: the period is added after the current one.
    * change: anything else while paid: a new period starts today, with a credit for the rest.
    */
   static kind(
@@ -71,11 +89,16 @@ export class PurchasePlanner {
     plan: CataloguePlan,
     addonCodes: string[],
     seats: number,
+    frontDeskSeats = 0,
   ): PurchaseKind {
     if (!current || (phase !== "active" && phase !== "ending")) return "new";
     const included = new Set(plan.includedApps);
     const norm = (codes: string[]) => [...new Set(codes.filter((c) => !included.has(c)))].sort().join(",");
-    const same = current.planId === plan.id && norm(current.addonCodes) === norm(addonCodes) && current.seats === seats;
+    const same =
+      current.planId === plan.id &&
+      norm(current.addonCodes) === norm(addonCodes) &&
+      current.seats === seats &&
+      (current.frontDeskSeats ?? 0) === frontDeskSeats;
     return same ? "renew" : "change";
   }
 
