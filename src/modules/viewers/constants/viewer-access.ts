@@ -60,9 +60,10 @@ export const DENIED: Readonly<Record<ViewerService, readonly RegExp[]>> = {
     /\/sync$/, // Google Ads / Analytics sync
     /^\/api\/v1\/email-marketing\/sender-mailbox\/detect$/,
   ],
-  // gian-new: only the Google Ads reads (its other routes take the view-only token's own checks)
+  // gian-new: only the Google reads (its other routes take the view-only token's own checks)
   app: [
-    /^(?!\/api\/v1\/google-ads(\/|$))/, // anything that isn't Google Ads
+    /^(?!\/api\/v1\/google(-ads)?(\/|$))/, // anything that isn't Google Ads, Analytics or Search Console
     /^\/api\/v1\/google-ads\/(oauth|connect|connections|sync|manage\/locations)(\/|$)/, // sign-ins, account picking, syncs
+    /^\/api\/v1\/google\/(oauth|analytics\/(connect|properties))(\/|$)/, // Google sign-in, picking a property
   ],
 };
