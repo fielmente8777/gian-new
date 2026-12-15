@@ -27,4 +27,12 @@ export interface BookingEnginePort {
   booking(ndid: string, ref: string, accessToken: string): Promise<BookingSummary>;
   /** a new Razorpay order for an unpaid booking */
   retryPayment(ndid: string, ref: string, accessToken: string): Promise<RazorpayOrder>;
+  /** the PDF invoice of what was paid online (INVOICE_NOT_FOUND when nothing was) */
+  invoice(ndid: string, ref: string, accessToken: string): Promise<EngineInvoice>;
+}
+
+/** An invoice PDF and the file name to save it as. */
+export interface EngineInvoice {
+  filename: string;
+  pdf: Buffer;
 }

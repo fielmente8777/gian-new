@@ -228,6 +228,8 @@ export interface ProviderCapabilities {
   /** cancel from the chat (false: the guest is sent to the engine's own cancel screen) */
   cancel: boolean;
   modify: boolean;
+  /** a paid booking's PDF invoice can be downloaded from the chat (getInvoice) */
+  invoice?: boolean;
 }
 
 /**
@@ -249,4 +251,11 @@ export interface BookingProvider {
   verifyPayment(t: Tenant, bookingRef: string, accessToken: string): Promise<PaymentVerification>;
   cancelBooking(t: Tenant, bookingRef: string, accessToken: string): Promise<never>;
   modifyBooking(t: Tenant, bookingRef: string, accessToken: string): Promise<never>;
+  /** the PDF invoice of what was paid online; left out when the engine has none */
+  getInvoice?(t: Tenant, bookingRef: string, accessToken: string): Promise<InvoicePdf>;
+}
+
+export interface InvoicePdf {
+  filename: string;
+  pdf: Buffer;
 }

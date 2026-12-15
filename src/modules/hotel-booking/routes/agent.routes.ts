@@ -14,6 +14,7 @@ export class AgentRoutes extends BaseRoutes {
     const chat = RateLimiter.create({ windowMs: 60_000, limit: 20 });
     const history = RateLimiter.create({ windowMs: 60_000, limit: 30 });
     const profile = RateLimiter.create({ windowMs: 60_000, limit: 60 });
+    const invoice = RateLimiter.create({ windowMs: 10 * 60_000, limit: 30 });
 
     this.post(
       "/chat",
@@ -57,6 +58,20 @@ export class AgentRoutes extends BaseRoutes {
       },
       history,
       c.history,
+    );
+    this.get(
+      "/invoice",
+      {
+        summary: "The PDF invoice of the booking made in this chat",
+        description: "Only for a booking paid online; pay-at-hotel bookings get their invoice from the hotel.",
+        query: AgentQueryDto,
+        headers: [{ name: "X-Agent-Session", description: "the chat's sessionToken", required: true }],
+        envelope: false,
+        response: { description: "application/pdf" },
+        errors: { 404: "INVOICE_NOT_FOUND", 503: "AGENT_UNAVAILABLE" },
+      },
+      invoice,
+      c.invoice,
     );
   }
 }
