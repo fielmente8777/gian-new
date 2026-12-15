@@ -22,6 +22,7 @@ const profile: ProfileRecord = {
   isVerified: true,
   plan: null,
   onboardedAt: null,
+  businessCategory: null,
   properties: [
     { hid: "111", name: "Beach", city: null, state: null, country: null, pinCode: null },
     { hid: "222", name: "Hills", city: null, state: null, country: null, pinCode: null },

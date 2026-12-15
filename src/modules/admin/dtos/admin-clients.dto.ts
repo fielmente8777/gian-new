@@ -24,6 +24,12 @@ export class ClientListQueryDto extends BaseDto {
       .optional()
       .transform((value) => value || undefined)
       .meta({ description: "part of the hotel name, domain or hotel email, or an exact ndid" }),
+    businessCategory: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9_]{1,40}$/, "Invalid category")
+      .optional()
+      .meta({ description: 'only clients of this business category code; "none": no category chosen yet' }),
   });
 }
 export type ClientListQuery = z.infer<typeof ClientListQueryDto.schema>;
@@ -95,6 +101,7 @@ const clientSummarySchema = z.object({
   hotelEmail: z.string().nullable(),
   planName: z.string().nullable(),
   planExpiry: z.string().nullable().meta({ description: "as recorded on the profile, yy-mm-dd" }),
+  businessCategory: z.string().nullable().meta({ description: "business_categories code; null: not chosen" }),
   properties: z.array(propertySchema).meta({ description: "for an admin, only the properties assigned to them" }),
 });
 
@@ -117,6 +124,7 @@ export const clientSchema = z.object({
     .object({ name: z.string().nullable(), activationDate: z.string().nullable(), expiryDate: z.string().nullable() })
     .nullable(),
   onboardedAt: z.iso.datetime().nullable(),
+  businessCategory: z.string().nullable().meta({ description: "business_categories code; null: not chosen" }),
   properties: z.array(propertySchema),
   owner: z
     .object({ email: z.string(), name: z.string().nullable(), phone: z.string().nullable(), isActive: z.boolean() })
@@ -437,6 +445,7 @@ export class ClientResponseDto {
       hotelEmail: profile.hotelEmail,
       planName: profile.plan?.name ?? null,
       planExpiry: profile.plan?.expiryDate ?? null,
+      businessCategory: profile.businessCategory,
       properties: profile.properties,
     };
   }

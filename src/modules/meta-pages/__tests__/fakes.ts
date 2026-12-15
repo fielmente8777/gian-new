@@ -53,6 +53,55 @@ export class InMemoryPageConnections implements PageConnectionStore {
     const doc = this.docs.find((d) => d.id === id);
     if (doc) doc.pages = structuredClone(pages);
   }
+
+  async unlinkProperty(property: PageLink) {
+    let changed = 0;
+    for (const doc of this.docs) {
+      for (const page of doc.pages) {
+        if (page.ndid === property.ndid && page.hid === property.hid) {
+          page.ndid = null;
+          page.hid = null;
+          changed++;
+        }
+      }
+    }
+    return changed;
+  }
+
+  async deleteById(id: string) {
+    const i = this.docs.findIndex((d) => d.id === id);
+    if (i >= 0) this.docs.splice(i, 1);
+  }
+
+  async saveSignIn(
+    ndid: string,
+    hid: string,
+    fields: { accountId: string; accountName: string | null; accountEmail: string | null; longLivedToken: string },
+    pages: StoredPage[],
+  ) {
+    const doc = this.docs.find((d) => d.ndid === ndid);
+    const values = {
+      accountId: fields.accountId,
+      accountName: fields.accountName,
+      accountEmail: fields.accountEmail,
+      longLivedToken: fields.longLivedToken,
+      pages: structuredClone(pages),
+    };
+    if (doc) {
+      Object.assign(doc, values);
+      return doc.id;
+    }
+    return this.add({ ndid, hid, ...values });
+  }
+}
+
+/** Meta's sign-in side: records unsubscribes. */
+export class FakeMetaUnsubscriber {
+  unsubscribed: string[] = [];
+  async unsubscribeLeadgen(pageId: string) {
+    this.unsubscribed.push(pageId);
+    return { ok: true };
+  }
 }
 
 /** Meta's Graph API with pages set by the test. */
@@ -73,9 +122,15 @@ export class FakeMetaGraph implements MetaGraph {
 }
 
 export class TestMetaPages {
-  static create(): { store: InMemoryPageConnections; graph: FakeMetaGraph; port: MetaPagesPort } {
+  static create(): {
+    store: InMemoryPageConnections;
+    graph: FakeMetaGraph;
+    unsubscriber: FakeMetaUnsubscriber;
+    port: MetaPagesPort;
+  } {
     const store = new InMemoryPageConnections();
     const graph = new FakeMetaGraph();
-    return { store, graph, port: new MetaPagesService(store, graph) };
+    const unsubscriber = new FakeMetaUnsubscriber();
+    return { store, graph, unsubscriber, port: new MetaPagesService(store, graph, unsubscriber) };
   }
 }

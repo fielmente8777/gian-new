@@ -24,7 +24,14 @@ const planFields = {
   price: rupees.meta({ description: "per month in rupees, before GST; 0 with isCustom = contact sales" }),
   includedApps: z.array(appCode).max(50).default([]),
   highlights: z.array(text(120).min(1)).max(20).default([]),
-  limits: z.object({ teamMembers: limit, properties: limit, aiCreditsMonthly: limit, maxLeadsPerMonth: limit }),
+  limits: z.object({
+    teamMembers: limit.meta({ description: "full users included, the admin counted; -1 = unlimited" }),
+    properties: limit,
+    aiCreditsPerUser: limit.default(0).meta({ description: "AI credits each full user brings per month" }),
+    // gian's own field; the server writes aiCreditsPerUser × teamMembers whatever is sent
+    aiCreditsMonthly: limit.default(0),
+    maxLeadsPerMonth: limit,
+  }),
   support: z.enum(["none", "standard", "premium", "enterprise"]).default("standard"),
   isPublic: z.boolean().default(true),
   isCustom: z.boolean().default(false),
@@ -35,6 +42,14 @@ const planFields = {
   isActive: z.boolean().default(true),
   featured: z.boolean().default(false),
   sortOrder: z.number().int().min(0).max(10_000).default(100),
+  extraUserPrice: rupees
+    .nullable()
+    .default(null)
+    .meta({ description: "per extra full user per month; null = the settings' price" }),
+  frontDeskUserPrice: rupees
+    .nullable()
+    .default(null)
+    .meta({ description: "per front-desk user per month; null = the settings' price, 0 = included" }),
 };
 
 export class CreatePlanDto extends BaseDto {
@@ -62,6 +77,8 @@ export class UpdatePlanDto extends BaseDto {
       isActive: z.boolean().optional(),
       featured: z.boolean().optional(),
       sortOrder: z.number().int().min(0).max(10_000).optional(),
+      extraUserPrice: rupees.nullable().optional(),
+      frontDeskUserPrice: rupees.nullable().optional(),
     })
     .refine((body) => Object.keys(body).length > 0, { error: "Nothing to change" });
 }
@@ -75,6 +92,11 @@ export class CreateAppDto extends BaseDto {
     name: text(60).min(1),
     description: text(300).default(""),
     price: rupees.meta({ description: "per month in rupees, before GST" }),
+    grants: z
+      .array(appCode)
+      .max(10)
+      .default([])
+      .meta({ description: "more appAccess keys it turns on, e.g. Integrations: wordpress_webhook" }),
     isActive: z.boolean().default(true),
     sortOrder: z.number().int().min(0).max(10_000).default(100),
   });
@@ -87,6 +109,7 @@ export class UpdateAppDto extends BaseDto {
       name: text(60).min(1).optional(),
       description: text(300).optional(),
       price: rupees.optional(),
+      grants: z.array(appCode).max(10).optional(),
       isActive: z.boolean().optional(),
       sortOrder: z.number().int().min(0).max(10_000).optional(),
     })
@@ -101,7 +124,8 @@ export class BillingSettingsDto extends BaseDto {
     .object({
       currency: z.literal("INR").default("INR"),
       gstPercent: z.number().min(0).max(50),
-      seatPrice: rupees.meta({ description: "per extra team member per month" }),
+      seatPrice: rupees.meta({ description: "per extra full user per month" }),
+      frontDeskSeatPrice: rupees.default(149).meta({ description: "per front-desk user per month" }),
       trialDays: z.number().int().min(0).max(90),
       invoice: z
         .object({
