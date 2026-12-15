@@ -94,6 +94,34 @@ The answer is `{ messages: ChatMessage[], state }`, so the window can show the c
 after a page reload. An unknown or expired token, or one from another hotel, returns an empty
 chat (`messages: []`), never an error that would reveal whether the token exists.
 
+## GET /api/v1/public/booking-agent/profile
+
+Rate limit: 60 a minute per IP address. Query `?ndid=&hid=`. The booking engine calls it on
+every hotel page to decide whether to show the chat button and how the chat looks.
+
+```json
+{
+  "available": true,
+  "botName": "Sparv Assistant",
+  "description": "Ask about rooms and offers",
+  "avatarUrl": "https://media.eazotel.com/bot.png",
+  "welcomeMessage": "Hello & welcome! How can we help?",
+  "theme": { "primary": "#730000", "onPrimary": "#ffffff", "accent": "#730000", "onAccent": "#ffffff" },
+  "contact": { "phone": "+919876543210", "email": "stay@hotel.com" },
+  "showBranding": true
+}
+```
+
+- The look comes from the hotel's **website chatbot** (`Eazbot`, saved from the dashboard), so
+  the engine chat looks like the chatbot on the hotel's own website. Only display fields are read.
+- `available` is false when `HOTEL_BOOKING_AGENT_ENABLED` is off, `OPENAI_API_KEY` is missing,
+  or staff switched the client's chatbot off. The engine then shows no chat button.
+- Every value is checked: colours must be hex, a text colour that can't be read on its
+  background (contrast under 3:1) becomes white or ink, the photo must be `https`, HTML in the
+  welcome text is removed. A hotel without a chatbot gets `theme: null` (the engine's colours).
+- Cached per property for 2 minutes (at most 1,000 in memory); a database error answers
+  `available: false` for 20 seconds. `Cache-Control: public, max-age=120`.
+
 ## Configuration
 
 | Variable | Default | Meaning |
