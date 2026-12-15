@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { writeFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 
 import mongoose from "mongoose";
@@ -10,6 +11,7 @@ import { App } from "../../../app.js";
 import type { MailMessage, Mailer } from "../../../integrations/mail/mailer.js";
 import { testConfig } from "../../auth/__tests__/fakes.js";
 import { BookingEngineModule } from "../booking-engine.module.js";
+import { BookingRepository } from "../repositories/booking.repository.js";
 import type { RazorpayKeys } from "../domain/nexon-hotel.js";
 import type { HotelPayments, OrderCheck } from "../services/hotel-payments.js";
 
@@ -122,7 +124,7 @@ describe("public booking API on nexon data", { skip }, () => {
     await c.collection("Zucks_profile").insertOne({ uId: NDID, hotelName: "Sea View", hotelEmail: "owner@example.com", currency: "INR", hoteladdress: { city: "Mandrem", State: "Goa" } });
     await c.collection("Rooms").insertMany([
       // nexon stores numbers as text; a date-price for the 20th, inventory set on the 21st
-      { ndid: NDID, hId: HID, roomType: "1", roomName: "Standard Room", roomSubheading: "Balcony with Sea View", adult: 2, child: 1, noOfRooms: "3", price: "4000", isWeekendFormat: false, changedPrice: { "2026-12-20": "4500" }, inventoryStatus: { "2026-12-21": 2 }, roomImage: [] },
+      { ndid: NDID, hId: HID, roomType: "1", roomNumbers: ["101", "102", "103"], inMaintanance: [{ roomNumber: "101", Message: "Paint", start: "2026-12-19", end: "2026-12-20" }], roomName: "Standard Room", roomSubheading: "Balcony with Sea View", adult: 2, child: 1, noOfRooms: "3", price: "4000", isWeekendFormat: false, changedPrice: { "2026-12-20": "4500" }, inventoryStatus: { "2026-12-21": 2 }, roomImage: [] },
       // weekend format: Sat/Sun 6000, weekdays 5000
       { ndid: NDID, hId: HID, roomType: "2", roomName: "Suite", adult: "3", child: "1", noOfRooms: "1", price: "5500", isWeekendFormat: true, changedPrice: { weekend: "6000", weekday: "5000" }, inventoryStatus: {}, roomImage: [] },
     ]);
@@ -261,6 +263,8 @@ describe("public booking API on nexon data", { skip }, () => {
 
     const after = await mongoose.connection.collection("Bookings").findOne({ bookingId: created.bookingRef });
     assert.equal(after?.payment.Status, "SUCCESS");
+    // on the front desk calendar: the first free room (101 is blocked that night)
+    assert.deepEqual(after?.roomNumbers, ["102"]);
     const room = await db().findOne({ ndid: NDID, roomType: "1" });
     assert.deepEqual(room?.inventoryStatus, { "2026-12-20": 2, "2026-12-21": 1 });
     assert.equal(mailer.sent.filter((m) => /Booking confirmed/.test(m.subject)).length, 1);
@@ -319,6 +323,70 @@ describe("public booking API on nexon data", { skip }, () => {
     assert.equal(expired.body.data.status, "expired");
   });
 
+  it("takes 25% to confirm: the payment is stored, invoiced once, emailed, and downloaded only with the token", async () => {
+    const rows = mongoose.connection.collection("booking_engine_payments");
+    const quote = (await call("POST", `/booking/quote?ndid=${NDID}`, { ...quoteBody(), checkIn: "2026-12-26", checkOut: "2026-12-27" })).body.data;
+    const body = { hid: HID, quoteToken: quote.quoteToken, paymentOption: "part", guest: guest("part@example.com", "9111111111") };
+    const r = (await call("POST", `/bookings?ndid=${NDID}`, body)).body.data;
+    const orderId = r.payment.orderId;
+    const open = await rows.findOne({ orderId });
+    assert.deepEqual([open?.status, open?.bookingRef, open?.amount, open?.total], ["created", r.bookingRef, quote.total / 4, quote.total]);
+    const pdf = (token: string) => fetch(`${base}/bookings/${r.bookingRef}/invoice?ndid=${NDID}&token=${token}`);
+    const early = await pdf(r.accessToken);
+    assert.equal(early.status, 404);
+    assert.equal(((await early.json()) as Json).error.code, "INVOICE_NOT_FOUND");
+
+    payments.orders.get(orderId)!.state = "paid";
+    clock += 5000;
+    const done = (await call("GET", `/bookings/${r.bookingRef}?ndid=${NDID}&token=${r.accessToken}`)).body.data;
+    assert.deepEqual([done.status, done.paid, done.due], ["confirmed", quote.total / 4, (quote.total * 3) / 4]);
+    const row = await rows.findOne({ orderId });
+    assert.deepEqual([row?.status, row?.paymentId], ["paid", `pay_${orderId}`]);
+    assert.match(row?.invoice.number, /^INV\/26-27\/\d{5}$/);
+    assert.deepEqual([row?.invoice.paid, row?.invoice.due], [done.paid, done.due]);
+
+    const mail = mailer.sent.find((m) => m.to === "part@example.com" && /Booking confirmed/.test(m.subject))!;
+    assert.equal(mail.attachments?.[0]?.contentType, "application/pdf");
+    const res = await pdf(r.accessToken);
+    assert.equal(res.headers.get("content-type"), "application/pdf");
+    const bytes = Buffer.from(await res.arrayBuffer());
+    // INVOICE_OUT=<file>: keep the PDF, to look at it
+    if (process.env.INVOICE_OUT) writeFileSync(process.env.INVOICE_OUT, bytes);
+    assert.match(bytes.toString("latin1"), /Standard Room - /);
+    assert.match(bytes.toString("latin1"), /ADVANCE PAYMENT INVOICE/);
+    assert.match(bytes.toString("latin1"), /Advance paid \\\(25%/);
+    assert.equal((await pdf("x".repeat(43))).status, 404);
+    assert.equal((await rows.findOne({ orderId }))?.invoice.number, row?.invoice.number);
+
+    // the signed-in guest's download needs a session
+    assert.equal((await fetch(`${base}/guest/bookings/${r.bookingRef}/invoice?ndid=${NDID}`)).status, 401);
+
+    // paid before payments were recorded: the record and invoice are made on the first download, once
+    await rows.deleteOne({ orderId });
+    const both = await Promise.all([pdf(r.accessToken), pdf(r.accessToken)]);
+    assert.deepEqual(both.map((x) => x.status), [200, 200]);
+    assert.equal(await rows.countDocuments({ bookingRef: r.bookingRef, status: "paid" }), 1);
+    await db().updateOne({ ndid: NDID, roomType: "1" }, { $unset: { "inventoryStatus.2026-12-26": "" } });
+  });
+
+  it("bookings confirmed at the same moment get different rooms; one too many stays without", async () => {
+    const all = mongoose.connection.collection("Bookings");
+    const refs = ["R1", "R2", "R3", "R4"];
+    const docs = refs.map((bookingId) => ({ ndid: NDID, hId: HID, bookingId, checkIn: "2027-01-05", checkOut: "2027-01-07", roomNumbers: [] as string[], payment: { Status: "PAY_AT_HOTEL" }, engine: { status: "confirmed", slots: { "1": 1 } } }));
+    await all.insertMany(docs.map((d) => ({ ...d })));
+    const repo = new BookingRepository();
+    await Promise.all(docs.map((d) => repo.assignRooms(d as never)));
+    // whoever lost every race is given a room now, as long as there is one
+    for (const d of docs) await repo.assignRooms(d as never);
+    const rows = await all.find({ bookingId: { $in: refs } }).toArray();
+    assert.deepEqual(rows.flatMap((r) => r.roomNumbers).sort(), ["101", "102", "103"]);
+    // the next guest can have the room on the day this one leaves
+    const next = { ...docs[0]!, bookingId: "R5", checkIn: "2027-01-07", checkOut: "2027-01-08" };
+    await all.insertOne({ ...next });
+    assert.deepEqual(await repo.assignRooms(next as never), ["101"]);
+    await all.deleteMany({ bookingId: { $in: [...refs, "R5"] } });
+  });
+
   let session = "";
 
   it("logs a guest in with a code emailed to their booking's address", async () => {
@@ -370,6 +438,7 @@ describe("public booking API on nexon data", { skip }, () => {
     assert.equal(done.status, 200);
     const doc = await mongoose.connection.collection("Bookings").findOne({ bookingId: paid.ref });
     assert.equal(doc?.payment.Status, "CANCELLED");
+    assert.deepEqual(doc?.roomNumbers, []);
     const room = await db().findOne({ ndid: NDID, roomType: "1" });
     assert.deepEqual(room?.inventoryStatus, { "2026-12-20": 3, "2026-12-21": 2 });
     assert.ok(mailer.sent.some((m) => /cancelled by the guest/.test(m.subject) && m.to === "hotel@example.com"));

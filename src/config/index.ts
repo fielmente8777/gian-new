@@ -11,6 +11,7 @@ import { authConfig } from "../modules/auth/config/auth.config.js";
 import { newsletterConfig } from "../modules/newsletter/config/newsletter.config.js";
 import { teamConfig } from "../modules/team/config/team.config.js";
 import { tradeDirectoryConfig } from "../modules/trade-directory/config/trade-directory.config.js";
+import { hotelBookingConfig } from "../modules/hotel-booking/config/hotel-booking.config.js";
 import { viewersConfig } from "../modules/viewers/config/viewers.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
@@ -40,6 +41,7 @@ export const configSections = {
   team: teamConfig,
   viewers: viewersConfig,
   tradeDirectory: tradeDirectoryConfig,
+  hotelBooking: hotelBookingConfig,
 } as const;
 
 export type Config = ConfigOf<typeof configSections>;

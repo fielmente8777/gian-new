@@ -162,6 +162,11 @@ export class Occupancy {
     return room.adults + room.children;
   }
 
+  /** rooms → "2-8-0_2--1". The inverse of decode; same format as the engine's encodeRooms. */
+  static encode(rooms: RoomGuests[]): string {
+    return rooms.map((r) => `${r.adults}-${r.childAges.map((a) => a ?? 0).join(".")}-${r.infants}`).join("_");
+  }
+
   /** "2-8-0_2--1" → rooms. Same format as the engine's encodeRooms. */
   static decode(value: string): RoomGuests[] | null {
     if (typeof value !== "string" || value.length > 200) return null;

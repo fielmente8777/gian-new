@@ -5,3 +5,16 @@ export { settingsPatchSchema } from "./dtos/engine-settings.dto.js";
 export type { EngineSettingsPatch, EngineSettingsView, SettingsActor } from "./types/engine-settings.types.js";
 export { EngineListingService, MemoryListingStore } from "./services/engine-listing.service.js";
 export type { ListingMode, ListingRow } from "./types/engine-listing.types.js";
+export type { BookingEnginePort } from "./types/engine-port.types.js";
+export type {
+  AvailabilityResponse,
+  BookingStatus,
+  BookingSummary,
+  CreateBookingResponse,
+  PaymentOption,
+  Property,
+  Quote,
+  QuoteRequest,
+  RazorpayOrder,
+  RoomGuests,
+} from "./types/engine.types.js";

@@ -34,6 +34,7 @@ export class EngineRoutes extends BaseRoutes {
     const verify = RateLimiter.create({ windowMs: 10 * 60_000, limit: 20, skipSuccessfulRequests: true });
     const booking = RateLimiter.create({ windowMs: 10 * 60_000, limit: 30 });
     const enquiries = RateLimiter.create({ windowMs: 60 * 60_000, limit: 10 });
+    const invoices = RateLimiter.create({ windowMs: 10 * 60_000, limit: 30 });
     const search = RateLimiter.create({ windowMs: 60_000, limit: 60 });
 
     this.get("/booking/property", { summary: "The hotel as the engine shows it", query: PropertyQueryDto, errors: { 404: "PROPERTY_NOT_FOUND" } }, c.property);
@@ -83,6 +84,12 @@ export class EngineRoutes extends BaseRoutes {
       { summary: "A booking just made; checks the payment with Razorpay while it's unpaid", params: RefParamsDto, query: TokenQueryDto, errors: { 404: "BOOKING_NOT_FOUND" } },
       c.booking,
     );
+    this.get(
+      "/bookings/:ref/invoice",
+      { summary: "The invoice of what was paid online (PDF)", params: RefParamsDto, query: TokenQueryDto, envelope: false, response: { description: "application/pdf" }, errors: { 404: "BOOKING_NOT_FOUND | INVOICE_NOT_FOUND" } },
+      invoices,
+      c.invoice,
+    );
     this.post(
       "/bookings/:ref/payment-order",
       { summary: "A new Razorpay order for an unpaid booking", params: RefParamsDto, query: TokenQueryDto, errors: { 404: "BOOKING_NOT_FOUND", 409: "ALREADY_PAID | CANCELLED | ROOMS_UNAVAILABLE" } },
@@ -95,6 +102,12 @@ export class EngineRoutes extends BaseRoutes {
     this.post("/guest/verify", { summary: "Check the code; answers a guest session", query: AccountQueryDto, body: VerifyBodyDto, errors: { 401: "INVALID_CODE | CODE_EXPIRED" } }, verify, c.verifyOtp);
     this.get("/guest/bookings", { summary: "The signed-in guest's bookings", query: AccountQueryDto, headers: AUTH_HEADER, errors: GUEST }, c.myBookings);
     this.get("/guest/bookings/:ref", { summary: "One of the guest's bookings", params: RefParamsDto, query: AccountQueryDto, headers: AUTH_HEADER, errors: GUEST }, c.myBooking);
+    this.get(
+      "/guest/bookings/:ref/invoice",
+      { summary: "The invoice of one of the guest's bookings (PDF)", params: RefParamsDto, query: AccountQueryDto, headers: AUTH_HEADER, envelope: false, response: { description: "application/pdf" }, errors: { ...GUEST, 404: "BOOKING_NOT_FOUND | INVOICE_NOT_FOUND" } },
+      invoices,
+      c.myInvoice,
+    );
     this.get(
       "/guest/bookings/:ref/cancellation",
       { summary: "What cancelling would cost", params: RefParamsDto, query: AccountQueryDto, headers: AUTH_HEADER, errors: { ...GUEST, 409: "CANCELLED | CANT_CANCEL" } },

@@ -6,6 +6,7 @@ import { EngineError } from "../errors/engine.errors.js";
 import type { BookingDoc, BookingStore } from "../repositories/booking.repository.js";
 import type { EngineStore, StoredSession } from "../repositories/engine-store.repository.js";
 import type { BookingSummary, CancellationPreview, EnquiryRequest, GuestSession } from "../types/engine.types.js";
+import type { BookingInvoiceService, InvoiceFile } from "./booking-invoice.service.js";
 import { BookingService } from "./booking.service.js";
 import type { EngineNotifier } from "./engine-notifier.js";
 import type { HotelCatalogService } from "./hotel-catalog.service.js";
@@ -25,6 +26,7 @@ export interface OtpSent {
 interface GuestServiceDeps {
   catalog: HotelCatalogService;
   bookings: BookingService;
+  invoices: BookingInvoiceService;
   bookingStore: BookingStore;
   store: EngineStore;
   notifier: EngineNotifier;
@@ -136,6 +138,12 @@ export class GuestService {
     return this.deps.bookings.summary(ctx, await this.deps.bookings.refresh(ctx, doc));
   }
 
+  /** The invoice (PDF) of one of the guest's bookings. */
+  async invoice(session: StoredSession, ref: string): Promise<InvoiceFile> {
+    const doc = await this.own(session, ref);
+    return this.deps.invoices.file(await this.deps.catalog.load(doc.ndid, doc.hId), doc);
+  }
+
   async cancellation(session: StoredSession, ref: string): Promise<CancellationPreview> {
     const doc = await this.own(session, ref);
     this.cancellable(doc);
@@ -183,6 +191,7 @@ export class GuestService {
       "engine.cancelReason": why,
       "engine.cancelOtp": null,
       "payment.Status": "CANCELLED",
+      roomNumbers: [],
     });
     if (!won) throw EngineError.cancelled();
     const ctx = await this.deps.catalog.load(doc.ndid, doc.hId);

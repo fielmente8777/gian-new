@@ -13,8 +13,10 @@ import { EngineListingRepository, type ListingStore } from "./repositories/engin
 import { EngineListingService } from "./services/engine-listing.service.js";
 import { BookingRepository, type BookingStore } from "./repositories/booking.repository.js";
 import { EngineStoreRepository, type EngineStore } from "./repositories/engine-store.repository.js";
+import { PaymentRepository, type PaymentStore } from "./repositories/payment.repository.js";
 import { HotelRepository, type HotelStore } from "./repositories/hotel.repository.js";
 import { EngineRoutes } from "./routes/engine.routes.js";
+import { BookingInvoiceService } from "./services/booking-invoice.service.js";
 import { BookingService } from "./services/booking.service.js";
 import { EngineNotifier } from "./services/engine-notifier.js";
 import { GuestService } from "./services/guest.service.js";
@@ -22,6 +24,8 @@ import { PaymentKeysService } from "./services/payment-keys.service.js";
 import { HotelCatalogService, type RoomDisplay } from "./services/hotel-catalog.service.js";
 import { RazorpayHotelPayments, type HotelPayments } from "./services/hotel-payments.js";
 import { StayService } from "./services/stay.service.js";
+import { Occupancy } from "./domain/pricing-calculator.js";
+import type { BookingEnginePort } from "./types/engine-port.types.js";
 
 export interface BookingEngineModuleDeps {
   logger: Logger;
@@ -41,6 +45,7 @@ export interface BookingEngineModuleDeps {
     settings?: EngineSettingsStore;
     listing?: ListingStore;
     payments?: HotelPayments;
+    paymentStore?: PaymentStore;
     now?: () => Date;
   };
 }
@@ -54,12 +59,15 @@ export class BookingEngineModule implements AppModule {
   readonly name = "booking-engine";
   readonly router: Router;
   private readonly store: EngineStore;
+  private readonly paymentStore: PaymentStore;
   private readonly settingsStore: EngineSettingsStore;
   /** the booking engine settings, for the admin console (staff change the same settings) */
   readonly settings: EngineSettingsService;
   /** who the Eazotel-wide hotel search offers, for the admin console */
   readonly listing: EngineListingService;
   private readonly listingStore: ListingStore;
+  /** the booking engine for other modules (the AI booking agent), same services as the public API */
+  readonly port: BookingEnginePort;
 
   constructor({ logger, mailer, roomDisplays, publicUrl, auth, testAccounts, overrides = {} }: BookingEngineModuleDeps) {
     const now = overrides.now ?? (() => new Date());
@@ -67,6 +75,9 @@ export class BookingEngineModule implements AppModule {
     const hotels = overrides.hotels ?? new HotelRepository(this.settingsStore);
     const bookingStore = overrides.bookings ?? new BookingRepository();
     this.store = overrides.store ?? new EngineStoreRepository();
+    this.paymentStore = overrides.paymentStore ?? new PaymentRepository();
+    const onError = (err: unknown, context: string) => logger.error({ err, context }, "booking engine");
+    const invoices = new BookingInvoiceService({ store: this.paymentStore, now, onError });
     const notifier = new EngineNotifier(mailer, logger);
     this.listingStore = overrides.listing ?? new EngineListingRepository();
     this.listing = new EngineListingService({ store: this.listingStore, hotels, testAccounts: testAccounts ?? (async () => []), now });
@@ -78,11 +89,20 @@ export class BookingEngineModule implements AppModule {
       bookings: bookingStore,
       hotels,
       payments: overrides.payments ?? new RazorpayHotelPayments(),
+      invoices,
       notifier,
       now,
-      onError: (err, context) => logger.error({ err, context }, "booking engine"),
+      onError,
     });
-    const guests = new GuestService({ catalog, bookings, bookingStore, store: this.store, notifier, now });
+    const guests = new GuestService({ catalog, bookings, invoices, bookingStore, store: this.store, notifier, now });
+    this.port = {
+      property: async (ndid, hid) => (await catalog.load(ndid, hid)).property,
+      availability: (ndid, hid, checkIn, checkOut, rooms) => stays.availability(ndid, hid, checkIn, checkOut, Occupancy.encode(rooms)),
+      quote: (ndid, request) => stays.quote(ndid, request),
+      createBooking: (ndid, request, idempotencyKey) => bookings.create(ndid, request, idempotencyKey),
+      booking: (ndid, ref, accessToken) => bookings.byToken(ndid, ref, accessToken),
+      retryPayment: (ndid, ref, accessToken) => bookings.retryPayment(ndid, ref, accessToken),
+    };
     this.settings = new EngineSettingsService({ hotels, store: this.settingsStore, now });
     this.router = Router();
     this.router.use(new EngineRoutes(new EngineController(catalog, stays, bookings, guests)).router);
@@ -99,6 +119,7 @@ export class BookingEngineModule implements AppModule {
 
   async init(): Promise<void> {
     if (this.store instanceof EngineStoreRepository) await this.store.ensureIndexes();
+    if (this.paymentStore instanceof PaymentRepository) await this.paymentStore.ensureIndexes();
     if (this.settingsStore instanceof EngineSettingsRepository) await this.settingsStore.ensureIndexes();
     if (this.listingStore instanceof EngineListingRepository) await this.listingStore.ensureIndexes();
   }
