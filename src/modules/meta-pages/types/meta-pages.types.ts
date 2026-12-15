@@ -1,6 +1,7 @@
 import type { GraphPage, MetaGraph } from "../../../integrations/meta/meta-graph.client.js";
+import type { PropertyPage } from "../services/meta-page-ownership.js";
 
-export type { GraphPage, MetaGraph };
+export type { GraphPage, MetaGraph, PropertyPage };
 
 /** The client property a Meta page belongs to: its leads are saved under this ndid and hid. */
 export interface PageLink {
@@ -78,6 +79,40 @@ export interface MetaPagesPort {
   setLink(pageId: string, link: PageLink | null): Promise<MetaPageRecord | null>;
   /** Fetches the connection's pages from Meta again. Null when there is no such connection. */
   sync(connectionId: string): Promise<SyncResult | null>;
+  /** The pages whose leads reach this property, and its own sign-in's pages linked to nobody. */
+  forProperty(property: PageLink): Promise<PropertyPage[]>;
+  /** Stops Meta leads reaching this property (see MetaPageOwnership.disconnectPlan). */
+  disconnectProperty(property: PageLink): Promise<MetaDisconnectResult>;
+  /** Saves a sign-in with Meta made for this property (see MetaPageOwnership.signInPlan). */
+  saveSignIn(property: PageLink, signIn: MetaSignIn): Promise<MetaSignInResult>;
+}
+
+/** A finished "Sign in with Meta": who signed in, their token and the pages they granted. */
+export interface MetaSignIn {
+  account: { id: string; name: string | null; email: string | null };
+  userToken: string;
+  pages: GraphPage[];
+}
+
+export interface MetaSignInResult {
+  connectionId: string;
+  /** pages whose leads now reach the property that signed in */
+  linked: { pageId: string; name: string | null }[];
+  /** granted pages left with another client */
+  keptWithOthers: { pageId: string; name: string | null; link: PageLink }[];
+  /** granted pages left for staff to link (an agency's sign-in) */
+  unlinked: { pageId: string; name: string | null }[];
+  subscribeFailed: { pageId: string; reason: string }[];
+}
+
+export interface MetaDisconnectResult {
+  /** pages whose leads no longer reach the property */
+  pages: { pageId: string; name: string | null }[];
+  /** the property's own sign-in was removed (nothing in it was linked to anyone else) */
+  removedSignIn: boolean;
+  /** pages Meta was asked to stop sending lead webhooks for, and the ones it refused */
+  unsubscribed: number;
+  unsubscribeFailed: { pageId: string; reason: string }[];
 }
 
 /** The raw store under MetaPagesPort, faked in tests. */
@@ -89,6 +124,19 @@ export interface PageConnectionStore {
   setLink(pageId: string, link: PageLink | null): Promise<number>;
   /** writes the merged pages array of one document */
   savePages(connectionId: string, pages: StoredPage[]): Promise<void>;
+  /** clears ndid/hid on every copy linked to this property; returns how many copies changed */
+  unlinkProperty(property: PageLink): Promise<number>;
+  deleteById(connectionId: string): Promise<void>;
+  /**
+   * Writes a client's sign-in: its one document (gian keys pageconnections by ndid, unique), the
+   * new account, token and pages. Created with `hid` when the client had none. Returns its id.
+   */
+  saveSignIn(
+    ndid: string,
+    hid: string,
+    fields: { accountId: string; accountName: string | null; accountEmail: string | null; longLivedToken: string },
+    pages: StoredPage[],
+  ): Promise<string>;
 }
 
 /** One entry of pageconnections.pages, as gian stores it. */
@@ -102,6 +150,9 @@ export interface StoredPage {
   hid?: string | null;
   instagram_business_account?: {
     ig_id?: string;
+    /** gian's field name */
+    username?: string;
+    /** written by an earlier sync here by mistake; still read */
     user_name?: string;
     profile_picture_url?: string;
     followers_count?: number;

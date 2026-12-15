@@ -89,16 +89,28 @@ export const teamMemberSchema = z.object({
   isActive: z.boolean(),
   createdAt: z.string().nullable(),
   locations: z.array(z.object({ hid: z.string(), name: z.string().nullable(), areas: z.array(z.string()) })),
+  kind: z.enum(["full", "front_desk"]).meta({ description: "front_desk = only Front desk and Reservation desk" }),
   welcomeEmail: welcomeState,
 });
+
+const seatCount = z.object({ allowed: z.number().int().meta({ description: "-1 = unlimited" }), used: z.number().int() });
 
 export const clientTeamPageSchema = z.object({
   ndid: z.string(),
   hotelName: z.string().nullable(),
   properties: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
   areas: z.array(z.object({ id: z.string(), label: z.string() })),
+  frontDeskAreas: z.array(z.string()),
   maxRows: z.number().int(),
   members: z.array(teamMemberSchema),
+  seats: z.object({
+    enforced: z.boolean().meta({ description: "false: trial, no plan bought on the plans page, or ended" }),
+    planName: z.string().nullable(),
+    full: seatCount,
+    frontDesk: seatCount,
+    extraUserPrice: z.number(),
+    frontDeskUserPrice: z.number(),
+  }),
 });
 
 const welcomeOutcome = z.enum(["queued", "already_queued", "already_sent", "cooldown", "busy"]);

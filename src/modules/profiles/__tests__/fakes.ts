@@ -23,6 +23,7 @@ export class InMemoryProfiles implements ProfilesPort {
       isVerified: false,
       plan: null,
       onboardedAt: null,
+      businessCategory: null,
       properties: properties.map((p, i) => ({
         hid: `${ndid}-h${i + 1}`,
         name: `${hotelName} ${i + 1}`,
@@ -42,13 +43,14 @@ export class InMemoryProfiles implements ProfilesPort {
     return [...this.rows.values()].find((r) => r.domain?.replace(/^www\./, "") === bare) ?? null;
   }
 
-  async list({ limit, after, search, ndids, excludeNdids, orNdids }: ProfileSearch) {
+  async list({ limit, after, search, ndids, excludeNdids, orNdids, businessCategory }: ProfileSearch) {
     const needle = search?.toLowerCase();
     const matching = [...this.rows.values()]
       .sort((a, b) => a.ndid.localeCompare(b.ndid))
       .filter((r) => !ndids || ndids.includes(r.ndid))
       .filter((r) => !excludeNdids?.includes(r.ndid))
       .filter((r) => !after || r.ndid > after)
+      .filter((r) => !businessCategory || (r.businessCategory ?? "none") === businessCategory)
       .filter(
         (r) =>
           !needle ||
@@ -66,6 +68,20 @@ export class InMemoryProfiles implements ProfilesPort {
 
   async findByNdid(ndid: string) {
     return this.rows.get(ndid) ?? null;
+  }
+
+  async setBusinessCategory(ndid: string, code: string | null) {
+    const current = this.rows.get(ndid);
+    if (!current) return null;
+    const updated = { ...current, businessCategory: code };
+    this.rows.set(ndid, updated);
+    return updated;
+  }
+
+  async countByBusinessCategory() {
+    const counts: Record<string, number> = {};
+    for (const r of this.rows.values()) counts[r.businessCategory ?? "none"] = (counts[r.businessCategory ?? "none"] ?? 0) + 1;
+    return counts;
   }
 
   async update(ndid: string, { profile, properties }: ProfileChanges) {
