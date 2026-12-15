@@ -48,7 +48,10 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
     [/^\/frontdesk(\/|$)/, "front_desk"],
   ],
   // gian-new
-  app: [[/^\/api\/v1\/google-ads(\/|$)/, "google_ads"]],
+  app: [
+    [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
+    [/^\/api\/v1\/google(\/|$)/, "analytics"],
+  ],
 };
 
 /** Query / JSON body fields that name a property; a value outside the login's properties is refused. */

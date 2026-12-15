@@ -9,6 +9,7 @@ import { ClientArchiveModule } from "./modules/client-archive/index.js";
 import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
+import { GoogleAnalyticsModule } from "./modules/google-analytics/index.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { IntegrationsModule } from "./modules/integrations/index.js";
 import { BusinessCategoriesModule } from "./modules/business-categories/index.js";
@@ -292,6 +293,18 @@ export class Container {
       auth: auth.authenticate,
       profiles: profiles.port,
     });
+    // the dashboard's Google Analytics and Search Console pages (was nexon's /google/*)
+    const googleAnalytics = new GoogleAnalyticsModule({
+      config: config.googleAnalytics,
+      logger: this.logger,
+      auth: auth.authenticate,
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+      hotel: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        return profile ? { hids: profile.properties.map((p) => p.hid), domain: profile.domain } : null;
+      },
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -348,6 +361,7 @@ export class Container {
       googleAds,
       integrations,
       businessCategories,
+      googleAnalytics,
       admin,
     ];
   }
