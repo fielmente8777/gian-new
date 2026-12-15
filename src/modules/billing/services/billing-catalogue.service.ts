@@ -38,7 +38,7 @@ export interface PublicOffer {
 export interface PublicCatalogue {
   plans: CataloguePlan[];
   apps: CatalogueApp[];
-  settings: Pick<BillingSettings, "currency" | "gstPercent" | "seatPrice" | "cycles" | "trialDays">;
+  settings: Pick<BillingSettings, "currency" | "gstPercent" | "seatPrice" | "frontDeskSeatPrice" | "cycles" | "trialDays">;
   offers: PublicOffer[];
 }
 
@@ -82,6 +82,7 @@ export class BillingCatalogueService {
         currency: settings.currency,
         gstPercent: settings.gstPercent,
         seatPrice: settings.seatPrice,
+        frontDeskSeatPrice: settings.frontDeskSeatPrice,
         trialDays: settings.trialDays,
         cycles: settings.cycles.filter((c) => c.isActive),
       },

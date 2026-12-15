@@ -17,6 +17,7 @@ import { OfferRepository } from "./repositories/offer.repository.js";
 import { PaymentRepository } from "./repositories/payment.repository.js";
 import { BillingRoutes } from "./routes/billing.routes.js";
 import { AutoRenewService } from "./services/auto-renew.service.js";
+import { SeatAllowanceService } from "./services/seat-allowance.service.js";
 import { BillingCatalogueService } from "./services/billing-catalogue.service.js";
 import { BillingNotifier, type BillingRecipients } from "./services/billing-notifier.js";
 import { BillingReportsService } from "./services/billing-reports.service.js";
@@ -85,6 +86,8 @@ export interface BillingPort {
   /** staff make Zoho invoices for a client with the same prices as the dashboard */
   checkout: CheckoutService;
   zoho: { connection: ZohoConnectionService; customers: ZohoCustomersService; sync: ZohoSyncService };
+  /** how many full and front-desk users a hotel's plan pays for (the team module checks it) */
+  seats: SeatAllowanceService;
 }
 
 /**
@@ -233,6 +236,7 @@ export class BillingModule implements AppModule {
       invoices,
       checkout,
       zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync },
+      seats: new SeatAllowanceService(deps.subscriptions, catalogueStore, now),
     };
     this.router = new BillingRoutes(
       new BillingController(catalogue, checkout, autoRenew, webhook, invoices, zohoConnection, zohoSync),

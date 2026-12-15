@@ -10,16 +10,26 @@ console and all three follow.
 | Data | Collection | Edited in |
 |---|---|---|
 | Plans: price per month, included apps, limits, bullet points, support, visibility | `plans` (gian's, extra fields added) | Admin → Billing → Plans & pricing |
-| Add-on apps: name, description, price per month | `apps` (gian's) | same |
-| Billing cycles with their discount, GST %, extra seat price, trial days | `billing_settings` (`_id: "default"`) | same |
+| Add-on apps: name, description, price per month, `grants` (more keys it turns on) | `apps` (gian's) | same |
+| Billing cycles with their discount, GST %, extra full user and front-desk user prices, trial days | `billing_settings` (`_id: "default"`) | same |
 | Offer codes | `billing_offers` | Admin → Billing → Offers |
 
 Prices in the catalogue are **rupees per month before GST**. Every amount the API computes is
 **paise** (₹1 = 100).
 
-**How plans work:**
-- A plan **includes** some apps. Any other app can be **added on** at its own monthly price.
-- **Extra team seats** cost the seat price each per month, on top of the plan's own seats.
+**How plans work** (the plans page of 2026-12-14: "pay for your property, then for the people who use Eazotel"):
+- A plan is a **platform fee per property** that **includes some full users** (`limits.teamMembers`, the
+  admin counted: Basic 1, Pro 3) and some apps. Any other app can be **added on** at its own monthly price.
+- **Extra full users** (sales, reservations, managers) cost `seatPrice` each per month (₹499).
+  **Front-desk users** (check-in, check-out and bookings only) cost `frontDeskSeatPrice` (₹149). A plan
+  can set its own (`extraUserPrice`, `frontDeskUserPrice`; null = the settings' price, 0 = included,
+  as on Enterprise). The team module holds the dashboard to these numbers (see `../team/README.md`).
+- **AI credits** come per full user per month (`limits.aiCreditsPerUser`: Basic 100, Pro 500); the account
+  shows `aiCreditsMonthly` = per user × full users. gian's own `limits.aiCreditsMonthly` is kept in step
+  (per user × included users). Nothing tops up AI wallets from this yet.
+- An app sold as one can turn on several dashboard keys: **Integrations** (code `webhook`) has
+  `grants: ["wordpress_webhook"]`. WordPress Webhook is no longer sold alone; a hotel that had it gets
+  Integrations in its renewal instead (`PurchasePlanner.sellable`).
 - A **longer cycle** earns its discount on the whole amount (default 3 months −10%, 6 months
   −15%, 12 months −30%).
 - **Custom** plans (Enterprise) show "Let's talk", a note and a "Talk to sales" button instead of a price. Staff can reword all three per plan in the admin console. For a deal, staff create a private plan
@@ -29,14 +39,14 @@ Prices in the catalogue are **rupees per month before GST**. Every amount the AP
   their end date.
 - `TRIAL` is never sold. gian gives new hotels a 14-day trial on ENTERPRISE with every app on.
 
-The proposed structure (what BASIC / PRO / ENTERPRISE include) is in
-`scripts/seed-billing.ts`. Run it once (`npx tsx scripts/seed-billing.ts`, then `--apply`).
-It does not change any price.
+The plans page's catalogue (what BASIC / PRO / ENTERPRISE include, users, AI credits, app names,
+descriptions and prices, user prices) is in `scripts/seed-billing.ts`. Run it once
+(`npx tsx scripts/seed-billing.ts` for a dry run, then `--apply`).
 
 ## Pricing (PriceCalculator, unit-tested)
 
 ```text
-monthly  = plan + each add-on + extra seats × seat price
+monthly  = plan + extra full users × user price + front-desk users × front-desk price + each add-on
 gross    = monthly × months
 − cycle discount            (e.g. 30% for 12 months)
 − offer                     (percent with an optional cap, or rupees)
@@ -49,7 +59,7 @@ What kind of purchase it is decides when the new period starts:
 | Kind | When | Period |
 |---|---|---|
 | `new` | no paid plan running: no subscription, trial, ended, or stopped by staff | starts now |
-| `renew` | the same plan, add-ons and seats as now | added after the current end, so paying early loses nothing |
+| `renew` | the same plan, add-ons, extra users and front-desk users as now | added after the current end, so paying early loses nothing |
 | `change` | anything else while paid (upgrade, downgrade, add or drop apps or seats) | starts now; the unused part of the current period is credited |
 
 Credit that's more than the new price (e.g. a downgrade) becomes **bonus days** at the end of

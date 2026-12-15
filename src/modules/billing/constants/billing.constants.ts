@@ -21,7 +21,8 @@ export const CORE_FEATURE_KEYS = [
 export const DEFAULT_BILLING_SETTINGS: Omit<BillingSettings, "updatedAt" | "updatedBy"> = {
   currency: "INR",
   gstPercent: 18,
-  seatPrice: 500,
+  seatPrice: 499,
+  frontDeskSeatPrice: 149,
   trialDays: 14,
   invoice: {
     name: "Eazotel Technologies Pvt Ltd",
@@ -51,7 +52,14 @@ export const DEFAULT_CUSTOM_PRICING = {
 
 export const UNLIMITED = -1;
 
-export const DEFAULT_LIMITS: PlanLimits = { teamMembers: 1, properties: 1, aiCreditsMonthly: 0, maxLeadsPerMonth: UNLIMITED };
+export const DEFAULT_LIMITS: PlanLimits = {
+  teamMembers: 1,
+  properties: 1,
+  aiCreditsMonthly: 0,
+  aiCreditsPerUser: 0,
+  maxLeadsPerMonth: UNLIMITED,
+};
+
 
 /** The plan code nobody can buy: new hotels get it (or ENTERPRISE) for the free trial. */
 export const TRIAL_PLAN_CODE = "TRIAL";

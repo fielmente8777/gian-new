@@ -34,6 +34,9 @@ export class EntitlementBuilder {
       if (!seen || entry.startDate < seen) firstStart.set(entry.appId, entry.startDate);
     }
     const on = catalogue.filter((a) => enabled.has(a.code));
+    // keys an app turns on besides its own code (Integrations = webhook + wordpress_webhook);
+    // set after the on/off of every code, so a retired app's code that another app grants stays on
+    const granted = new Set(on.flatMap((a) => a.grants ?? []));
     return {
       apps: on.map((a) => ({
         appId: a.id,
@@ -42,6 +45,7 @@ export class EntitlementBuilder {
       })),
       appAccess: {
         ...Object.fromEntries(catalogue.filter((a) => a.code).map((a) => [a.code, enabled.has(a.code)])),
+        ...Object.fromEntries([...granted].map((key) => [key, true])),
         ...Object.fromEntries(CORE_FEATURE_KEYS.map((key) => [key, true])),
       },
       enabledCodes: on.map((a) => a.code),

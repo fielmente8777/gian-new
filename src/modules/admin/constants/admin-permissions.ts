@@ -31,6 +31,9 @@ export const ADMIN_ADVANCED_PERMISSIONS = [
   "clients.trash",
   // add, edit and remove a client's dashboard team members (logins), and send their sign-in email
   "clients.team",
+  // connect and disconnect a client's apps (Meta leads, WhatsApp, Exotel, Gmail, Google Analytics),
+  // save Exotel keys and make "Sign in with Meta" links for a hotel
+  "clients.integrations",
   // gian's paid "Check mailboxes" (Amazon, US$0.01 an address): on / off and daily limits
   "email_checks.manage",
 ] as const;

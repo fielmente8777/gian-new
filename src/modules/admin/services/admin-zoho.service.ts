@@ -55,6 +55,7 @@ export interface StaffInvoiceChoice {
   cycleMonths: number;
   addonCodes: string[];
   seats: number;
+  frontDeskSeats: number;
   offerCode: string | null;
   emailTo: string[];
 }
@@ -212,7 +213,7 @@ export class AdminZohoService {
   async apply(
     admin: AdminRecord,
     invoiceId: string,
-    choice: { ndid: string; planId: string; cycleMonths: number; addonCodes: string[]; seats: number },
+    choice: { ndid: string; planId: string; cycleMonths: number; addonCodes: string[]; seats: number; frontDeskSeats: number },
     ip?: string,
   ) {
     const profile = await this.visibleClient(admin, choice.ndid);
@@ -247,6 +248,7 @@ export class AdminZohoService {
         cycleMonths: choice.cycleMonths,
         addonCodes: choice.addonCodes,
         seats: choice.seats,
+        frontDeskSeats: choice.frontDeskSeats,
         offerCode: choice.offerCode,
       },
       choice.emailTo,

@@ -25,6 +25,7 @@ const profile = (ndid: string, hotelName: string): ProfileRecord => ({
   isVerified: true,
   plan: null,
   onboardedAt: null,
+  businessCategory: null,
   properties: [{ hid: "111", name: hotelName, city: null, state: null, country: null, pinCode: null }],
 });
 

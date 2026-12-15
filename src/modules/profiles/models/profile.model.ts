@@ -36,6 +36,8 @@ export interface ProfileDocument {
   onBoardinDate?: Date | string | null;
   /** keyed by hId, an 8-digit string */
   hotels?: Record<string, PropertyDocument | null> | null;
+  /** a business_categories code (gian-new); nexon and gian don't read it */
+  businessCategory?: string | null;
 }
 
 const profileSchema = new Schema<ProfileDocument>(
@@ -54,6 +56,7 @@ const profileSchema = new Schema<ProfileDocument>(
     subscriptionId: Schema.Types.ObjectId,
     onBoardinDate: Schema.Types.Mixed,
     hotels: Schema.Types.Mixed,
+    businessCategory: String,
   },
   { collection: "Zucks_profile", strict: false, versionKey: false, timestamps: false, autoIndex: false },
 );

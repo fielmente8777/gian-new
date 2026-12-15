@@ -30,6 +30,16 @@ export const TEAM_ACCESS_AREAS = [
 export type TeamAccessAreaId = (typeof TEAM_ACCESS_AREAS)[number]["id"];
 export const TEAM_ACCESS_AREA_IDS = TEAM_ACCESS_AREAS.map((a) => a.id) as [TeamAccessAreaId, ...TeamAccessAreaId[]];
 
+/**
+ * What a front-desk user may have: check-in, check-out and the bookings. A member with only
+ * these on every property counts as a front-desk user (the plans page sells them cheaper);
+ * anyone with any other area is a full user.
+ */
+export const FRONT_DESK_AREAS: readonly TeamAccessAreaId[] = ["front_desk", "reservations"];
+
+/** full = sales, reservations and managers (leads, CRM, reports, marketing); front_desk = FRONT_DESK_AREAS only. */
+export type TeamMemberKind = "full" | "front_desk";
+
 export class TeamAccess {
   /** The stored accessScope of one property: every nexon flag (false unless given) plus the extra keys given. */
   static scopeFor(areas: readonly TeamAccessAreaId[]): Record<string, boolean> {
@@ -38,6 +48,17 @@ export class TeamAccess {
       if (areas.includes(area.id)) for (const key of area.keys) scope[key] = true;
     }
     return scope;
+  }
+
+  /**
+   * Full user or front-desk user. Admins (the account holder, co-owners) are always full; so is
+   * a member with no area at all on some property (nothing to tell, so the safe count).
+   */
+  static kindOf(isAdmin: boolean, locations: readonly { areas: readonly string[] }[]): TeamMemberKind {
+    if (isAdmin || locations.length === 0) return "full";
+    const frontDesk = new Set<string>(FRONT_DESK_AREAS);
+    const onlyFrontDesk = locations.every((l) => l.areas.length > 0 && l.areas.every((a) => frontDesk.has(a)));
+    return onlyFrontDesk ? "front_desk" : "full";
   }
 
   /** The areas a stored scope gives: an area counts when any of its flags is on. */

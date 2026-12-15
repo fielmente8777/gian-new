@@ -39,6 +39,8 @@ interface PlanDoc {
   isActive?: boolean;
   featured?: boolean;
   sortOrder?: number;
+  extraUserPrice?: number | null;
+  frontDeskUserPrice?: number | null;
   updatedAt?: Date;
   updatedBy?: string;
 }
@@ -49,6 +51,7 @@ interface AppDoc {
   name?: string;
   description?: string;
   price?: number;
+  grants?: string[];
   isActive?: boolean;
   sortOrder?: number;
 }
@@ -124,6 +127,7 @@ export class CatalogueRepository implements CatalogueStore {
         name: String(d.name ?? ""),
         description: d.description ?? "",
         price: Number(d.price ?? 0),
+        grants: Array.isArray(d.grants) ? d.grants.map(String) : [],
         isActive: d.isActive !== false,
         sortOrder: d.sortOrder ?? 100,
       }))
@@ -152,6 +156,7 @@ export class CatalogueRepository implements CatalogueStore {
       currency: doc.currency ?? DEFAULT_BILLING_SETTINGS.currency,
       gstPercent: doc.gstPercent ?? DEFAULT_BILLING_SETTINGS.gstPercent,
       seatPrice: doc.seatPrice ?? DEFAULT_BILLING_SETTINGS.seatPrice,
+      frontDeskSeatPrice: doc.frontDeskSeatPrice ?? DEFAULT_BILLING_SETTINGS.frontDeskSeatPrice,
       cycles: (doc.cycles?.length ? doc.cycles : DEFAULT_BILLING_SETTINGS.cycles).slice().sort((a, b) => a.months - b.months),
       trialDays: doc.trialDays ?? DEFAULT_BILLING_SETTINGS.trialDays,
       invoice: { ...DEFAULT_BILLING_SETTINGS.invoice, ...(doc.invoice ?? {}) },
@@ -176,10 +181,12 @@ export class CatalogueRepository implements CatalogueStore {
   private static toPlan(d: PlanDoc): CataloguePlan {
     const code = String(d.planName ?? "PLAN");
     const price = Number(d.price ?? 0);
+    const teamMembers = d.limits?.teamMembers ?? DEFAULT_LIMITS.teamMembers;
     const limits: PlanLimits = {
-      teamMembers: d.limits?.teamMembers ?? DEFAULT_LIMITS.teamMembers,
+      teamMembers,
       properties: d.limits?.properties ?? (d.modules?.unlimitedLocation ? UNLIMITED : DEFAULT_LIMITS.properties),
       aiCreditsMonthly: d.limits?.aiCreditsMonthly ?? DEFAULT_LIMITS.aiCreditsMonthly,
+      aiCreditsPerUser: d.limits?.aiCreditsPerUser ?? CatalogueRepository.perUserCredits(d.limits?.aiCreditsMonthly, teamMembers),
       maxLeadsPerMonth: d.limits?.maxLeadsPerMonth ?? DEFAULT_LIMITS.maxLeadsPerMonth,
     };
     return {
@@ -202,6 +209,8 @@ export class CatalogueRepository implements CatalogueStore {
       isActive: d.isActive ?? true,
       featured: d.featured ?? code === "PRO",
       sortOrder: d.sortOrder ?? price,
+      extraUserPrice: typeof d.extraUserPrice === "number" ? d.extraUserPrice : null,
+      frontDeskUserPrice: typeof d.frontDeskUserPrice === "number" ? d.frontDeskUserPrice : null,
       updatedAt: d.updatedAt ?? null,
     };
   }
@@ -215,11 +224,11 @@ export class CatalogueRepository implements CatalogueStore {
       price: p.price,
       includedApps: p.includedApps,
       highlights: p.highlights,
-      limits: p.limits,
+      limits: { ...p.limits, aiCreditsMonthly: CatalogueRepository.includedCredits(p.limits) },
       support: p.support,
       modules: {
         corePlatform: true,
-        aiLayer: p.limits.aiCreditsMonthly !== 0,
+        aiLayer: CatalogueRepository.includedCredits(p.limits) !== 0,
         analytics: true,
         automation: p.includedApps.length > 3,
         integrations: true,
@@ -234,6 +243,26 @@ export class CatalogueRepository implements CatalogueStore {
       isActive: p.isActive,
       featured: p.featured,
       sortOrder: p.sortOrder,
+      extraUserPrice: p.extraUserPrice,
+      frontDeskUserPrice: p.frontDeskUserPrice,
     };
+  }
+
+  /**
+   * A plan saved before credits were per user stores only gian's monthly total: its included users
+   * share it, so they get exactly what they got before (Basic 100 / 2 = 50, Pro 1000 / 10 = 100).
+   * Without this they read 0 and a plan bought would bring no AI credits. -1 stays unlimited.
+   */
+  static perUserCredits(monthly: number | undefined, teamMembers: number): number {
+    if (monthly === undefined || monthly === null) return DEFAULT_LIMITS.aiCreditsPerUser;
+    if (monthly < 0) return UNLIMITED;
+    if (teamMembers <= 0) return monthly;
+    return Math.round(monthly / teamMembers);
+  }
+
+  /** gian's aiCreditsMonthly: the credits of the users the plan includes (-1 when either is unlimited). */
+  static includedCredits(limits: PlanLimits): number {
+    if (limits.aiCreditsPerUser < 0 || limits.teamMembers < 0) return UNLIMITED;
+    return limits.aiCreditsPerUser * limits.teamMembers;
   }
 }

@@ -139,7 +139,7 @@ export interface SubscriptionsPort {
 
 // ─── billing (written by the billing module through SubscriptionBillingPort) ──────────────
 
-/** What a hotel bought: a plan, a billing cycle, add-on apps and extra team seats. */
+/** What a hotel bought: a plan, a billing cycle, add-on apps, extra full users and front-desk users. */
 export interface PurchaseTerms {
   planId: string;
   /** the plan's `planName` (BASIC, PRO, …) when it was bought */
@@ -147,8 +147,10 @@ export interface PurchaseTerms {
   cycleMonths: number;
   /** add-on app codes, beyond what the plan includes */
   addonCodes: string[];
-  /** team seats beyond the plan's own */
+  /** full users beyond the ones the plan includes */
   seats: number;
+  /** front-desk users (check-in, check-out and bookings only); periods bought before they existed read 0 */
+  frontDeskSeats: number;
 }
 
 /** The paid period a hotel is in, kept on the subscription as `billing`. */

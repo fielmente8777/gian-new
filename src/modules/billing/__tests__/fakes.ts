@@ -51,6 +51,7 @@ export const CAT_APPS: CatalogueApp[] = [
     name: "Lead Management",
     description: "",
     price: 500,
+    grants: [],
     isActive: true,
     sortOrder: 1,
   },
@@ -60,6 +61,7 @@ export const CAT_APPS: CatalogueApp[] = [
     name: "WhatsApp Chat",
     description: "",
     price: 1000,
+    grants: [],
     isActive: true,
     sortOrder: 2,
   },
@@ -69,6 +71,7 @@ export const CAT_APPS: CatalogueApp[] = [
     name: "Eazbot",
     description: "",
     price: 500,
+    grants: [],
     isActive: true,
     sortOrder: 3,
   },
@@ -78,6 +81,7 @@ export const CAT_APPS: CatalogueApp[] = [
     name: "Exotel Integration",
     description: "",
     price: 1000,
+    grants: [],
     isActive: true,
     sortOrder: 4,
   },
@@ -87,12 +91,13 @@ export const CAT_APPS: CatalogueApp[] = [
     name: "GRM",
     description: "",
     price: 500,
+    grants: [],
     isActive: false,
     sortOrder: 5,
   },
 ];
 
-const limits = { teamMembers: 3, properties: 1, aiCreditsMonthly: 100, maxLeadsPerMonth: 200 };
+const limits = { teamMembers: 3, properties: 1, aiCreditsMonthly: 300, aiCreditsPerUser: 100, maxLeadsPerMonth: 200 };
 
 export const CAT_PLANS: CataloguePlan[] = [
   plan("p00000000000000000000001", "TRIAL", 0, [], { isPublic: false }),
@@ -127,6 +132,8 @@ function plan(
     isActive: true,
     featured: false,
     sortOrder: price,
+    extraUserPrice: null,
+    frontDeskUserPrice: null,
     updatedAt: null,
     ...extra,
   };
