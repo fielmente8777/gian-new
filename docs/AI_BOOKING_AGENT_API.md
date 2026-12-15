@@ -122,6 +122,26 @@ every hotel page to decide whether to show the chat button and how the chat look
 - Cached per property for 2 minutes (at most 1,000 in memory); a database error answers
   `available: false` for 20 seconds. `Cache-Control: public, max-age=120`.
 
+## GET /api/v1/public/booking-agent/invoice
+
+`?ndid=&hid=` with header `X-Agent-Session: <sessionToken>`. Answers the PDF invoice of the
+booking made in this chat (`Content-Type: application/pdf`, no JSON envelope).
+
+- Only for a booking paid online: the chat's `booking` card then carries `invoice: true`.
+  Pay-at-hotel bookings get their invoice from the hotel at check-out.
+- The booking's access token never leaves the server: the chat's own session token is the key,
+  so a guest can only download the invoice of the booking made in their own chat.
+- `404 INVOICE_NOT_FOUND` (no paid booking in this chat, another hotel's chat, no session),
+  `503 AGENT_UNAVAILABLE` (the booking engine can't be reached). 30 per 10 minutes per address.
+
+## Booking emails
+
+The chat books through the booking engine, so the engine sends the same emails as for a booking
+made on the page: the guest's confirmation (with the invoice PDF attached when paid online) and
+the hotel's copy. The hotel's copy goes to Eazotel support (`MAIL_SUPPORT_EMAIL`, default
+support@eazotel.com) when the hotel has no email saved or sending to it fails, with a note naming
+the hotel. The guest's replies then also go to support.
+
 ## Configuration
 
 | Variable | Default | Meaning |

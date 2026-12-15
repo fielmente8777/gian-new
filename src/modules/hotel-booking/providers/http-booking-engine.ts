@@ -4,6 +4,7 @@ import type {
   BookingEnginePort,
   BookingSummary,
   CreateBookingResponse,
+  EngineInvoice,
   Property,
   Quote,
   QuoteRequest,
@@ -67,6 +68,24 @@ export class HttpBookingEngine implements BookingEnginePort {
 
   retryPayment(ndid: string, ref: string, accessToken: string): Promise<RazorpayOrder> {
     return this.call("POST", `/public/bookings/${encodeURIComponent(ref)}/payment-order`, { ndid, token: accessToken });
+  }
+
+  /** The invoice PDF (GET /public/bookings/:ref/invoice): a file, not the JSON envelope. */
+  async invoice(ndid: string, ref: string, accessToken: string): Promise<EngineInvoice> {
+    const url = `${this.base}/public/bookings/${encodeURIComponent(ref)}/invoice?${new URLSearchParams({ ndid, token: accessToken }).toString()}`;
+    let res: Response;
+    try {
+      res = await this.fetcher(url, { headers: { accept: "application/pdf" }, signal: AbortSignal.timeout(this.timeoutMs), redirect: "error" });
+    } catch (err) {
+      throw (err as Error)?.name === "TimeoutError" ? ProviderError.timeout() : ProviderError.unavailable();
+    }
+    if (res.ok && (res.headers.get("content-type") ?? "").includes("application/pdf")) {
+      return { filename: `invoice-${ref}.pdf`, pdf: Buffer.from(await res.arrayBuffer()) };
+    }
+    const json = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null;
+    const code = typeof json?.error?.code === "string" ? json.error.code : null;
+    if (!code || res.status === 429 || res.status >= 500) throw ProviderError.unavailable();
+    throw new AppError(res.status, code, typeof json?.error?.message === "string" ? json.error.message : "The booking engine refused the request.");
   }
 
   /** The availability route's `rooms` value: adults-childAges(dot separated)-infants, rooms joined by _ */

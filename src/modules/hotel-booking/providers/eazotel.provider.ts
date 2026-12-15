@@ -17,6 +17,7 @@ import type {
   CouponResult,
   CreateBookingInput,
   HotelInfo,
+  InvoicePdf,
   MealPlan,
   PaymentOrder,
   PaymentVerification,
@@ -60,7 +61,7 @@ export interface EazotelProviderDeps {
  */
 export class EazotelBookingProvider implements BookingProvider {
   readonly name = "eazotel";
-  readonly capabilities: ProviderCapabilities = { coupons: true, onlinePayment: true, cancel: false, modify: false };
+  readonly capabilities: ProviderCapabilities = { coupons: true, onlinePayment: true, cancel: false, modify: false, invoice: true };
   private readonly now: () => Date;
   private readonly sleep: (ms: number) => Promise<void>;
 
@@ -162,6 +163,10 @@ export class EazotelBookingProvider implements BookingProvider {
   async verifyPayment(t: Tenant, bookingRef: string, accessToken: string): Promise<PaymentVerification> {
     const b = await this.read(() => this.deps.engine.booking(t.ndid, bookingRef, accessToken));
     return { bookingRef: b.bookingRef, status: b.status, paid: b.paid > 0, amountPaid: b.paid, due: b.due };
+  }
+
+  async getInvoice(t: Tenant, bookingRef: string, accessToken: string): Promise<InvoicePdf> {
+    return this.read(() => this.deps.engine.invoice(t.ndid, bookingRef, accessToken));
   }
 
   /** The engine cancels only after the guest logs in and types an emailed code: done on its own screen. */

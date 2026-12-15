@@ -228,6 +228,13 @@ export class FakeEngine implements BookingEnginePort {
     return { provider: "razorpay", keyId: "rzp_test_key", orderId: `order_${ref}_${this.calls.retryPayment}`, amount: b.payNow, currency: "INR" };
   }
 
+  async invoice(_ndid: string, ref: string, token: string): Promise<{ filename: string; pdf: Buffer }> {
+    const b = this.bookings.find((x) => x.ref === ref && x.token === token);
+    if (!b) throw refuse(404, "BOOKING_NOT_FOUND", "No booking.");
+    if (b.paid <= 0) throw refuse(404, "INVOICE_NOT_FOUND", "Nothing was paid online.");
+    return { filename: `invoice-${ref}.pdf`, pdf: Buffer.from(`%PDF-fake ${ref}`) };
+  }
+
   /** what Razorpay would report for the booking */
   settle(ref: string, outcome: "paid" | "failed") {
     const b = this.bookings.find((x) => x.ref === ref)!;
