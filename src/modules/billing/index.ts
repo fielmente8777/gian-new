@@ -5,6 +5,7 @@ export type { AdminCatalogue, Changed, PublicCatalogue } from "./services/billin
 export type { BillingOverview } from "./services/billing-reports.service.js";
 export type { SeatAllowance, SeatAllowanceService } from "./services/seat-allowance.service.js";
 export { InvoiceService, type HotelInfo, type HotelLookup } from "./services/invoice.service.js";
+export { InvoiceBuilder } from "./services/invoice-builder.js";
 export type {
   AppInput,
   BillingCycle,
