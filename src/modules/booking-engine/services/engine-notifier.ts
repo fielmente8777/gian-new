@@ -3,6 +3,7 @@ import type { Logger } from "../../../shared/logger/logger.js";
 import { StayDates } from "../domain/stay-dates.js";
 import type { BookingDoc } from "../repositories/booking.repository.js";
 import type { EnquiryRequest } from "../types/engine.types.js";
+import type { InvoiceFile } from "./booking-invoice.service.js";
 import type { HotelContext } from "./hotel-catalog.service.js";
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
@@ -54,7 +55,7 @@ export class EngineNotifier {
     });
   }
 
-  bookingConfirmed(ctx: HotelContext, doc: BookingDoc, inventoryShort = false): void {
+  bookingConfirmed(ctx: HotelContext, doc: BookingDoc, inventoryShort = false, invoice: InvoiceFile | null = null): void {
     const e = doc.engine;
     const p = ctx.property;
     const stay = `${StayDates.range(e.request.checkIn, e.request.checkOut)} · ${e.quote.lines.filter((l) => l.kind === "room").map((l) => l.label).join(", ")}`;
@@ -62,10 +63,13 @@ export class EngineNotifier {
       `Total: ${rupees(e.quote.total)}`,
       `Paid online: ${rupees(e.paid)}`,
       `Due at the hotel: ${rupees(Math.max(0, e.quote.total - e.paid))}`,
+      ...(invoice ? [`Invoice: ${invoice.number} (attached)`] : []),
     ].join("\n");
+    const attachments = invoice ? [{ filename: invoice.filename, content: invoice.pdf, contentType: "application/pdf" }] : undefined;
     const hotelEmail = EngineNotifier.hotelEmail(ctx);
     this.fireAndForget({
       to: e.guest.email,
+      ...(attachments ? { attachments } : {}),
       subject: `Booking confirmed · ${p.name} · ${doc.bookingId}`,
       fromName: `${p.name} via Eazotel`,
       ...(hotelEmail ? { replyTo: hotelEmail } : {}),
@@ -86,6 +90,7 @@ export class EngineNotifier {
     if (hotelEmail) {
       this.fireAndForget({
         to: hotelEmail,
+        ...(attachments ? { attachments } : {}),
         subject: `New booking ${doc.bookingId} · ${e.guest.fullName} · ${StayDates.range(e.request.checkIn, e.request.checkOut)}`,
         fromName: "Eazotel booking engine",
         replyTo: e.guest.email,

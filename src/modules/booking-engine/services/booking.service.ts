@@ -15,6 +15,7 @@ import type {
 } from "../types/engine.types.js";
 import type { HotelCatalogService, HotelContext } from "./hotel-catalog.service.js";
 import type { HotelPayments } from "./hotel-payments.js";
+import type { BookingInvoiceService, InvoiceFile } from "./booking-invoice.service.js";
 import type { EngineNotifier } from "./engine-notifier.js";
 import { StayService } from "./stay.service.js";
 
@@ -30,6 +31,7 @@ interface BookingServiceDeps {
   bookings: BookingStore;
   hotels: HotelStore;
   payments: HotelPayments;
+  invoices: BookingInvoiceService;
   notifier: EngineNotifier;
   now: () => Date;
   onError: (err: unknown, context: string) => void;
@@ -146,6 +148,8 @@ export class BookingService {
       if (plan.payNow === 0) await this.giveAll(ctx, quote.slots, nights);
       throw err;
     }
+    if (order) await this.deps.invoices.orderOpened(doc, order.id);
+    if (status === "confirmed") await this.assignRooms(doc);
     if (status === "confirmed") this.deps.notifier.bookingConfirmed(ctx, doc);
     return {
       bookingRef: ref,
@@ -160,6 +164,12 @@ export class BookingService {
     const doc = await this.withToken(ndid, ref, token);
     const ctx = await this.deps.catalog.load(ndid, doc.hId);
     return this.summary(ctx, await this.refresh(ctx, doc));
+  }
+
+  /** The invoice (PDF) of the booking just made. */
+  async invoice(ndid: string, ref: string, token: string): Promise<InvoiceFile> {
+    const doc = await this.withToken(ndid, ref, token);
+    return this.deps.invoices.file(await this.deps.catalog.load(doc.ndid, doc.hId), doc);
   }
 
   /** A new Razorpay order for a booking that wasn't paid. */
@@ -193,6 +203,7 @@ export class BookingService {
       "payment.Status": "PENDING",
     });
     if (!ok) throw EngineError.alreadyPaid();
+    await this.deps.invoices.orderOpened(doc, order.id);
     return { provider: "razorpay", keyId: keys.keyId, orderId: order.id, amount: order.amount, currency: "INR" };
   }
 
@@ -213,6 +224,7 @@ export class BookingService {
         if (check.state === "paid" && check.amountPaid === e.payNow) return await this.confirmPaid(ctx, doc, check.paymentId, check.amountPaid);
         if (check.state === "failed" && e.status === "pending_payment") {
           await this.deps.bookings.update(doc.ndid, doc.bookingId, ["pending_payment"], { "engine.status": "payment_failed" });
+          await this.deps.invoices.orderFailed(doc);
           return { ...doc, engine: { ...e, status: "payment_failed" } };
         }
       } catch (err) {
@@ -235,6 +247,8 @@ export class BookingService {
       "engine.status": "confirmed",
       "engine.paid": amount,
       "engine.razorpayPaymentId": paymentId,
+      // the order that was paid, even if a retry made a newer one meanwhile
+      "engine.razorpayOrderId": e.razorpayOrderId,
       "engine.confirmedAt": now,
       "payment.Status": full ? "SUCCESS" : "ADVANCED",
       "payment.payId": paymentId ?? "",
@@ -247,8 +261,21 @@ export class BookingService {
     const taken = await this.takeAll(ctx, e.slots, nights, false);
     await this.deps.bookings.touch(doc.ndid, doc.bookingId, { "engine.roomsTaken": taken, ...(taken ? {} : { "engine.inventoryShort": true }) });
     if (!taken) this.deps.onError(new Error("rooms ran out before payment completed"), `inventory for ${doc.bookingId}`);
-    this.deps.notifier.bookingConfirmed(ctx, fresh, !taken);
+    await this.assignRooms(fresh);
+    const invoice = await this.deps.invoices.issueQuietly(ctx, fresh);
+    this.deps.notifier.bookingConfirmed(ctx, fresh, !taken, invoice);
     return fresh;
+  }
+
+  /** Room numbers for the front desk calendar. A problem here never fails the booking. */
+  private async assignRooms(doc: BookingDoc): Promise<void> {
+    try {
+      const rooms = await this.deps.bookings.assignRooms(doc);
+      const wanted = Object.values(doc.engine.slots).reduce((s, n) => s + n, 0);
+      if (rooms.length < wanted) this.deps.onError(new Error(`${rooms.length} of ${wanted} rooms assigned`), `room numbers for ${doc.bookingId}`);
+    } catch (err) {
+      this.deps.onError(err, `room numbers for ${doc.bookingId}`);
+    }
   }
 
   /** Takes every chosen room off every night, all or nothing. */
