@@ -51,6 +51,9 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
   app: [
     [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
     [/^\/api\/v1\/google(\/|$)/, "analytics"],
+    [/^\/api\/v1\/google-business(\/|$)/, "seo"],
+    [/^\/api\/v1\/gmail(\/|$)/, "leads"],
+    [/^\/api\/v1\/google-drive(\/|$)/, "chatbot"],
   ],
 };
 
