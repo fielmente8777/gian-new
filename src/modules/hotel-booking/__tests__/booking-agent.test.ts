@@ -248,6 +248,23 @@ describe("AI booking agent", () => {
     assert.equal(paid.state.bookingStatus, "confirmed");
     assert.equal(paid.state.paymentStatus, "paid");
     assert.match(paid.reply.text, /confirmed!/);
+    assert.equal(card(paid, "booking")!.invoice, true, "a paid booking offers its invoice");
+    assert.ok(!JSON.stringify(paid).includes("access-"), "still no access token in the answer");
+
+    // the invoice, asked with the chat's own session token only
+    const file = await env.chats.invoice(NDID, HID, g.token, "test");
+    assert.equal(file.filename, `invoice-${booked.state.bookingRef}.pdf`);
+    await assert.rejects(env.chats.invoice(NDID, "11111111", g.token, "test"), { code: "INVOICE_NOT_FOUND" }, "never another hotel's chat");
+    await assert.rejects(env.chats.invoice(NDID, HID, undefined, "test"), { code: "INVOICE_NOT_FOUND" });
+  });
+
+  it("offers no invoice for a pay-at-hotel booking", async () => {
+    const env = setup();
+    env.engine.paymentOptions = ["hotel"];
+    const { g } = await toSummary(env);
+    const booked = await g.say("confirm", { intent: "confirm_booking", confirmation: "yes" });
+    assert.equal(card(booked, "booking")?.invoice, undefined);
+    await assert.rejects(env.chats.invoice(NDID, HID, g.token, "test"), { code: "INVOICE_NOT_FOUND" });
   });
 
   it("asks how to pay when the hotel offers several ways", async () => {

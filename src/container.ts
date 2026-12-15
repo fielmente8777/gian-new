@@ -96,6 +96,7 @@ export class Container {
     const bookingEngine = new BookingEngineModule({
       logger: this.logger,
       mailer,
+      supportEmail: config.mail.MAIL_SUPPORT_EMAIL,
       auth: auth.authenticate,
       roomDisplays: (ndid, hid) => rooms.views(ndid, hid),
       publicUrl: (link) => mediaUrls.toPublic(link),

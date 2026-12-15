@@ -30,6 +30,8 @@ import type { BookingEnginePort } from "./types/engine-port.types.js";
 export interface BookingEngineModuleDeps {
   logger: Logger;
   mailer: Mailer;
+  /** gets the hotel's copy of booking emails when the hotel has no working address (support@eazotel.com) */
+  supportEmail?: string;
   /** the dashboard's view of the room types (rooms module) */
   roomDisplays: (ndid: string, hid: string) => Promise<RoomDisplay[]>;
   /** S3 photo links → CloudFront */
@@ -69,7 +71,7 @@ export class BookingEngineModule implements AppModule {
   /** the booking engine for other modules (the AI booking agent), same services as the public API */
   readonly port: BookingEnginePort;
 
-  constructor({ logger, mailer, roomDisplays, publicUrl, auth, testAccounts, overrides = {} }: BookingEngineModuleDeps) {
+  constructor({ logger, mailer, supportEmail, roomDisplays, publicUrl, auth, testAccounts, overrides = {} }: BookingEngineModuleDeps) {
     const now = overrides.now ?? (() => new Date());
     this.settingsStore = overrides.settings ?? new EngineSettingsRepository();
     const hotels = overrides.hotels ?? new HotelRepository(this.settingsStore);
@@ -78,7 +80,7 @@ export class BookingEngineModule implements AppModule {
     this.paymentStore = overrides.paymentStore ?? new PaymentRepository();
     const onError = (err: unknown, context: string) => logger.error({ err, context }, "booking engine");
     const invoices = new BookingInvoiceService({ store: this.paymentStore, now, onError });
-    const notifier = new EngineNotifier(mailer, logger);
+    const notifier = new EngineNotifier(mailer, logger, supportEmail);
     this.listingStore = overrides.listing ?? new EngineListingRepository();
     this.listing = new EngineListingService({ store: this.listingStore, hotels, testAccounts: testAccounts ?? (async () => []), now });
     const catalog = new HotelCatalogService({ hotels, roomDisplays, publicUrl, now, listed: () => this.listing.rule() });
@@ -102,6 +104,10 @@ export class BookingEngineModule implements AppModule {
       createBooking: (ndid, request, idempotencyKey) => bookings.create(ndid, request, idempotencyKey),
       booking: (ndid, ref, accessToken) => bookings.byToken(ndid, ref, accessToken),
       retryPayment: (ndid, ref, accessToken) => bookings.retryPayment(ndid, ref, accessToken),
+      invoice: async (ndid, ref, accessToken) => {
+        const { filename, pdf } = await bookings.invoice(ndid, ref, accessToken);
+        return { filename, pdf };
+      },
     };
     this.settings = new EngineSettingsService({ hotels, store: this.settingsStore, now });
     this.router = Router();

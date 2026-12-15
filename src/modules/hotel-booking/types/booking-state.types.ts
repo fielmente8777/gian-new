@@ -246,6 +246,8 @@ export type ChatCard =
       total: Paise;
       paid: Paise;
       due: Paise;
+      /** an invoice can be downloaded (paid online) */
+      invoice?: boolean;
     }
   | { type: "handover"; contact: { phone?: string; whatsapp?: string; email?: string } }
   | { type: "quick_replies"; options: string[] };

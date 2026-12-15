@@ -40,6 +40,16 @@ export class AgentController extends BaseController {
     this.ok(res, await this.profiles.get(ndid, hid));
   }
 
+  /** The PDF invoice of the booking made in this chat (paid online). */
+  async invoice(req: Request, res: Response) {
+    const { ndid, hid } = query(req);
+    const file = await this.chats.invoice(ndid, hid, req.header("x-agent-session") ?? undefined, req.requestId ?? "");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename.replace(/[^\w.-]/g, "")}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(file.pdf);
+  }
+
   async history(req: Request, res: Response) {
     const { ndid, hid } = query(req);
     res.setHeader("Cache-Control", "no-store");

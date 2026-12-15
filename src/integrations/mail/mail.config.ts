@@ -12,6 +12,9 @@ const schema = z.object({
   MAIL_SMTP_PASSWORD: z.string().optional(),
   // sender shown to the recipient; the address must be verified with the mail provider
   MAIL_FROM: z.string().default("Eazotel <no-reply@eazotel.com>"),
+  // Eazotel's support inbox: gets a hotel's copy of a booking email when the hotel has no
+  // working email address (none saved, or the send to it failed)
+  MAIL_SUPPORT_EMAIL: z.string().email().default("support@eazotel.com"),
 });
 
 export const mailConfig = new ConfigSection("mail", schema);

@@ -8,7 +8,7 @@ import { AgentError, ProviderError } from "../errors/hotel-booking.errors.js";
 import { buildBookingGraph } from "../graph/booking.graph.js";
 import type { SessionStore, StoredSession } from "../repositories/session.repository.js";
 import { createBookingTools } from "../tools/booking.tools.js";
-import type { HotelInfo, Tenant } from "../types/booking-provider.types.js";
+import type { HotelInfo, InvoicePdf, Tenant } from "../types/booking-provider.types.js";
 import { initialBookingState, type BookingState, type ChatAction, type ChatMessage } from "../types/booking-state.types.js";
 import type { AgentLlm } from "./agent-llm.js";
 import type { HotelBookingService } from "./hotel-booking.service.js";
@@ -141,6 +141,24 @@ export class AgentChatService {
     // another hotel's chat looks exactly like no chat
     if (!session || session.ndid !== ndid || session.hid !== hid) return { messages: [], state: AgentChatService.publicState(initialBookingState()) };
     return { messages: session.messages, state: AgentChatService.publicState(session.state) };
+  }
+
+  /**
+   * The invoice of the booking made in this chat. Only this chat's own booking: its access token
+   * stays on the server, so the browser asks with the chat's session token.
+   */
+  async invoice(ndid: string, hid: string, sessionToken: string | undefined, requestId: string): Promise<InvoicePdf> {
+    const session = validToken(sessionToken) ? await this.deps.store.find(hash(sessionToken)) : null;
+    const booking = session && session.ndid === ndid && session.hid === hid ? session.state.booking : undefined;
+    if (!booking) throw AgentError.noInvoice();
+    const get = this.deps.service.invoice({ ndid, hid, requestId }, booking.bookingRef, booking.accessToken);
+    if (!get) throw AgentError.noInvoice();
+    try {
+      return await get;
+    } catch (err) {
+      if (err instanceof ProviderError && err.retryable) throw AgentError.unavailable();
+      throw AgentError.noInvoice();
+    }
   }
 
   private async openSession(input: ChatInput): Promise<{ token: string; session: StoredSession }> {

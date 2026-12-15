@@ -717,7 +717,7 @@ export function buildBookingGraph(deps: BookingGraphDeps) {
         `${d.roomsLabel}, ${dates(d)}. Total ${money(d.total)}${d.paid ? `, paid ${money(d.paid)}` : ""}${d.due ? `, ${money(d.due)} to pay at the hotel` : ""}.`,
         `Check-in from ${d.checkInTime}. The confirmation has been emailed to you.`,
       ],
-      cards: [{ type: "booking", bookingRef: d.bookingRef, status: d.status, checkIn: d.checkIn, checkOut: d.checkOut, total: d.total, paid: d.paid, due: d.due }],
+      cards: [{ type: "booking", bookingRef: d.bookingRef, status: d.status, checkIn: d.checkIn, checkOut: d.checkOut, total: d.total, paid: d.paid, due: d.due, ...(d.paid > 0 && deps.capabilities.invoice ? { invoice: true } : {}) }],
     });
   };
 

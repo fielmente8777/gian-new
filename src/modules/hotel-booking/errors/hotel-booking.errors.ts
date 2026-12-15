@@ -43,6 +43,9 @@ export class AgentError extends AppError {
   static dailyLimit() {
     return new AgentError(429, "AGENT_DAILY_LIMIT", "The booking assistant is very busy today. Please book on the page or contact the hotel.");
   }
+  static noInvoice() {
+    return new AgentError(404, "INVOICE_NOT_FOUND", "There's no invoice for this chat yet: invoices are made for bookings paid online.");
+  }
   static noInput() {
     return new AgentError(422, "EMPTY_MESSAGE", "Type a message.");
   }

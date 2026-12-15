@@ -9,6 +9,7 @@ import type {
   CouponResult,
   CreateBookingInput,
   HotelInfo,
+  InvoicePdf,
   PaymentOrder,
   PaymentVerification,
   PriceQuote,
@@ -89,6 +90,12 @@ export class HotelBookingService {
 
   modify(t: Tenant, ref: string, accessToken: string): Promise<never> {
     return this.run("modify_booking", t, () => this.provider.modifyBooking(t, ref, accessToken), { bookingRef: ref });
+  }
+
+  /** null when this engine has no invoices */
+  invoice(t: Tenant, ref: string, accessToken: string): Promise<InvoicePdf> | null {
+    const get = this.provider.getInvoice?.bind(this.provider);
+    return get ? this.run("get_invoice", t, () => get(t, ref, accessToken), { bookingRef: ref }) : null;
   }
 
   private async run<T>(tool: string, t: Tenant, fn: () => Promise<T>, detail: Record<string, unknown> = {}): Promise<T> {
