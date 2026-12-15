@@ -3,13 +3,17 @@ import type { Request, Response } from "express";
 import { BaseController } from "../../../shared/http/base-controller.js";
 import type { ChatBody } from "../dtos/agent.dto.js";
 import type { AgentChatService } from "../services/agent-chat.service.js";
+import type { AgentProfileService } from "../services/agent-profile.service.js";
 
 type Q = { ndid: string; hid: string };
 const query = (req: Request) => (req.validated?.query ?? {}) as Q;
 
 /** /api/v1/public/booking-agent/*: the booking engine's AI chat. HTTP only. */
 export class AgentController extends BaseController {
-  constructor(private readonly chats: AgentChatService) {
+  constructor(
+    private readonly chats: AgentChatService,
+    private readonly profiles: AgentProfileService,
+  ) {
     super();
   }
 
@@ -26,6 +30,14 @@ export class AgentController extends BaseController {
     });
     res.setHeader("Cache-Control", "no-store");
     this.ok(res, result);
+  }
+
+  /** The hotel's chatbot look and whether the chat is on (the engine hides the button when not). */
+  async profile(req: Request, res: Response) {
+    const { ndid, hid } = query(req);
+    // shared caches may keep it briefly; a dashboard change shows within a few minutes
+    res.setHeader("Cache-Control", "public, max-age=120");
+    this.ok(res, await this.profiles.get(ndid, hid));
   }
 
   async history(req: Request, res: Response) {
