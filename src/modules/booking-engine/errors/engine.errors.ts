@@ -56,6 +56,9 @@ export class EngineError extends AppError {
   static bookingNotFound() {
     return new EngineError(404, "BOOKING_NOT_FOUND", "This booking couldn't be found.");
   }
+  static invoiceNotFound() {
+    return new EngineError(404, "INVOICE_NOT_FOUND", "This booking has no online payment to invoice.");
+  }
   static alreadyPaid() {
     return new EngineError(409, "ALREADY_PAID", "This booking is already paid.");
   }

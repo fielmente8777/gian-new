@@ -80,6 +80,8 @@ export interface BookingStore {
   /** Unconditional field changes (payment check times). */
   touch(ndid: string, ref: string, set: Record<string, unknown>): Promise<void>;
   forPhone(ndid: string, phoneDigits: string): Promise<BookingDoc[]>;
+  /** Gives the stay free room numbers of its room types, so the front desk calendar shows it. */
+  assignRooms(doc: BookingDoc): Promise<string[]>;
 }
 
 /** nexon's `Bookings` collection: the dashboard and front desk read engine bookings from here. */
@@ -119,6 +121,48 @@ export class BookingRepository implements BookingStore {
 
   async touch(ndid: string, ref: string, set: Record<string, unknown>): Promise<void> {
     await this.bookings.updateOne({ ndid, bookingId: ref, engine: { $exists: true } }, { $set: set });
+  }
+
+  /**
+   * The first free room numbers of each booked type: not blocked, and not held by another stay on
+   * those nights. Two bookings confirmed at the same moment may pick the same room, so each looks
+   * again after writing: whoever finds a clash gives its rooms up and picks anew. Rooms that can't
+   * be found are left out (the front desk lists the stay as not assigned).
+   */
+  async assignRooms(doc: BookingDoc): Promise<string[]> {
+    const me = { ndid: doc.ndid, bookingId: doc.bookingId };
+    const overlapping = {
+      ndid: doc.ndid,
+      hId: doc.hId,
+      bookingId: { $ne: doc.bookingId },
+      checkIn: { $lt: doc.checkOut },
+      checkOut: { $gt: doc.checkIn },
+      "payment.Status": { $nin: ["CANCELLED", "CANCELED", "Cancelled", "cancelled"] },
+    };
+    const types = await mongoose.connection
+      .collection("Rooms")
+      .find({ ndid: doc.ndid, hId: doc.hId }, { projection: { roomType: 1, roomNumbers: 1, inMaintanance: 1 } })
+      .limit(50)
+      .toArray();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const others = await this.bookings.find(overlapping, { projection: { roomNumbers: 1 } }).limit(2000).toArray();
+      const held = new Set(others.flatMap((b) => (Array.isArray(b.roomNumbers) ? b.roomNumbers.map(String) : [])));
+      const picked: string[] = [];
+      for (const type of types) {
+        const blocks = (Array.isArray(type.inMaintanance) ? type.inMaintanance : []) as { roomNumber?: unknown; start?: unknown; end?: unknown }[];
+        // a block's last night is included
+        for (const b of blocks) if (String(b?.start) < doc.checkOut && String(b?.end) >= doc.checkIn) held.add(String(b.roomNumber));
+        const numbers = (Array.isArray(type.roomNumbers) ? type.roomNumbers : []).map(String);
+        picked.push(...numbers.filter((n) => !held.has(n) && !picked.includes(n)).slice(0, doc.engine.slots[String(type.roomType)] ?? 0));
+      }
+      if (!picked.length) return [];
+      const set = await this.bookings.updateOne({ ...me, "engine.status": "confirmed", roomNumbers: { $size: 0 } }, { $set: { roomNumbers: picked } });
+      if (set.modifiedCount !== 1) return []; // cancelled meanwhile, or the hotel gave it rooms itself
+      if (!(await this.bookings.findOne({ ...overlapping, roomNumbers: { $in: picked } }, { projection: { _id: 1 } }))) return picked;
+      await this.bookings.updateOne({ ...me, roomNumbers: picked }, { $set: { roomNumbers: [] } });
+      await new Promise((r) => setTimeout(r, Math.random() * 80));
+    }
+    return [];
   }
 
   async forPhone(ndid: string, phoneDigits: string): Promise<BookingDoc[]> {

@@ -99,6 +99,23 @@ Staff can show or hide any property from the admin console (Hotel search screen,
 default. Only the search changes: `/?id=…&hid=…` always works. `EngineListingService` reads at
 most once a minute and the answer is cached 2 minutes, so a change shows within about 3 minutes.
 
+## Payments and invoices (2026-12-11)
+
+Pay part now takes `partPercent` of the total (25% by default) to confirm the booking; the rest is due at the hotel.
+
+- `booking_engine_payments`: one row per Razorpay order, `created` → `paid` / `failed`, with the booking ref, amount, booking total and Razorpay ids. Unique on `orderId`.
+- A paid row holds its `invoice`: a frozen copy of the hotel, guest, stay and amounts. Numbers (`INV/26-27/00001`) run per property and financial year (`booking_engine_counters`); one can be skipped, never repeated.
+- The PDF is attached to the confirmation emails, and downloaded from `GET /public/bookings/:ref/invoice?token=` (booking just made) or `GET /public/guest/bookings/:ref/invoice` (signed-in guest).
+- The booking stays the source of truth for "paid": a problem here is logged and never fails it. A missing invoice is made on its first download, which also covers older bookings.
+- It is not a GST tax invoice: the engine doesn't hold the hotel's GSTIN.
+
+## Room numbers for the front desk (2026-12-11)
+
+The front desk calendar draws a stay on its room, so a confirmed booking is given the first free
+room numbers of its type (`Bookings.roomNumbers`): not blocked, not held by another stay on those
+nights. Two bookings confirmed at once never keep the same room. Cancelling frees them. When no
+number can be found, the stay is logged, and the dashboard lists it as "Not assigned".
+
 ## Not in phase 1
 
 Cancellation tiers and automatic refunds, a Razorpay webhook (polling covers it), promo-code usage limits.

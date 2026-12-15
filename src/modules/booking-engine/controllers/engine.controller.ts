@@ -4,6 +4,7 @@ import { BaseController } from "../../../shared/http/base-controller.js";
 import type { CreateBookingRequest, EnquiryRequest, QuoteRequest } from "../types/engine.types.js";
 import type { GuestService } from "../services/guest.service.js";
 import type { HotelCatalogService } from "../services/hotel-catalog.service.js";
+import type { InvoiceFile } from "../services/booking-invoice.service.js";
 import type { BookingService } from "../services/booking.service.js";
 import type { StayService } from "../services/stay.service.js";
 
@@ -72,6 +73,23 @@ export class EngineController extends BaseController {
     const { ndid, token } = query(req);
     res.setHeader("Cache-Control", "no-store");
     this.ok(res, await this.bookings.byToken(ndid!, params(req).ref!, token!));
+  }
+
+  async invoice(req: Request, res: Response) {
+    const { ndid, token } = query(req);
+    EngineController.pdf(res, await this.bookings.invoice(ndid!, params(req).ref!, token!));
+  }
+
+  async myInvoice(req: Request, res: Response) {
+    const session = await this.guests.session(query(req).ndid!, req.header("authorization"));
+    EngineController.pdf(res, await this.guests.invoice(session, params(req).ref!));
+  }
+
+  private static pdf(res: Response, file: InvoiceFile): void {
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(file.pdf);
   }
 
   async retryPayment(req: Request, res: Response) {

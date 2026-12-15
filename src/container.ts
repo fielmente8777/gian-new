@@ -18,6 +18,7 @@ import { ProfilesModule } from "./modules/profiles/index.js";
 import { RoomsModule } from "./modules/rooms/index.js";
 import { BookingEngineModule } from "./modules/booking-engine/index.js";
 import { FrontDeskModule } from "./modules/front-desk/index.js";
+import { HotelBookingModule } from "./modules/hotel-booking/index.js";
 import { WebsiteModule } from "./modules/website/index.js";
 import { MediaModule } from "./modules/media/index.js";
 import { MediaUrls } from "./integrations/aws/media-urls.js";
@@ -91,6 +92,15 @@ export class Container {
       publicUrl: (link) => mediaUrls.toPublic(link),
       // the same test accounts the console keeps apart from real clients
       testAccounts: () => users.port.ownerNdidsWithEmailDomains(config.admin.ADMIN_TEST_EMAIL_DOMAINS),
+    });
+    // the booking engine's AI chat: books through the engine's own services (bookingEngine.port)
+    const hotelBooking = new HotelBookingModule({
+      config: config.hotelBooking,
+      openAiKey: config.openai.OPENAI_API_KEY,
+      logger: this.logger,
+      engine: bookingEngine.port,
+      // staff switch a client's chatbots off from the admin console (client-services)
+      chatbotEnabled: async (ndid) => (await clientServices.port.get(ndid)).chatbot.enabled,
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
@@ -296,6 +306,7 @@ export class Container {
       auth,
       rooms,
       bookingEngine,
+      hotelBooking,
       frontDesk,
       website,
       media,
