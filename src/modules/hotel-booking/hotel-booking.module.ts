@@ -7,9 +7,11 @@ import type { HotelBookingConfig } from "./config/hotel-booking.config.js";
 import { AgentController } from "./controllers/agent.controller.js";
 import { EazotelBookingProvider } from "./providers/eazotel.provider.js";
 import { HttpBookingEngine } from "./providers/http-booking-engine.js";
+import { ChatbotLookRepository, type ChatbotLookSource } from "./repositories/chatbot-look.repository.js";
 import { SessionRepository, type SessionStore } from "./repositories/session.repository.js";
 import { AgentRoutes } from "./routes/agent.routes.js";
 import { AgentChatService } from "./services/agent-chat.service.js";
+import { AgentProfileService } from "./services/agent-profile.service.js";
 import { LangChainAgentLlm, type AgentLlm } from "./services/agent-llm.js";
 import { HotelBookingService } from "./services/hotel-booking.service.js";
 import type { BookingProvider } from "./types/booking-provider.types.js";
@@ -27,6 +29,7 @@ export interface HotelBookingModuleDeps {
     store?: SessionStore;
     llm?: AgentLlm | null;
     provider?: BookingProvider;
+    looks?: ChatbotLookSource;
     now?: () => Date;
   };
 }
@@ -55,7 +58,14 @@ export class HotelBookingModule implements AppModule {
     if (!llm) logger.warn("OPENAI_API_KEY not set: the booking engine's AI chat answers AGENT_UNAVAILABLE");
     const chats = new AgentChatService({ service, store: this.store, llm, config, logger, chatbotEnabled, now });
     this.router = Router();
-    this.router.use(new AgentRoutes(new AgentController(chats)).router);
+    // the engine draws the chat like the hotel's website chatbot, and hides it when it can't answer
+    const profiles = new AgentProfileService({
+      source: overrides.looks ?? new ChatbotLookRepository(),
+      agentReady: config.HOTEL_BOOKING_AGENT_ENABLED && llm !== null,
+      chatbotEnabled,
+      logger,
+    });
+    this.router.use(new AgentRoutes(new AgentController(chats, profiles)).router);
   }
 
   async init(): Promise<void> {

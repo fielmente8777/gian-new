@@ -13,6 +13,7 @@ export class AgentRoutes extends BaseRoutes {
     super("/public/booking-agent", { tag: "Booking engine AI chat (public)" });
     const chat = RateLimiter.create({ windowMs: 60_000, limit: 20 });
     const history = RateLimiter.create({ windowMs: 60_000, limit: 30 });
+    const profile = RateLimiter.create({ windowMs: 60_000, limit: 60 });
 
     this.post(
       "/chat",
@@ -34,6 +35,18 @@ export class AgentRoutes extends BaseRoutes {
       },
       chat,
       c.chat,
+    );
+    this.get(
+      "/profile",
+      {
+        summary: "The hotel's chatbot look (name, photo, colours, welcome text) and whether the chat is on",
+        description:
+          "From the website chatbot the hotel set up in the dashboard. `available: false` means the chat button should not show. " +
+          "Colours are checked and a text colour that can't be read on its background is replaced.",
+        query: AgentQueryDto,
+      },
+      profile,
+      c.profile,
     );
     this.get(
       "/session",
