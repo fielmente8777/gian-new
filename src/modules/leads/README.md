@@ -18,9 +18,19 @@ working on the same data. It owns no collection of its own.
 | `POST /api/v1/contacts`, `PUT` and `DELETE /api/v1/contacts/:id` | `/contact` | Contact (gian lists them) |
 | `GET /api/v1/careers/applications` | `/career/get-applications` | Careers |
 
-The public routes that hotel websites call are not in this module yet: `addcontacts` from site
-forms, `/leadgen/get-lead-gen-form-by-id` for forms.eazotel.com, and the chatbot widget's reads.
-They belong to roadmap step 4b.
+Public routes (no sign-in, any website may call them, rate-limited per visitor address):
+
+| Route | Replaces (nexon) |
+|---|---|
+| `GET /api/v1/public/eazbot?ndid&hid` | `/leadeazbot/get/dashboard` (the chatbot widget) |
+| `POST /api/v1/public/leads` | `/eazotel/addcontacts` (site contact forms, lead forms, the widget) |
+| `PATCH /api/v1/public/leads/:guestId` | `/eazotel/edit-lead` (the widget after each answer) |
+
+A public lead names its account by `ndid` (+ `hid`, else the first property) or by the website's
+`domain`, as sites always sent. It is handed to gian once: when it is made with a name and a
+phone, or when a later update completes the phone and email (`sentNotification`). nexon could
+send twice. The visitor's location lookup (ipinfo.io) that nexon did is not done.
+`/leadgen/get-lead-gen-form-by-id` (forms.eazotel.com) is not moved yet.
 
 ## A new lead
 

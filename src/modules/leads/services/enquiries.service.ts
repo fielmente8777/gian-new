@@ -35,7 +35,7 @@ export interface NewEnquiryInput {
   message: string | null;
 }
 
-interface LeadParts {
+export interface LeadParts {
   ndid: string;
   hid: string;
   name: string;
@@ -46,6 +46,8 @@ interface LeadParts {
   message: string | null;
   checkIn: string | null;
   checkOut: string | null;
+  sourceUrl?: string | null;
+  location?: unknown;
   extra: Doc;
 }
 
@@ -71,7 +73,7 @@ export class EnquiriesService {
   async add(ctx: AuthContext, input: NewEnquiryInput, request: RequestInfo): Promise<{ id: string; enquiryId: string }> {
     LeadAccess.write(ctx, input.hid, LEAD_PERMISSIONS.enquiries);
     await LeadAccess.ownProperty(this.store, ctx.ndid, input.hid);
-    return this.save(
+    return this.record(
       {
         ndid: ctx.ndid,
         hid: input.hid,
@@ -105,7 +107,7 @@ export class EnquiriesService {
     const target = await this.store.profileByDomain(this.config.LEADS_REQUESTS_DOMAIN);
     const hid = target?.hids[0];
     if (!target || !hid) throw new ServiceUnavailableError("Requests can't be sent right now", { code: "REQUESTS_ACCOUNT_MISSING" });
-    return this.save(
+    return this.record(
       {
         ndid: target.ndid,
         hid,
@@ -138,9 +140,14 @@ export class EnquiriesService {
     return { deleted };
   }
 
-  private async save(lead: LeadParts, request: RequestInfo): Promise<{ id: string; enquiryId: string }> {
+  /**
+   * Saves a new lead as nexon's addcontacts does, adds the contact, and hands it to gian when it
+   * has a name and a phone (then `sentNotification` is true, so a later update doesn't send again).
+   */
+  async record(lead: LeadParts, request: RequestInfo): Promise<{ id: string; enquiryId: string }> {
     const now = LeadValues.timestamp(this.now());
     const guestId = randomUUID();
+    const notify = Boolean(lead.name && lead.phone);
     const enquiryId = await this.store.insertEnquiry({
       ndid: lead.ndid,
       hId: lead.hid,
@@ -152,7 +159,7 @@ export class EnquiriesService {
       Message: lead.message,
       check_in: lead.checkIn,
       check_out: lead.checkOut,
-      location: null,
+      location: lead.location ?? null,
       Created_at: now,
       created_from: lead.source,
       status: "Open",
@@ -160,10 +167,10 @@ export class EnquiriesService {
       is_convertable: true,
       is_converted: false,
       converted_by: "",
-      source_url: null,
+      source_url: lead.sourceUrl ?? null,
       Remark: "",
       chats: [],
-      sentNotification: false,
+      sentNotification: notify,
       request_metadata: {
         ip: request.ip,
         user_agent: request.userAgent,
@@ -182,8 +189,8 @@ export class EnquiriesService {
         .insertContact({ ndid: lead.ndid, guest_id: guestId, name: lead.name, email: lead.email, phone: lead.phone, added_from: lead.source, created_at: this.now() })
         .catch((err: unknown) => this.logger.warn({ err, ndid: lead.ndid }, "lead saved, contact not added"));
     }
-    if (lead.name && lead.phone) {
-      this.notifier.newLead({ ndid: lead.ndid, hid: lead.hid, name: lead.name, phone: lead.phone, email: lead.email, source: lead.source, sourceUrl: null, message: lead.message });
+    if (notify && lead.phone) {
+      this.notifier.newLead({ ndid: lead.ndid, hid: lead.hid, name: lead.name, phone: lead.phone, email: lead.email, source: lead.source, sourceUrl: lead.sourceUrl ?? null, message: lead.message });
     }
     return { id: guestId, enquiryId };
   }
