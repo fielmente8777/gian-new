@@ -1,0 +1,74 @@
+# leads
+
+This module covers the dashboard's leads, lead capture forms, website chatbot, contacts and job
+applications. Until now these calls went to nexon. The module reads and writes nexon's own
+collections in nexon's shapes, so nexon, gian, the hotel websites and the chatbot widget keep
+working on the same data. It owns no collection of its own.
+
+| Route | Replaces (nexon) | Collection |
+|---|---|---|
+| `GET /api/v1/leads/enquiries?hid` | `/eazotel/get-all-contact-queries` | ContactUs |
+| `POST /api/v1/leads/enquiries` | `/eazotel/addcontacts` (dashboard Add lead) | ContactUs, Contact |
+| `DELETE /api/v1/leads/enquiries` `{ ids }` | `/eazotel/delete-multiple-contact-queries` | ContactUs |
+| `POST /api/v1/leads/service-requests` `{ services }` | `/eazotel/addcontacts` into Eazotel's account | ContactUs |
+| `GET /api/v1/lead-forms?hid` | `/leadgen/get-lead-gen-form` | LeadGenForm |
+| `GET /api/v1/lead-forms/field-types` | `/leadgen/get-global-form-fields` | GlobalFormFields |
+| `POST /api/v1/lead-forms`, `PUT` and `DELETE /api/v1/lead-forms/:formId` | `/leadgen/{create,edit,delete}-lead-gen-form` | LeadGenForm |
+| `GET` and `PUT /api/v1/eazbot?hid` | `/leadeazbot/get/dashboard`, `/leadeazbot/create` | Eazbot |
+| `POST /api/v1/contacts`, `PUT` and `DELETE /api/v1/contacts/:id` | `/contact` | Contact (gian lists them) |
+| `GET /api/v1/careers/applications` | `/career/get-applications` | Careers |
+
+The public routes that hotel websites call are not in this module yet: `addcontacts` from site
+forms, `/leadgen/get-lead-gen-form-by-id` for forms.eazotel.com, and the chatbot widget's reads.
+They belong to roadmap step 4b.
+
+## A new lead
+
+`POST /leads/enquiries` does the same things nexon does for a new lead:
+
+1. It writes the ContactUs document in nexon's shape. Timestamps use Python's isoformat text
+   (`…000+00:00`).
+2. It adds a Contact when the lead has a name, an email and a phone.
+3. It sends the lead to gian's `/whatsapp/messages/autpreply/send` (`LEADS_GIAN_AUTOREPLY_URL`),
+   which sends the WhatsApp auto-reply to the guest and the alerts to the hotel. This is fire and
+   forget: the lead is already saved, so a failure here is only logged.
+
+It also fixes what nexon got wrong for leads added by hand:
+
+- Stage, notes, campaign (`campaign_name`), guests (`number_of_guest`) and `Email` are saved.
+  nexon dropped them.
+- A source picked in the Add lead form (WhatsApp, Front desk, Email…) is kept. Any other source
+  is mapped with nexon's `normalize_created_from`.
+- Foreign phone numbers are kept. nexon's `format_indian_number` set them to null, which also
+  skipped the auto-reply.
+- `added_by` records the email of the person who added the lead.
+
+`service-requests` builds the lead from the hotel's profile. The account that receives it is
+named by `LEADS_REQUESTS_DOMAIN`. A hotel can therefore no longer post an arbitrary lead into
+another account.
+
+## Access
+
+- **Reading:** anyone who can open the property.
+- **Changing:** the area's permission on that property: `enquiriesManagement`, `leadgenform` or
+  `eazbot`. Account admins have all of them. nexon only checked that the token belonged to the
+  account.
+- **Contacts and careers:** account-wide, as in nexon.
+- **Deleting enquiries:** checks the property of each enquiry.
+
+## Eazbot
+
+The dashboard sends the colours flat; they are saved under `theme`. `time_interval` is entered in
+seconds and stored in milliseconds, because the widget reads milliseconds.
+
+A save keeps the bot's `bot_id` and `createdAt`. nexon reset `createdAt` on every save. The bot's
+questions are saved when they are sent. A new bot without questions gets nexon's default
+questions, with `services` off (the owner's decision of 2026-10-21).
+
+## Settings
+
+| Env | Default |
+|---|---|
+| `LEADS_GIAN_AUTOREPLY_URL` | `https://gian-1eve.onrender.com/api/v1/whatsapp/messages/autpreply/send` (empty: no hand-off) |
+| `LEADS_REQUESTS_DOMAIN` | `fielmente` |
+| `LEADS_FORMS_URL` | `https://forms.eazotel.com` |

@@ -1,0 +1,61 @@
+export type Doc = Record<string, unknown>;
+
+/** The account record fields this module needs (Zucks_profile). */
+export interface LeadsProfile {
+  ndid: string;
+  domain: string | null;
+  hotelName: string | null;
+  hotelEmail: string | null;
+  hotelPhone: string | null;
+  hids: string[];
+}
+
+/** Who sent a request, saved on a lead as nexon's `request_metadata`. */
+export interface RequestInfo {
+  ip: string | null;
+  userAgent: string | null;
+  referer: string | null;
+  origin: string | null;
+  host: string | null;
+  acceptLanguage: string | null;
+}
+
+/**
+ * nexon's collections for leads and lead tools, read and written in nexon's shapes:
+ * ContactUs (enquiries), Contact, LeadGenForm, GlobalFormFields, Eazbot, Careers.
+ */
+export interface LeadsStore {
+  profile(ndid: string): Promise<LeadsProfile | null>;
+  profileByDomain(domain: string): Promise<LeadsProfile | null>;
+
+  /** every enquiry of a property, newest first, at most `limit` (no chat history / request info) */
+  enquiries(ndid: string, hid: string, limit: number): Promise<Doc[]>;
+  insertEnquiry(doc: Doc): Promise<string>;
+  /** the property of each enquiry id of the account that exists */
+  enquiryHids(ndid: string, ids: string[]): Promise<{ id: string; hid: string | null }[]>;
+  deleteEnquiries(ndid: string, ids: string[]): Promise<number>;
+
+  insertContact(doc: Doc): Promise<string>;
+  updateContact(ndid: string, id: string, set: Doc): Promise<boolean>;
+  deleteContact(ndid: string, id: string): Promise<boolean>;
+
+  leadForms(ndid: string, hid: string): Promise<Doc[]>;
+  leadForm(ndid: string, formId: string): Promise<Doc | null>;
+  insertLeadForm(doc: Doc): Promise<void>;
+  updateLeadForm(ndid: string, formId: string, set: Doc): Promise<boolean>;
+  deleteLeadForm(ndid: string, formId: string): Promise<boolean>;
+  /** GlobalFormFields: the kinds of field a form can use */
+  fieldTypes(): Promise<unknown[]>;
+
+  eazbot(ndid: string, hid: string): Promise<Doc | null>;
+  insertEazbot(doc: Doc): Promise<void>;
+  updateEazbot(ndid: string, hid: string, set: Doc): Promise<boolean>;
+
+  /** Careers: job applications sent from the hotel's website */
+  applications(ndid: string): Promise<Doc[]>;
+}
+
+/** What a new lead is sent to gian for (auto-reply and alerts); fire and forget. */
+export interface LeadNotifier {
+  newLead(lead: { ndid: string; hid: string; name: string; phone: string; email: string | null; source: string; sourceUrl: string | null; message: string | null }): void;
+}

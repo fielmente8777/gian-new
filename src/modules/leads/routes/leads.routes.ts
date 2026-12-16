@@ -1,0 +1,232 @@
+import type { RequestHandler } from "express";
+import { z } from "zod";
+
+import { BaseRoutes } from "../../../shared/http/base-routes.js";
+import type { AuthenticateMiddleware } from "../../auth/index.js";
+import type { LeadsController } from "../controllers/leads.controller.js";
+import {
+  ContactChangesDto,
+  DeleteEnquiriesDto,
+  docSchema,
+  EazbotDto,
+  FormIdParamsDto,
+  HidQueryDto,
+  IdParamsDto,
+  LeadFormChangesDto,
+  NewContactDto,
+  NewEnquiryDto,
+  NewLeadFormDto,
+  newEnquirySchema,
+  ServiceRequestDto,
+} from "../dtos/leads.dto.js";
+
+const READ = { 403: "PROPERTY_ACCESS_DENIED" };
+const WRITE = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED" };
+
+/** The dashboard's leads, lead forms, chatbot, contacts and job applications (were nexon's). */
+export class LeadsRoutes extends BaseRoutes {
+  constructor(c: LeadsController, auth: AuthenticateMiddleware, writeLimit: RequestHandler) {
+    super("/", { tag: "Leads" });
+    const signedIn = auth.require();
+
+    // ---- enquiries (ContactUs) ----
+    this.get(
+      "/leads/enquiries",
+      {
+        summary: "Every enquiry of a property, newest first (for the analytics page)",
+        description: "Replaces nexon /eazotel/get-all-contact-queries. At most 50,000; chat history and request details left out.",
+        query: HidQueryDto,
+        response: { schema: z.array(docSchema) },
+        errors: READ,
+      },
+      signedIn,
+      c.listEnquiries,
+    );
+    this.post(
+      "/leads/enquiries",
+      {
+        summary: "Add a lead by hand",
+        description:
+          "Replaces nexon /eazotel/addcontacts for the dashboard. Saved in nexon's ContactUs shape with the stage, notes, " +
+          "campaign and guests given; also added to Contacts (with an email), and sent to gian for the WhatsApp " +
+          "auto-reply and the hotel's alerts, as nexon does. `id` is the lead's guest_id.",
+        body: NewEnquiryDto,
+        response: { status: 201, schema: newEnquirySchema },
+        errors: { ...WRITE, 404: "PROPERTY_NOT_FOUND" },
+      },
+      writeLimit,
+      signedIn,
+      c.addEnquiry,
+    );
+    this.delete(
+      "/leads/enquiries",
+      {
+        summary: "Delete enquiries (up to 100)",
+        description: "Replaces nexon /eazotel/delete-multiple-contact-queries.",
+        body: DeleteEnquiriesDto,
+        response: { schema: z.object({ deleted: z.number() }) },
+        errors: { 403: "PERMISSION_DENIED", 404: "ENQUIRY_NOT_FOUND" },
+      },
+      signedIn,
+      c.deleteEnquiries,
+    );
+    this.post(
+      "/leads/service-requests",
+      {
+        summary: "Tell Eazotel which services the hotel is interested in",
+        description:
+          "A lead in Eazotel's own account (LEADS_REQUESTS_DOMAIN) with the hotel's name, phone and email from its profile. " +
+          "Replaces the dashboard posting to nexon /eazotel/addcontacts with Eazotel's domain.",
+        body: ServiceRequestDto,
+        response: { status: 201, schema: newEnquirySchema },
+        errors: { 503: "REQUESTS_ACCOUNT_MISSING" },
+      },
+      writeLimit,
+      signedIn,
+      c.serviceRequest,
+    );
+
+    // ---- lead forms (LeadGenForm) ----
+    this.get(
+      "/lead-forms",
+      {
+        summary: "The lead capture forms of a property",
+        description: "Replaces nexon /leadgen/get-lead-gen-form.",
+        query: HidQueryDto,
+        response: { schema: z.array(docSchema) },
+        errors: READ,
+      },
+      signedIn,
+      c.listForms,
+    );
+    this.get(
+      "/lead-forms/field-types",
+      {
+        summary: "The kinds of field a form can use",
+        description: "Replaces nexon /leadgen/get-global-form-fields.",
+        response: { schema: z.array(z.unknown()) },
+      },
+      signedIn,
+      c.fieldTypes,
+    );
+    this.post(
+      "/lead-forms",
+      {
+        summary: "Make a lead form (default fields and look, a public forms.eazotel.com link)",
+        description: "Replaces nexon /leadgen/create-lead-gen-form. The title is saved in lower case, as nexon does.",
+        body: NewLeadFormDto,
+        response: { status: 201, schema: docSchema },
+        errors: { ...WRITE, 404: "PROPERTY_NOT_FOUND" },
+      },
+      writeLimit,
+      signedIn,
+      c.createForm,
+    );
+    this.put(
+      "/lead-forms/:formId",
+      {
+        summary: "Save a whole lead form (texts, look, fields)",
+        description: "Replaces nexon /leadgen/edit-lead-gen-form. A new title changes the link's name part; its id stays.",
+        params: FormIdParamsDto,
+        body: LeadFormChangesDto,
+        response: { schema: docSchema },
+        errors: { ...WRITE, 404: "LEAD_FORM_NOT_FOUND" },
+      },
+      writeLimit,
+      signedIn,
+      c.updateForm,
+    );
+    this.delete(
+      "/lead-forms/:formId",
+      {
+        summary: "Delete a lead form",
+        description: "Replaces nexon /leadgen/delete-lead-gen-form.",
+        params: FormIdParamsDto,
+        response: { schema: z.object({ deleted: z.literal(true) }) },
+        errors: { ...WRITE, 404: "LEAD_FORM_NOT_FOUND" },
+      },
+      signedIn,
+      c.deleteForm,
+    );
+
+    // ---- website chatbot (Eazbot) ----
+    this.get(
+      "/eazbot",
+      {
+        summary: "The property's website chatbot; null when it has none",
+        description: "Replaces nexon /leadeazbot/get/dashboard. time_interval is in seconds.",
+        query: HidQueryDto,
+        response: { schema: docSchema.nullable() },
+        errors: READ,
+      },
+      signedIn,
+      c.eazbot,
+    );
+    this.put(
+      "/eazbot",
+      {
+        summary: "Make the property's chatbot, or save its settings",
+        description:
+          "Replaces nexon /leadeazbot/create. Colours are sent flat and saved under `theme`; time_interval in seconds " +
+          "(saved in milliseconds, as the widget reads it). 201 when the bot was made.",
+        query: HidQueryDto,
+        body: EazbotDto,
+        response: { schema: docSchema },
+        errors: { ...WRITE, 404: "PROPERTY_NOT_FOUND" },
+      },
+      writeLimit,
+      signedIn,
+      c.saveEazbot,
+    );
+
+    // ---- contacts (Contact) and job applications (Careers) ----
+    this.post(
+      "/contacts",
+      {
+        summary: "Add a contact",
+        description: "Replaces nexon POST /contact. The list itself is gian's /api/v1/contacts.",
+        body: NewContactDto,
+        response: { status: 201, schema: docSchema },
+      },
+      writeLimit,
+      signedIn,
+      c.addContact,
+    );
+    this.put(
+      "/contacts/:id",
+      {
+        summary: "Change a contact",
+        description: "Replaces nexon PUT /contact/:id.",
+        params: IdParamsDto,
+        body: ContactChangesDto,
+        response: { schema: z.object({ id: z.string() }) },
+        errors: { 400: "NOTHING_TO_CHANGE", 404: "CONTACT_NOT_FOUND" },
+      },
+      writeLimit,
+      signedIn,
+      c.updateContact,
+    );
+    this.delete(
+      "/contacts/:id",
+      {
+        summary: "Delete a contact",
+        description: "Replaces nexon DELETE /contact/:id.",
+        params: IdParamsDto,
+        response: { schema: z.object({ deleted: z.literal(true) }) },
+        errors: { 404: "CONTACT_NOT_FOUND" },
+      },
+      signedIn,
+      c.deleteContact,
+    );
+    this.get(
+      "/careers/applications",
+      {
+        summary: "Job applications sent from the hotel's website, newest first",
+        description: "Replaces nexon /career/get-applications.",
+        response: { schema: z.array(docSchema) },
+      },
+      signedIn,
+      c.applications,
+    );
+  }
+}

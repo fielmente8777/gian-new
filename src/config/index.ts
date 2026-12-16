@@ -19,6 +19,7 @@ import { tradeDirectoryConfig } from "../modules/trade-directory/config/trade-di
 import { hotelBookingConfig } from "../modules/hotel-booking/config/hotel-booking.config.js";
 import { viewersConfig } from "../modules/viewers/config/viewers.config.js";
 import { accountsConfig } from "../modules/accounts/config/accounts.config.js";
+import { leadsConfig } from "../modules/leads/config/leads.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
 import { databaseConfig } from "./database.config.js";
@@ -52,6 +53,7 @@ export const configSections = {
   team: teamConfig,
   viewers: viewersConfig,
   accounts: accountsConfig,
+  leads: leadsConfig,
   tradeDirectory: tradeDirectoryConfig,
   hotelBooking: hotelBookingConfig,
 } as const;
