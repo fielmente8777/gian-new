@@ -10,6 +10,11 @@ export interface NewAccountInput {
   pinCode: string | null;
   currency: string;
   logo: string | null;
+  /** optional details some sign-up forms collect; kept in the onboarding record */
+  description?: string | null;
+  starRating?: string | null;
+  website?: string | null;
+  address?: string | null;
 }
 
 /** Another location of the same account (Add location). */

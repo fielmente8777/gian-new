@@ -90,7 +90,7 @@ export class ProfileStep implements ProvisioningStep {
       plan: { name: "P1", activationDate: yymmdd(now), expiryDate: yymmdd(new Date(now.getTime() + 15 * 86_400_000)) },
       onBoardinDate: now,
       hotelName: input.hotelName,
-      hotelDescription: "Best Hotel",
+      hotelDescription: input.description || "Best Hotel",
       hotelEmail: input.hotelEmail,
       hotelPhone: input.hotelPhone,
       currency: input.currency,

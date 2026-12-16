@@ -23,6 +23,10 @@ export class CreateAccountDto extends BaseDto {
     pinCode: optional(20),
     currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).default("INR"),
     logo: z.url().optional().transform((value) => value ?? null),
+    description: optional(2000).meta({ description: "the hotel's description (profile; nexon wrote \"Best Hotel\")" }),
+    starRating: optional(10),
+    website: optional(500).meta({ description: "the hotel's current website, if any" }),
+    address: optional(300).meta({ description: "street address (kept in the onboarding record)" }),
   });
 }
 export type CreateAccountBody = z.infer<typeof CreateAccountDto.schema>;

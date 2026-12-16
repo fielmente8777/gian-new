@@ -263,6 +263,16 @@ describe("POST /api/v1/accounts: setting up an account", () => {
   });
 });
 
+describe("POST /api/v1/accounts: optional sign-up details", () => {
+  it("puts the description on the profile and keeps every detail in the onboarding record", async () => {
+    const store = new MemoryStore();
+    const details = { description: "Lake-view rooms", starRating: "4", website: "https://old.test", address: "12 Lake Rd" };
+    await service(store).create(ctx(), { ...form, ...details });
+    assert.equal(store.profiles[0]!.hotelDescription, "Lake-view rooms");
+    assert.deepEqual(store.onboarding[0]!.propertyDetails, { ...form, ...details });
+  });
+});
+
 describe("POST /api/v1/properties: adding a location", () => {
   it("adds the location with the first one's website content and engine look, no gateway keys", async () => {
     const store = new MemoryStore();
