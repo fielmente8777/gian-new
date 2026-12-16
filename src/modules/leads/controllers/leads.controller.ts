@@ -5,6 +5,7 @@ import { AuthContext } from "../../auth/index.js";
 import type { ContactsService, ContactInput } from "../services/contacts.service.js";
 import type { EnquiriesService, NewEnquiryInput } from "../services/enquiries.service.js";
 import type { EazbotInput, LeadFormChanges, LeadToolsService } from "../services/lead-tools.service.js";
+import type { PublicLeadChanges, PublicLeadInput, PublicLeadsService } from "../services/public-leads.service.js";
 import type { RequestInfo } from "../types/leads.types.js";
 
 /** /api/v1/leads/*, /lead-forms, /eazbot, /contacts, /careers. HTTP only. */
@@ -13,6 +14,7 @@ export class LeadsController extends BaseController {
     private readonly enquiries: EnquiriesService,
     private readonly tools: LeadToolsService,
     private readonly contacts: ContactsService,
+    private readonly publicLeads: PublicLeadsService,
   ) {
     super();
   }
@@ -103,5 +105,20 @@ export class LeadsController extends BaseController {
 
   async applications(req: Request, res: Response): Promise<void> {
     this.ok(res, await this.contacts.applications(AuthContext.of(req)));
+  }
+
+  // public: hotel websites and the chatbot widget
+  async publicEazbot(req: Request, res: Response): Promise<void> {
+    const { ndid, hid } = req.validated?.query as { ndid: string; hid: string };
+    this.ok(res, await this.publicLeads.eazbot(ndid, hid));
+  }
+
+  async publicCreateLead(req: Request, res: Response): Promise<void> {
+    this.created(res, await this.publicLeads.create(req.body as PublicLeadInput, LeadsController.requestInfo(req)));
+  }
+
+  async publicUpdateLead(req: Request, res: Response): Promise<void> {
+    const { guestId } = req.validated?.params as { guestId: string };
+    this.ok(res, await this.publicLeads.update(guestId, req.body as PublicLeadChanges));
   }
 }
