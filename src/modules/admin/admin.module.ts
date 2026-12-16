@@ -18,7 +18,10 @@ import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { StaffGoogleAdsService } from "../google-ads/index.js";
+import type { AppUsageReports } from "../../integrations/google-analytics/app-usage.client.js";
+import type { AppAssetsPort } from "../app-assets/index.js";
 import type { BusinessCategoriesPort } from "../business-categories/index.js";
+import { ReportCache } from "../google-analytics/index.js";
 import type { IntegrationsPort } from "../integrations/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
 import type { TeamPort } from "../team/index.js";
@@ -53,6 +56,8 @@ import { AdminClientDeletionsController } from "./controllers/admin-client-delet
 import { AdminBillingController } from "./controllers/admin-billing.controller.js";
 import { AdminAuthController } from "./controllers/admin-auth.controller.js";
 import { AdminClientsController } from "./controllers/admin-clients.controller.js";
+import { AdminAppAssetsController } from "./controllers/admin-app-assets.controller.js";
+import { AdminAppUsageController } from "./controllers/admin-app-usage.controller.js";
 import { AdminBusinessCategoriesController } from "./controllers/admin-business-categories.controller.js";
 import { AdminClientIntegrationsController } from "./controllers/admin-client-integrations.controller.js";
 import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
@@ -78,6 +83,8 @@ import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
 import { AdminDashboardSwitchRoutes } from "./routes/admin-dashboard-switch.routes.js";
 import { AdminDashboardSwitchController } from "./controllers/admin-dashboard-switch.controller.js";
 import type { AuthenticateMiddleware } from "../auth/index.js";
+import { AdminAppAssetsRoutes } from "./routes/admin-app-assets.routes.js";
+import { AdminAppUsageRoutes } from "./routes/admin-app-usage.routes.js";
 import { AdminBusinessCategoriesRoutes } from "./routes/admin-business-categories.routes.js";
 import { AdminClientIntegrationsRoutes } from "./routes/admin-client-integrations.routes.js";
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
@@ -102,6 +109,8 @@ import {
   type ClientAccountIssuer,
   type ServiceControl,
 } from "./services/admin-clients.service.js";
+import { AdminAppAssetsService } from "./services/admin-app-assets.service.js";
+import { AdminAppUsageService } from "./services/admin-app-usage.service.js";
 import { AdminBusinessCategoriesService } from "./services/admin-business-categories.service.js";
 import { AdminClientIntegrationsService } from "./services/admin-client-integrations.service.js";
 import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
@@ -159,6 +168,10 @@ export interface AdminModuleDeps {
   integrations?: IntegrationsPort;
   /** what kind of business each client is (business-categories module); its routes are left out when absent (tests) */
   businessCategories?: BusinessCategoriesPort;
+  /** the mobile app's pictures and icons (app-assets module); its routes are left out when absent (tests) */
+  appAssets?: AppAssetsPort;
+  /** Google Analytics of Eazotel's own mobile app; left out or null: the page says "not set up" */
+  appUsage?: AppUsageReports | null;
   /** renewal reminders by email and WhatsApp (renewal-reminders module) */
   reminders: RenewalReminderService;
   /** client AI wallets, prices and the OpenAI pool (ai-credits module) */
@@ -219,6 +232,8 @@ export class AdminModule implements AppModule {
       googleAds,
       integrations,
       businessCategories,
+      appAssets,
+      appUsage = null,
       reminders,
       aiCredits,
       tradeDirectory,
@@ -373,6 +388,19 @@ export class AdminModule implements AppModule {
             new AdminBusinessCategoriesRoutes(
               new AdminBusinessCategoriesController(new AdminBusinessCategoriesService(businessCategories, profiles, audit)),
               this.authenticate,
+            ),
+          ]
+        : []),
+      new AdminAppUsageRoutes(
+        new AdminAppUsageController(new AdminAppUsageService(appUsage, new ReportCache(), new ReportCache(60_000))),
+        this.authenticate,
+      ),
+      ...(appAssets
+        ? [
+            new AdminAppAssetsRoutes(
+              new AdminAppAssetsController(new AdminAppAssetsService(appAssets, audit)),
+              this.authenticate,
+              appAssets.maxBytes,
             ),
           ]
         : []),
