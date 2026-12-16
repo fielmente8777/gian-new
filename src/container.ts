@@ -10,6 +10,9 @@ import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
 import { GoogleAnalyticsModule } from "./modules/google-analytics/index.js";
+import { GoogleAccountsModule } from "./modules/google-accounts/index.js";
+import { GoogleBusinessModule } from "./modules/google-business/index.js";
+import { GianAiClient } from "./integrations/gian/gian-ai.client.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { IntegrationsModule } from "./modules/integrations/index.js";
 import { BusinessCategoriesModule } from "./modules/business-categories/index.js";
@@ -305,6 +308,24 @@ export class Container {
         return profile ? { hids: profile.properties.map((p) => p.hid), domain: profile.domain } : null;
       },
     });
+    // Google reviews of the Business Profile listings (was gian's /api/v1/seo/*); AI replies via gian
+    const googleBusiness = new GoogleBusinessModule({
+      config: config.googleBusiness,
+      logger: this.logger,
+      auth: auth.authenticate,
+      ai: new GianAiClient(config.gianInternal.GIAN_INTERNAL_URL, config.gianInternal.GIAN_INTERNAL_TOKEN),
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+    });
+    // connecting Gmail and Google Drive (was gian's gmail-leads and knowledgebase/media/google)
+    const googleAccounts = new GoogleAccountsModule({
+      config: config.googleAccounts,
+      logger: this.logger,
+      auth: auth.authenticate,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+    });
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -362,6 +383,8 @@ export class Container {
       integrations,
       businessCategories,
       googleAnalytics,
+      googleBusiness,
+      googleAccounts,
       admin,
     ];
   }
