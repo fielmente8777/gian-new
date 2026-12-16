@@ -1,0 +1,146 @@
+import { z } from "zod";
+
+import { BaseDto } from "../../../shared/http/base-dto.js";
+import { LEAD_STAGES } from "../constants/lead-defaults.js";
+
+const hid = z.string().trim().min(1).max(32);
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((value) => value || null);
+const objectId = z.string().regex(/^[a-f0-9]{24}$/i, "an id");
+
+/** a nexon document as stored (shapes vary between old and new records) */
+export const docSchema = z.record(z.string(), z.unknown());
+
+export class HidQueryDto extends BaseDto {
+  static override readonly schema = z.object({ hid });
+}
+
+// ---------- enquiries ----------
+
+export class NewEnquiryDto extends BaseDto {
+  static override readonly schema = z.object({
+    hid,
+    name: z.string().trim().min(1, "Enter the guest's name").max(120),
+    phone: z.string().trim().min(1, "Enter a phone number").max(30).meta({ example: "+919876543210" }),
+    email: z
+      .union([z.email("Enter a valid email address"), z.literal("")])
+      .nullish()
+      .transform((value) => value || null),
+    source: optionalText(40).meta({ description: "a source from the Add lead form (kept as is), else mapped like nexon" }),
+    stage: z.enum(LEAD_STAGES).default("Open"),
+    campaign: optionalText(200),
+    notes: z
+      .array(
+        z.object({
+          activitySource: z.string().max(60).optional(),
+          message: z.string().max(5000).optional(),
+          createdAt: z.string().max(40).optional(),
+          updatedAt: z.string().max(40).optional(),
+        }),
+      )
+      .max(50)
+      .default([]),
+    checkIn: optionalText(40),
+    checkOut: optionalText(40),
+    guests: optionalText(20),
+    subject: optionalText(200),
+    message: optionalText(5000),
+  });
+}
+export type NewEnquiryBody = z.infer<typeof NewEnquiryDto.schema>;
+
+export class DeleteEnquiriesDto extends BaseDto {
+  static override readonly schema = z.object({ ids: z.array(objectId).min(1).max(100) });
+}
+
+export class ServiceRequestDto extends BaseDto {
+  static override readonly schema = z.object({ services: z.array(z.string().trim().min(1).max(80)).min(1).max(20) });
+}
+
+export const newEnquirySchema = z.object({
+  id: z.string().meta({ description: "the lead's guest_id (gian and the booking form find the lead by it)" }),
+  enquiryId: z.string(),
+});
+
+// ---------- contacts ----------
+
+const contactFields = {
+  name: z.string().trim().min(1).max(120),
+  email: z.email("Enter a valid email address"),
+  phone: z.string().trim().min(5).max(30),
+  source: optionalText(40),
+};
+
+export class NewContactDto extends BaseDto {
+  static override readonly schema = z.object(contactFields);
+}
+
+export class ContactChangesDto extends BaseDto {
+  static override readonly schema = z.object({
+    name: contactFields.name.optional(),
+    email: contactFields.email.optional(),
+    phone: contactFields.phone.optional(),
+    source: optionalText(40).optional(),
+  });
+}
+
+export class IdParamsDto extends BaseDto {
+  static override readonly schema = z.object({ id: objectId });
+}
+
+// ---------- lead forms ----------
+
+export class FormIdParamsDto extends BaseDto {
+  static override readonly schema = z.object({ formId: z.string().trim().min(1).max(64) });
+}
+
+export class NewLeadFormDto extends BaseDto {
+  static override readonly schema = z.object({ hid, title: z.string().trim().min(1, "Name the form").max(120) });
+}
+
+export class LeadFormChangesDto extends BaseDto {
+  static override readonly schema = z.object({
+    hid,
+    title: z.string().trim().min(1, "Name the form").max(120),
+    description: optionalText(500),
+    status: z.string().trim().min(1).max(20).default("active"),
+    emailId: optionalText(200),
+    contact: optionalText(40),
+    form_cms: z.record(z.string(), z.string().max(2000).nullable()).default({}),
+    form_fields: z.array(z.record(z.string(), z.unknown())).max(60),
+  });
+}
+
+// ---------- Eazbot ----------
+
+const colour = z.string().trim().max(40).optional();
+
+export class EazbotDto extends BaseDto {
+  static override readonly schema = z.object({
+    bot_name: z.string().trim().min(1, "Bot name is required").max(80),
+    email: z.email("Enter a valid email address"),
+    contact: z.coerce.string().trim().min(5).max(30),
+    description: optionalText(2000),
+    avatar_url: optionalText(2000),
+    welcome_message: z.string().trim().max(1000).optional(),
+    fallback_message: z.string().trim().max(1000).optional(),
+    chat_terminate_message: z.string().trim().max(1000).optional(),
+    bg_color: colour,
+    text_color: colour,
+    button_color: colour,
+    button_text_color: colour,
+    redirection_url: z.string().trim().max(500).optional(),
+    active: z.boolean().default(true),
+    enable_live_chat: z.boolean().default(false),
+    show_typing_indicator: z.boolean().default(true),
+    show_eazotel_branding: z.boolean().default(true),
+    bot_type: z.string().trim().max(20).default("lead"),
+    time_interval: z.coerce.number().min(0).max(3600).meta({ description: "seconds before the bot opens by itself" }),
+    chat_flow: z.array(z.record(z.string(), z.unknown())).max(40).optional(),
+  });
+}

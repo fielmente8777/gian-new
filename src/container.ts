@@ -32,6 +32,7 @@ import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule } from "./modules/team/index.js";
 import { AccountsModule } from "./modules/accounts/index.js";
+import { LeadsModule } from "./modules/leads/index.js";
 import { UsersModule } from "./modules/users/index.js";
 import { ViewersModule } from "./modules/viewers/index.js";
 import { Database } from "./shared/database/database.js";
@@ -243,6 +244,7 @@ export class Container {
       },
     });
     const accounts = new AccountsModule({ config: config.accounts, logger: this.logger, auth: auth.authenticate });
+    const leads = new LeadsModule({ config: config.leads, logger: this.logger, auth: auth.authenticate });
     const team = new TeamModule({
       config: config.team,
       logger: this.logger,
@@ -382,6 +384,7 @@ export class Container {
       tradeDirectory,
       team,
       accounts,
+      leads,
       viewers,
       googleAds,
       integrations,
