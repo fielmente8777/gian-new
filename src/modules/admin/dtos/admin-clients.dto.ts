@@ -118,6 +118,16 @@ export const clientPageSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
+/** The hotel dashboard switcher's list: each client also says whether it is active. */
+export const switchPageSchema = z.object({
+  items: z.array(
+    clientSummarySchema.extend({
+      active: z.boolean().meta({ description: "false: paused by staff, cancelled, or the subscription has ended" }),
+    }),
+  ),
+  nextCursor: z.string().nullable(),
+});
+
 export const clientSchema = z.object({
   ndid: z.string(),
   hotelName: z.string().nullable(),
