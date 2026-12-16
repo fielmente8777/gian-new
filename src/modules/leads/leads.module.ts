@@ -1,5 +1,6 @@
 import type { Router } from "express";
 
+import type { Mailer } from "../../integrations/mail/mailer.js";
 import type { Logger } from "../../shared/logger/logger.js";
 import { RateLimiter } from "../../shared/middlewares/rate-limit.middleware.js";
 import type { AppModule } from "../../shared/module/app-module.js";
@@ -11,15 +12,19 @@ import { LeadsRoutes } from "./routes/leads.routes.js";
 import { ContactsService } from "./services/contacts.service.js";
 import { EnquiriesService } from "./services/enquiries.service.js";
 import { GianLeadNotifier } from "./services/gian-lead-notifier.js";
+import { JobApplicationMailer } from "./services/job-application.mailer.js";
 import { LeadToolsService } from "./services/lead-tools.service.js";
+import { PublicCareersService } from "./services/public-careers.service.js";
 import { PublicLeadsService } from "./services/public-leads.service.js";
-import type { LeadNotifier, LeadsStore } from "./types/leads.types.js";
+import type { ApplicationNotifier, LeadNotifier, LeadsStore } from "./types/leads.types.js";
 
 export interface LeadsModuleDeps {
   config: LeadsConfig;
   logger: Logger;
   auth: AuthenticateMiddleware;
-  overrides?: { store?: LeadsStore; notifier?: LeadNotifier; now?: () => Date };
+  /** emails the hotel each job application from its website */
+  mailer: Mailer;
+  overrides?: { store?: LeadsStore; notifier?: LeadNotifier; applicationNotifier?: ApplicationNotifier; now?: () => Date };
 }
 
 /**
@@ -31,7 +36,7 @@ export class LeadsModule implements AppModule {
   readonly name = "leads";
   readonly router: Router;
 
-  constructor({ config, logger, auth, overrides = {} }: LeadsModuleDeps) {
+  constructor({ config, logger, auth, mailer, overrides = {} }: LeadsModuleDeps) {
     const store = overrides.store ?? new LeadsRepository();
     const notifier = overrides.notifier ?? new GianLeadNotifier(config.LEADS_GIAN_AUTOREPLY_URL, logger);
     const enquiries = new EnquiriesService(store, notifier, config, logger, overrides.now);
@@ -40,6 +45,7 @@ export class LeadsModule implements AppModule {
       new LeadToolsService(store, config, logger, overrides.now),
       new ContactsService(store, overrides.now),
       new PublicLeadsService(store, enquiries, notifier, logger, overrides.now),
+      new PublicCareersService(store, overrides.applicationNotifier ?? new JobApplicationMailer(mailer), logger, overrides.now),
     );
     // a person saving things by hand; plenty, but stops a runaway script
     const writeLimit = RateLimiter.create({ windowMs: 60_000, limit: 60 });

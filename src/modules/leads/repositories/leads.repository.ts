@@ -137,4 +137,16 @@ export class LeadsRepository implements LeadsStore {
   async applications(ndid: string): Promise<Doc[]> {
     return (await this.col("Careers").find({ ndid }).sort({ _id: -1 }).toArray()).map(plain);
   }
+
+  async applicationExists(ndid: string, who: { email: string | null; phone: string | null; jobTitle: string }): Promise<boolean> {
+    const same: Doc[] = [];
+    if (who.email) same.push({ email: who.email });
+    if (who.phone) same.push({ contact: who.phone });
+    if (!same.length) return false;
+    return (await this.col("Careers").countDocuments({ ndid, jobtitle: who.jobTitle, $or: same }, { limit: 1 })) > 0;
+  }
+
+  async insertApplication(doc: Doc): Promise<string> {
+    return String((await this.col("Careers").insertOne({ ...doc })).insertedId);
+  }
 }

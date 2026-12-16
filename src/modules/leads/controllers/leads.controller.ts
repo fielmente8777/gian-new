@@ -5,6 +5,7 @@ import { AuthContext } from "../../auth/index.js";
 import type { ContactsService, ContactInput } from "../services/contacts.service.js";
 import type { EnquiriesService, NewEnquiryInput } from "../services/enquiries.service.js";
 import type { EazbotInput, LeadFormChanges, LeadToolsService } from "../services/lead-tools.service.js";
+import type { PublicApplicationInput, PublicCareersService } from "../services/public-careers.service.js";
 import type { PublicLeadChanges, PublicLeadInput, PublicLeadsService } from "../services/public-leads.service.js";
 import type { RequestInfo } from "../types/leads.types.js";
 
@@ -15,6 +16,7 @@ export class LeadsController extends BaseController {
     private readonly tools: LeadToolsService,
     private readonly contacts: ContactsService,
     private readonly publicLeads: PublicLeadsService,
+    private readonly publicCareers: PublicCareersService,
   ) {
     super();
   }
@@ -120,5 +122,9 @@ export class LeadsController extends BaseController {
   async publicUpdateLead(req: Request, res: Response): Promise<void> {
     const { guestId } = req.validated?.params as { guestId: string };
     this.ok(res, await this.publicLeads.update(guestId, req.body as PublicLeadChanges));
+  }
+
+  async publicApply(req: Request, res: Response): Promise<void> {
+    this.created(res, await this.publicCareers.apply(req.body as PublicApplicationInput, LeadsController.requestInfo(req)));
   }
 }

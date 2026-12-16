@@ -8,9 +8,12 @@ import type { LeadsConfig } from "../config/leads.config.js";
 import { ContactsService } from "../services/contacts.service.js";
 import { EnquiriesService, type NewEnquiryInput } from "../services/enquiries.service.js";
 import { LeadToolsService } from "../services/lead-tools.service.js";
+import { JobApplicationMailer } from "../services/job-application.mailer.js";
+import { PublicCareersService, type PublicApplicationInput } from "../services/public-careers.service.js";
 import { PublicLeadsService, type PublicLeadInput } from "../services/public-leads.service.js";
+import type { Mailer, MailMessage } from "../../../integrations/mail/mailer.js";
 import { LeadValues } from "../services/lead-values.js";
-import type { Doc, LeadNotifier, LeadsProfile, LeadsStore } from "../types/leads.types.js";
+import type { ApplicationNotifier, Doc, LeadNotifier, LeadsProfile, LeadsStore, NewApplication } from "../types/leads.types.js";
 
 /** nexon's collections in memory */
 class MemoryStore implements LeadsStore {
@@ -111,6 +114,25 @@ class MemoryStore implements LeadsStore {
   }
   async applications(ndid: string) {
     return this.careers.filter((c) => c.ndid === ndid);
+  }
+  async applicationExists(ndid: string, who: { email: string | null; phone: string | null; jobTitle: string }) {
+    return this.careers.some(
+      (c) => c.ndid === ndid && c.jobtitle === who.jobTitle && ((who.email && c.email === who.email) || (who.phone && c.contact === who.phone)),
+    );
+  }
+  async insertApplication(doc: Doc) {
+    const _id = this.nextId();
+    this.careers.push({ _id, ...doc });
+    return _id;
+  }
+}
+
+class RecordingApplications implements ApplicationNotifier {
+  sent: { to: string | null; app: NewApplication }[] = [];
+  fail = false;
+  async newApplication(account: LeadsProfile, app: NewApplication) {
+    if (this.fail) throw new Error("smtp down");
+    this.sent.push({ to: account.hotelEmail, app });
   }
 }
 
@@ -391,5 +413,69 @@ describe("public: hotel websites and the chatbot widget", () => {
     store.bots.push({ ndid: "n1", hid: "h1", bot_name: "Aria", time_interval: 40_000 });
     assert.equal((await publicLeads.eazbot("n1", "h1"))?.time_interval, 40);
     assert.equal(await publicLeads.eazbot("n1", "h2"), null);
+  });
+});
+
+describe("public: careers forms", () => {
+  const form = (fields: Partial<PublicApplicationInput> = {}): PublicApplicationInput => ({
+    ndid: null, hid: null, domain: "radiance", name: "Meera", email: "meera@job.test", phone: "9876543210", jobTitle: "Front office",
+    linkedin: "https://linkedin.com/in/meera", resumeUrl: "https://drive.test/cv", experience: null, skills: null, portfolio: null,
+    coverLetter: "I love hotels", address: null, expectedSalary: null, availability: null, github: null,
+    sourceUrl: "https://radiance.test/careers", ...fields,
+  });
+  const make = () => {
+    const store = new MemoryStore();
+    const told = new RecordingApplications();
+    return { store, told, careers: new PublicCareersService(store, told, logger, now) };
+  };
+
+  it("saves in nexon's Careers shape on the site's account, and tells the hotel", async () => {
+    const { store, told, careers } = make();
+    const { id } = await careers.apply(form(), request);
+    const saved = store.careers.find((c) => c._id === id)!;
+    assert.equal(saved.ndid, "n1");
+    assert.equal(saved.hid, "h1");
+    assert.equal(saved.contact, "+919876543210");
+    assert.equal(saved.jobtitle, "Front office");
+    assert.equal(saved.resume_url, "https://drive.test/cv");
+    assert.equal(saved.cover_letter, "I love hotels");
+    assert.equal(saved.status, "pending");
+    assert.deepEqual(saved.created_at, NOW);
+    await new Promise((done) => setImmediate(done));
+    assert.equal(told.sent.length, 1);
+    assert.equal(told.sent[0]!.to, "stay@radiance.test");
+  });
+
+  it("refuses the same person for the same job; another job is fine; no resume is an empty link", async () => {
+    const { store, careers } = make();
+    await careers.apply(form(), request);
+    await assert.rejects(careers.apply(form({ email: "other@job.test" }), request), { code: "APPLICATION_EXISTS" });
+    const { id } = await careers.apply(form({ jobTitle: "Chef", resumeUrl: null }), request);
+    assert.equal(store.careers.find((c) => c._id === id)!.resume_url, "");
+  });
+
+  it("an unknown website is refused; a failed email never loses the application", async () => {
+    const { store, told, careers } = make();
+    await assert.rejects(careers.apply(form({ domain: "nobody" }), request), { code: "LEAD_ACCOUNT_NOT_FOUND" });
+    told.fail = true;
+    await careers.apply(form(), request);
+    assert.equal(store.careers.filter((c) => c.ndid === "n1").length, 2);
+  });
+
+  it("the hotel's email: details, safe links only, replies go to the applicant", async () => {
+    const sent: MailMessage[] = [];
+    const mailer: Mailer = { delivers: true, send: async (m) => void sent.push(m) };
+    const account = new MemoryStore().profiles[0]!;
+    await new JobApplicationMailer(mailer).newApplication(account, {
+      name: "Meera <b>", email: "meera@job.test", phone: "+919876543210", jobTitle: "Front office",
+      linkedin: "javascript:alert(1)", resumeUrl: "https://drive.test/cv", coverLetter: null,
+    });
+    const mail = sent[0]!;
+    assert.equal(mail.to, "stay@radiance.test");
+    assert.equal(mail.replyTo, "meera@job.test");
+    assert.equal(mail.subject, "New job application: Front office");
+    assert.match(mail.html!, /<a href="https:\/\/drive.test\/cv">/);
+    assert.doesNotMatch(mail.html!, /href="javascript/);
+    assert.match(mail.html!, /Meera &lt;b&gt;/);
   });
 });

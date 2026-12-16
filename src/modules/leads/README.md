@@ -25,6 +25,7 @@ Public routes (no sign-in, any website may call them, rate-limited per visitor a
 | `GET /api/v1/public/eazbot?ndid&hid` | `/leadeazbot/get/dashboard` (the chatbot widget) |
 | `POST /api/v1/public/leads` | `/eazotel/addcontacts` (site contact forms, lead forms, the widget) |
 | `PATCH /api/v1/public/leads/:guestId` | `/eazotel/edit-lead` (the widget after each answer) |
+| `POST /api/v1/public/careers` | `/career/create` (site careers forms; saved in `Careers`, the hotel is emailed, same person + same job refused with 409 `APPLICATION_EXISTS`) |
 
 A public lead names its account by `ndid` (+ `hid`, else the first property) or by the website's
 `domain`, as sites always sent. It is handed to gian once: when it is made with a name and a
