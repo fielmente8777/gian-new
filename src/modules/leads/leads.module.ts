@@ -12,6 +12,7 @@ import { ContactsService } from "./services/contacts.service.js";
 import { EnquiriesService } from "./services/enquiries.service.js";
 import { GianLeadNotifier } from "./services/gian-lead-notifier.js";
 import { LeadToolsService } from "./services/lead-tools.service.js";
+import { PublicLeadsService } from "./services/public-leads.service.js";
 import type { LeadNotifier, LeadsStore } from "./types/leads.types.js";
 
 export interface LeadsModuleDeps {
@@ -33,13 +34,18 @@ export class LeadsModule implements AppModule {
   constructor({ config, logger, auth, overrides = {} }: LeadsModuleDeps) {
     const store = overrides.store ?? new LeadsRepository();
     const notifier = overrides.notifier ?? new GianLeadNotifier(config.LEADS_GIAN_AUTOREPLY_URL, logger);
+    const enquiries = new EnquiriesService(store, notifier, config, logger, overrides.now);
     const controller = new LeadsController(
-      new EnquiriesService(store, notifier, config, logger, overrides.now),
+      enquiries,
       new LeadToolsService(store, config, logger, overrides.now),
       new ContactsService(store, overrides.now),
+      new PublicLeadsService(store, enquiries, notifier, logger, overrides.now),
     );
     // a person saving things by hand; plenty, but stops a runaway script
     const writeLimit = RateLimiter.create({ windowMs: 60_000, limit: 60 });
-    this.router = new LeadsRoutes(controller, auth, writeLimit).router;
+    // per visitor address: the widget loads its bot once a page; a visitor answers a few questions
+    const publicReadLimit = RateLimiter.create({ windowMs: 60_000, limit: 120 });
+    const publicWriteLimit = RateLimiter.create({ windowMs: 60_000, limit: 30 });
+    this.router = new LeadsRoutes(controller, auth, writeLimit, publicReadLimit, publicWriteLimit).router;
   }
 }

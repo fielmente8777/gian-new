@@ -144,3 +144,57 @@ export class EazbotDto extends BaseDto {
     chat_flow: z.array(z.record(z.string(), z.unknown())).max(40).optional(),
   });
 }
+
+// ---------- public (hotel websites, chatbot widget) ----------
+
+/** lenient: websites send all sorts of values, and nexon never refused a lead for them */
+const loose = (max: number) =>
+  z
+    .union([z.string(), z.number()])
+    .nullish()
+    .transform((value) => (value === null || value === undefined ? null : String(value).trim().slice(0, max) || null));
+
+export class PublicEazbotQueryDto extends BaseDto {
+  static override readonly schema = z.object({ ndid: z.string().trim().min(1).max(64), hid });
+}
+
+export class PublicLeadDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      ndid: loose(64).meta({ description: "the account (the chatbot widget sends ndid + hid)" }),
+      hid: loose(32),
+      domain: loose(120).meta({ description: "or the website's Eazotel domain (Zucks_profile.domain), as sites send it" }),
+      name: loose(200),
+      phone: loose(40),
+      email: loose(200),
+      subject: loose(300),
+      message: loose(5000),
+      checkIn: loose(40),
+      checkOut: loose(40),
+      guests: loose(20),
+      source: loose(60).meta({ description: "webform, eazbot, landing page ... (mapped like nexon)" }),
+      sourceUrl: loose(1000),
+      location: z.unknown().optional(),
+      status: loose(40),
+    })
+    .refine((lead) => lead.ndid || lead.domain, { message: "Send ndid or domain", path: ["domain"] })
+    .refine((lead) => lead.name || lead.phone || lead.email, { message: "Send a name, phone or email", path: ["name"] });
+}
+
+export class PublicLeadChangesDto extends BaseDto {
+  static override readonly schema = z.object({
+    name: loose(200).optional(),
+    phone: loose(40).optional(),
+    email: loose(200).optional(),
+    subject: loose(300).optional(),
+    message: loose(5000).optional(),
+    checkIn: loose(40).optional(),
+    checkOut: loose(40).optional(),
+    guests: loose(20).optional(),
+    status: loose(40).optional(),
+  });
+}
+
+export class GuestIdParamsDto extends BaseDto {
+  static override readonly schema = z.object({ guestId: z.string().trim().min(8).max(64) });
+}

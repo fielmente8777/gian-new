@@ -10,6 +10,7 @@ import {
   docSchema,
   EazbotDto,
   FormIdParamsDto,
+  GuestIdParamsDto,
   HidQueryDto,
   IdParamsDto,
   LeadFormChangesDto,
@@ -17,6 +18,9 @@ import {
   NewEnquiryDto,
   NewLeadFormDto,
   newEnquirySchema,
+  PublicEazbotQueryDto,
+  PublicLeadChangesDto,
+  PublicLeadDto,
   ServiceRequestDto,
 } from "../dtos/leads.dto.js";
 
@@ -25,7 +29,13 @@ const WRITE = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED" };
 
 /** The dashboard's leads, lead forms, chatbot, contacts and job applications (were nexon's). */
 export class LeadsRoutes extends BaseRoutes {
-  constructor(c: LeadsController, auth: AuthenticateMiddleware, writeLimit: RequestHandler) {
+  constructor(
+    c: LeadsController,
+    auth: AuthenticateMiddleware,
+    writeLimit: RequestHandler,
+    publicReadLimit: RequestHandler,
+    publicWriteLimit: RequestHandler,
+  ) {
     super("/", { tag: "Leads" });
     const signedIn = auth.require();
 
@@ -227,6 +237,50 @@ export class LeadsRoutes extends BaseRoutes {
       },
       signedIn,
       c.applications,
+    );
+
+    // ---- public: hotel websites and the chatbot widget (no sign-in, any website) ----
+    this.get(
+      "/public/eazbot",
+      {
+        summary: "A property's published chatbot, for the website widget; null when it has none",
+        description: "Replaces nexon /leadeazbot/get/dashboard. time_interval is in seconds.",
+        query: PublicEazbotQueryDto,
+        response: { schema: docSchema.nullable() },
+      },
+      publicReadLimit,
+      c.publicEazbot,
+    );
+    this.post(
+      "/public/leads",
+      {
+        summary: "A lead from a hotel's website (contact form, lead form, chatbot)",
+        description:
+          "Replaces nexon /eazotel/addcontacts. The account comes from ndid (+ hid) or the website's domain. Saved in " +
+          "nexon's ContactUs shape, added to Contacts (name + email + phone), and handed to gian for the WhatsApp " +
+          "auto-reply and the hotel's alerts when it has a name and a phone. `id` is the lead's guest_id: the " +
+          "chatbot widget updates the lead with it.",
+        body: PublicLeadDto,
+        response: { status: 201, schema: z.object({ id: z.string() }) },
+        errors: { 404: "LEAD_ACCOUNT_NOT_FOUND" },
+      },
+      publicWriteLimit,
+      c.publicCreateLead,
+    );
+    this.patch(
+      "/public/leads/:guestId",
+      {
+        summary: "Update a website lead (the chatbot widget, after each answer)",
+        description:
+          "Replaces nexon /eazotel/edit-lead. Only the fields sent change. Once the lead has a phone and an email it is " +
+          "handed to gian (once).",
+        params: GuestIdParamsDto,
+        body: PublicLeadChangesDto,
+        response: { schema: z.object({ id: z.string() }) },
+        errors: { 404: "LEAD_NOT_FOUND" },
+      },
+      publicWriteLimit,
+      c.publicUpdateLead,
     );
   }
 }

@@ -34,6 +34,10 @@ export interface LeadsStore {
   /** the property of each enquiry id of the account that exists */
   enquiryHids(ndid: string, ids: string[]): Promise<{ id: string; hid: string | null }[]>;
   deleteEnquiries(ndid: string, ids: string[]): Promise<number>;
+  /** a lead found by its guest_id (the chatbot widget keeps it while the visitor answers) */
+  enquiryByGuestId(guestId: string): Promise<Doc | null>;
+  updateEnquiryByGuestId(guestId: string, set: Doc): Promise<boolean>;
+  updateContactByGuestId(guestId: string, set: Doc): Promise<void>;
 
   insertContact(doc: Doc): Promise<string>;
   updateContact(ndid: string, id: string, set: Doc): Promise<boolean>;

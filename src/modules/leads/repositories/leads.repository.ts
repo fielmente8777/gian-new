@@ -68,6 +68,18 @@ export class LeadsRepository implements LeadsStore {
     return (await this.col("ContactUs").deleteMany({ ndid, _id: { $in: objectIds(ids) } })).deletedCount;
   }
 
+  async enquiryByGuestId(guestId: string): Promise<Doc | null> {
+    return this.col("ContactUs").findOne({ guest_id: guestId }, { projection: { chats: 0, request_metadata: 0 } });
+  }
+
+  async updateEnquiryByGuestId(guestId: string, set: Doc): Promise<boolean> {
+    return (await this.col("ContactUs").updateOne({ guest_id: guestId }, { $set: set })).matchedCount === 1;
+  }
+
+  async updateContactByGuestId(guestId: string, set: Doc): Promise<void> {
+    await this.col("Contact").updateOne({ guest_id: guestId }, { $set: set });
+  }
+
   async insertContact(doc: Doc): Promise<string> {
     return String((await this.col("Contact").insertOne({ ...doc })).insertedId);
   }

@@ -8,6 +8,7 @@ import type { LeadsConfig } from "../config/leads.config.js";
 import { ContactsService } from "../services/contacts.service.js";
 import { EnquiriesService, type NewEnquiryInput } from "../services/enquiries.service.js";
 import { LeadToolsService } from "../services/lead-tools.service.js";
+import { PublicLeadsService, type PublicLeadInput } from "../services/public-leads.service.js";
 import { LeadValues } from "../services/lead-values.js";
 import type { Doc, LeadNotifier, LeadsProfile, LeadsStore } from "../types/leads.types.js";
 
@@ -46,6 +47,18 @@ class MemoryStore implements LeadsStore {
     const before = this.contactUs.length;
     this.contactUs = this.contactUs.filter((d) => !(d.ndid === ndid && ids.includes(String(d._id))));
     return before - this.contactUs.length;
+  }
+  async enquiryByGuestId(guestId: string) {
+    return this.contactUs.find((d) => d.guest_id === guestId) ?? null;
+  }
+  async updateEnquiryByGuestId(guestId: string, set: Doc) {
+    const d = this.contactUs.find((x) => x.guest_id === guestId);
+    if (d) Object.assign(d, set);
+    return Boolean(d);
+  }
+  async updateContactByGuestId(guestId: string, set: Doc) {
+    const c = this.contacts.find((x) => x.guest_id === guestId);
+    if (c) Object.assign(c, set);
   }
   async insertContact(doc: Doc) {
     const _id = this.nextId();
@@ -136,10 +149,12 @@ const request = { ip: "1.2.3.4", userAgent: "test", referer: null, origin: "http
 function setup() {
   const store = new MemoryStore();
   const notifier = new RecordingNotifier();
+  const enquiries = new EnquiriesService(store, notifier, config, logger, now);
   return {
     store,
     notifier,
-    enquiries: new EnquiriesService(store, notifier, config, logger, now),
+    enquiries,
+    publicLeads: new PublicLeadsService(store, enquiries, notifier, logger, now),
     tools: new LeadToolsService(store, config, logger, now),
     contacts: new ContactsService(store, now),
   };
@@ -315,5 +330,66 @@ describe("contacts and careers", () => {
     await contacts.remove(owner, id);
     assert.equal(store.contacts.length, 0);
     assert.deepEqual((await contacts.applications(owner)).map((a) => a._id), ["c1"]);
+  });
+});
+
+describe("public: hotel websites and the chatbot widget", () => {
+  const site = (fields: Partial<PublicLeadInput> = {}): PublicLeadInput => ({
+    ndid: null, hid: null, domain: "radiance", name: "Kiran", phone: "9876543210", email: "k@guest.test", subject: "Stay",
+    message: "Need 2 rooms", checkIn: "20/12/2026", checkOut: "22/12/2026", guests: "2", source: "Landing Page",
+    sourceUrl: "https://radiance.test/contact", location: { city: "Goa" }, status: null, ...fields,
+  });
+
+  it("a site form lead: by domain, first property, nexon's shape, contact, handed to gian once", async () => {
+    const { store, notifier, publicLeads } = setup();
+    const { id } = await publicLeads.create(site(), request);
+    const saved = store.contactUs[0]!;
+    assert.equal(saved.guest_id, id);
+    assert.equal(saved.ndid, "n1");
+    assert.equal(saved.hId, "h1");
+    assert.equal(saved.created_from, "webform");
+    assert.equal(saved.Contact, "+919876543210");
+    assert.equal(saved.source_url, "https://radiance.test/contact");
+    assert.deepEqual(saved.location, { city: "Goa" });
+    assert.equal(saved.number_of_guest, "2");
+    assert.equal(saved.status, "Open");
+    assert.equal(saved.sentNotification, true);
+    assert.equal(store.contacts.length, 1);
+    assert.equal(notifier.sent.length, 1);
+    assert.equal(notifier.sent[0]!.sourceUrl, "https://radiance.test/contact");
+  });
+
+  it("the widget: by ndid + hid, then updates; gian hears once, when phone and email are there", async () => {
+    const { store, notifier, publicLeads } = setup();
+    const { id } = await publicLeads.create(site({ domain: null, ndid: "n1", hid: "h2", phone: null, email: null, source: "Eazobot" }), request);
+    assert.equal(store.contactUs[0]!.hId, "h2");
+    assert.equal(store.contactUs[0]!.created_from, "eazbot");
+    assert.equal(store.contactUs[0]!.sentNotification, false);
+    assert.equal(notifier.sent.length, 0);
+
+    await publicLeads.update(id, { phone: "98765 43210" });
+    assert.equal(notifier.sent.length, 0);
+    await publicLeads.update(id, { email: "k@guest.test", status: "Hot" });
+    assert.equal(notifier.sent.length, 1);
+    assert.equal(notifier.sent[0]!.source, "eazbot");
+    assert.equal(store.contactUs[0]!.status, "Hot");
+    assert.equal(store.contactUs[0]!.sentNotification, true);
+    await publicLeads.update(id, { message: "late answer" });
+    assert.equal(notifier.sent.length, 1);
+    await assert.rejects(publicLeads.update("no-such-guest", {}), { code: "LEAD_NOT_FOUND" });
+  });
+
+  it("an unknown website or account is refused; a wrong hid falls back to the first property", async () => {
+    const { store, publicLeads } = setup();
+    await assert.rejects(publicLeads.create(site({ domain: "nobody" }), request), { code: "LEAD_ACCOUNT_NOT_FOUND" });
+    await publicLeads.create(site({ hid: "not-theirs" }), request);
+    assert.equal(store.contactUs[0]!.hId, "h1");
+  });
+
+  it("the widget's bot: seconds, null when there is none", async () => {
+    const { store, publicLeads } = setup();
+    store.bots.push({ ndid: "n1", hid: "h1", bot_name: "Aria", time_interval: 40_000 });
+    assert.equal((await publicLeads.eazbot("n1", "h1"))?.time_interval, 40);
+    assert.equal(await publicLeads.eazbot("n1", "h2"), null);
   });
 });
