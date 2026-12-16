@@ -310,7 +310,11 @@ describe("/api/v1/google (Google Analytics and Search Console)", () => {
   it("Search Console: only the hotel's own website, even when the Google login can read others", async () => {
     const save = (domain: string) => call("PUT", "/search-console", "owner@lake.test", { hid: "11111111", domain });
     assert.deepEqual(await code(await save("rival.test")), [422, "SEARCH_CONSOLE_SITE_NOT_YOURS"]);
+    const refused = await json(await save("rival.test"));
+    assert.match(refused.error.message, /Enter lake\.test/);
     assert.equal(sites.rows.size, 0);
+    // a pasted page link is the same site
+    assert.equal((await save("https://www.lake.test/rooms?utm=x")).status, 200);
     assert.equal((await save("https://www.lake.test/")).status, 200);
     assert.equal(sites.rows.get("100")?.siteUrl, "sc-domain:lake.test");
   });

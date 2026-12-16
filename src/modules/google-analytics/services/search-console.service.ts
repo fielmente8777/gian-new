@@ -55,10 +55,14 @@ export class SearchConsoleService {
     const key = await this.access.write(ctx, hid);
     const { connection } = await this.connected(ctx, hid);
     const wanted = SearchConsoleService.bare(domain);
-    const own = [...(await this.measuredHosts(connection)), await this.profileDomain(key)];
-    if (!own.includes(wanted)) throw new SiteNotYoursError();
+    // profile "domains" are mostly bare names ("makland"); only a real host counts
+    const own = [...new Set([...(await this.measuredHosts(connection)), await this.profileDomain(key)])].filter((host) =>
+      host.includes("."),
+    );
+    // the measured site itself, or a part of it ("blog.hotel.com" when Analytics measures hotel.com)
+    if (!own.some((host) => wanted === host || wanted.endsWith(`.${host}`))) throw new SiteNotYoursError(wanted, own);
     const found = SearchConsoleService.match(await this.googleSites(connection), wanted, type);
-    if (!found) throw new SiteNotFoundError(wanted);
+    if (!found) throw new SiteNotFoundError(wanted, connection.email);
     const site = { ...found, email: connection.email };
     await this.sites.save(connection.propertyId, hid, site, { autoDetected: false });
     return SearchConsoleService.view(site);
@@ -111,7 +115,7 @@ export class SearchConsoleService {
     const rows = await this.cache.get(["hosts", email, propertyId], () =>
       this.google.use(email, (api, token) =>
         api.reports(token, propertyId, { startDate: "90daysAgo", endDate: "today" }, [
-          { dimensions: ["hostName"], metrics: ["screenPageViews"], limit: 5 },
+          { dimensions: ["hostName"], metrics: ["screenPageViews"], limit: 10 },
         ]),
       ),
     );
@@ -144,9 +148,11 @@ export class SearchConsoleService {
       .trim()
       .toLowerCase()
       .replace(/^sc-domain:/, "")
-      .replace(/^https?:\/\//, "")
+      .replace(/^[a-z]+:\/\//, "")
+      // a pasted link: drop the page, query and port ("hotel.com/rooms?x=1" -> "hotel.com")
+      .replace(/[/?#:].*$/, "")
       .replace(/^www\./, "")
-      .replace(/\/+$/, "");
+      .replace(/\.+$/, "");
   }
 
   /** Search Console only takes real dates; "today" is today in India. */
