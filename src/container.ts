@@ -244,7 +244,7 @@ export class Container {
       },
     });
     const accounts = new AccountsModule({ config: config.accounts, logger: this.logger, auth: auth.authenticate });
-    const leads = new LeadsModule({ config: config.leads, logger: this.logger, auth: auth.authenticate });
+    const leads = new LeadsModule({ config: config.leads, logger: this.logger, auth: auth.authenticate, mailer });
     const team = new TeamModule({
       config: config.team,
       logger: this.logger,
