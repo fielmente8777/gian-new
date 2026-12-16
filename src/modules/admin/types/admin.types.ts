@@ -142,6 +142,10 @@ export const ADMIN_AUDIT_ACTIONS = [
   "trade_directory.access_categories_changed",
   "trade_directory.outreach_cancelled",
   "email_checks.settings_changed",
+  "app_asset.added",
+  "app_asset.file_replaced",
+  "app_asset.updated",
+  "app_asset.deleted",
   "client.products_changed",
   "booking_engine.listing_changed",
 ] as const;
