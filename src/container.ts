@@ -335,6 +335,7 @@ export class Container {
       profiles: profiles.port,
       users: users.port,
       clientAccounts: auth.clientAccountTokens,
+      hotelAuth: auth.authenticate,
       serviceControl: { store: clientServices.port, enforcer: clientServices.enforcer },
       subscriptions: subscriptions.port,
       clientArchive: clientArchive.port,
