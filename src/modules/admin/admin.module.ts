@@ -75,6 +75,8 @@ import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.rout
 import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
 import { AdminAuthRoutes } from "./routes/admin-auth.routes.js";
 import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
+import { AdminDashboardSwitchRoutes } from "./routes/admin-dashboard-switch.routes.js";
+import type { AuthenticateMiddleware } from "../auth/index.js";
 import { AdminBusinessCategoriesRoutes } from "./routes/admin-business-categories.routes.js";
 import { AdminClientIntegrationsRoutes } from "./routes/admin-client-integrations.routes.js";
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
@@ -133,6 +135,8 @@ export interface AdminModuleDeps {
   >;
   /** signs the hotel-dashboard token when staff open a client account (auth module) */
   clientAccounts: ClientAccountIssuer;
+  /** the hotel login's middleware, for the dashboard account switcher; its routes are left out when absent (tests) */
+  hotelAuth?: AuthenticateMiddleware;
   /** the switches and the enforcer (client-services module) */
   serviceControl: ServiceControl;
   subscriptions: SubscriptionsPort;
@@ -202,6 +206,7 @@ export class AdminModule implements AppModule {
       profiles,
       users,
       clientAccounts,
+      hotelAuth,
       serviceControl,
       subscriptions,
       clientArchive,
@@ -288,6 +293,12 @@ export class AdminModule implements AppModule {
     );
     const bulkClients = new AdminBulkClientsService(clients, subscriptionsAdmin, clientTrash, audit);
 
+    const clientsController = new AdminClientsController(
+      clients,
+      bulkClients,
+      new AdminClientContactsService(clients, users, hotelNotifications, reportSettings, audit, subscriptions),
+    );
+
     this.router = new AdminRoutes(
       new AdminAuthRoutes(
         new AdminAuthController(auth, sessions, new AdminRefreshCookie(authConfig, config)),
@@ -295,14 +306,8 @@ export class AdminModule implements AppModule {
         loginLimit,
       ),
       new AdminTeamRoutes(new AdminTeamController(team), this.authenticate),
-      new AdminClientsRoutes(
-        new AdminClientsController(
-          clients,
-          bulkClients,
-          new AdminClientContactsService(clients, users, hotelNotifications, reportSettings, audit, subscriptions),
-        ),
-        this.authenticate,
-      ),
+      new AdminClientsRoutes(clientsController, this.authenticate),
+      ...(hotelAuth ? [new AdminDashboardSwitchRoutes(clientsController, hotelAuth, this.authenticate)] : []),
       ...(hotelTeam
         ? [
             new AdminClientTeamRoutes(
