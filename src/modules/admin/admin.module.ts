@@ -76,6 +76,7 @@ import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
 import { AdminAuthRoutes } from "./routes/admin-auth.routes.js";
 import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
 import { AdminDashboardSwitchRoutes } from "./routes/admin-dashboard-switch.routes.js";
+import { AdminDashboardSwitchController } from "./controllers/admin-dashboard-switch.controller.js";
 import type { AuthenticateMiddleware } from "../auth/index.js";
 import { AdminBusinessCategoriesRoutes } from "./routes/admin-business-categories.routes.js";
 import { AdminClientIntegrationsRoutes } from "./routes/admin-client-integrations.routes.js";
@@ -307,7 +308,7 @@ export class AdminModule implements AppModule {
       ),
       new AdminTeamRoutes(new AdminTeamController(team), this.authenticate),
       new AdminClientsRoutes(clientsController, this.authenticate),
-      ...(hotelAuth ? [new AdminDashboardSwitchRoutes(clientsController, hotelAuth, this.authenticate)] : []),
+      ...(hotelAuth ? [new AdminDashboardSwitchRoutes(clientsController, new AdminDashboardSwitchController(clients, subscriptions), hotelAuth, this.authenticate)] : []),
       ...(hotelTeam
         ? [
             new AdminClientTeamRoutes(

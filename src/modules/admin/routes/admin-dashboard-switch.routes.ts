@@ -1,7 +1,8 @@
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { AdminClientsController } from "../controllers/admin-clients.controller.js";
-import { clientPageSchema, ClientListQueryDto, ClientParamsDto, openedAccountSchema } from "../dtos/admin-clients.dto.js";
+import type { AdminDashboardSwitchController } from "../controllers/admin-dashboard-switch.controller.js";
+import { switchPageSchema, ClientListQueryDto, ClientParamsDto, openedAccountSchema } from "../dtos/admin-clients.dto.js";
 import type { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 
 /**
@@ -12,7 +13,7 @@ import type { AdminAuthenticateMiddleware } from "../middlewares/admin-authentic
  * /admin/switch-account (which checked nothing).
  */
 export class AdminDashboardSwitchRoutes extends BaseRoutes {
-  constructor(c: AdminClientsController, hotelAuth: AuthenticateMiddleware, admin: AdminAuthenticateMiddleware) {
+  constructor(c: AdminClientsController, s: AdminDashboardSwitchController, hotelAuth: AuthenticateMiddleware, admin: AdminAuthenticateMiddleware) {
     super("/admin/dashboard-switch", { tag: "Admin clients" });
     const staff = [hotelAuth.require(), admin.requireStaffSignIn("clients.open_account")];
 
@@ -24,10 +25,10 @@ export class AdminDashboardSwitchRoutes extends BaseRoutes {
           "Hotel dashboard sign-in. Every word of `search` must match the hotel name, domain, hotel email or a login " +
           "email, in any order; an exact ndid also matches. Ordered by ndid; page with `after`=`nextCursor`.",
         query: ClientListQueryDto,
-        response: { schema: clientPageSchema },
+        response: { schema: switchPageSchema },
       },
       ...staff,
-      c.list,
+      s.list,
     );
     this.post(
       "/clients/:ndid/open",
