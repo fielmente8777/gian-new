@@ -39,15 +39,23 @@ export class SearchConsoleNotSetUpError extends ConflictError {
 }
 
 export class SiteNotYoursError extends UnprocessableError {
-  constructor() {
-    super("This isn't the website your Google Analytics property measures", { code: "SEARCH_CONSOLE_SITE_NOT_YOURS" });
+  /** `own`: the websites Google Analytics saw on this property, which are accepted. */
+  constructor(wanted: string, own: string[]) {
+    super(
+      own.length
+        ? `${wanted} isn't a website your Google Analytics property has recorded visits on. Enter ${
+            own.length === 1 ? own[0] : `one of: ${own.join(", ")}`
+          }.`
+        : `Google Analytics hasn't recorded any visits on your website in the last 90 days, so we can't confirm ${wanted} is yours. Check the Analytics tag is on your website, then try again after a day of visits.`,
+      { code: "SEARCH_CONSOLE_SITE_NOT_YOURS" },
+    );
   }
 }
 
 export class SiteNotFoundError extends UnprocessableError {
-  constructor(domain: string) {
+  constructor(domain: string, email: string) {
     super(
-      `The connected Google account has no access to ${domain} in Search Console. Add it there as a user, then save again.`,
+      `${email} can't see ${domain} in Google Search Console. In Search Console, open ${domain} → Settings → Users and permissions, add ${email}, then save again.`,
       { code: "SEARCH_CONSOLE_SITE_NOT_FOUND" },
     );
   }
