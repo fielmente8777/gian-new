@@ -1,4 +1,5 @@
 import type { Config } from "./config/index.js";
+import { AppUsageClient } from "./integrations/google-analytics/app-usage.client.js";
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
@@ -28,6 +29,7 @@ import { FrontDeskModule } from "./modules/front-desk/index.js";
 import { HotelBookingModule } from "./modules/hotel-booking/index.js";
 import { WebsiteModule } from "./modules/website/index.js";
 import { MediaModule } from "./modules/media/index.js";
+import { AppAssetsModule } from "./modules/app-assets/index.js";
 import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule } from "./modules/team/index.js";
@@ -122,6 +124,8 @@ export class Container {
     const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
     // photo uploads to S3 (media.eazotel.com)
     const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
+    // the mobile app's pictures and icons (staff upload them; the app reads the public list)
+    const appAssets = new AppAssetsModule({ config: config.aws, logger: this.logger });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,
@@ -330,6 +334,7 @@ export class Container {
       publicUrl: config.app.PUBLIC_URL,
       corsOrigins: config.app.CORS_ORIGINS,
     });
+    const { APP_USAGE_GA_PROPERTY_ID, APP_USAGE_SERVICE_ACCOUNT } = config.appUsage;
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -351,6 +356,11 @@ export class Container {
       googleAds: googleAds.staff,
       integrations: integrations.port,
       businessCategories: businessCategories.port,
+      appAssets: appAssets.port,
+      appUsage:
+        APP_USAGE_GA_PROPERTY_ID && APP_USAGE_SERVICE_ACCOUNT
+          ? new AppUsageClient(APP_USAGE_GA_PROPERTY_ID, APP_USAGE_SERVICE_ACCOUNT)
+          : null,
       reminders: reminders.port,
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
@@ -377,6 +387,7 @@ export class Container {
       frontDesk,
       website,
       media,
+      appAssets,
       billing,
       reminders,
       aiCredits,
