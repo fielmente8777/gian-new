@@ -28,7 +28,7 @@ export interface ProfileRecord {
   properties: PropertyRecord[];
 }
 
-export type EditableProfileField = "hotelDescription" | "hotelEmail" | "hotelPhone" | "marketingEmail";
+export type EditableProfileField = "hotelName" | "hotelDescription" | "hotelEmail" | "hotelPhone" | "marketingEmail";
 export type EditablePropertyField = "name" | "city" | "state" | "country" | "pinCode";
 
 export interface ProfileChanges {

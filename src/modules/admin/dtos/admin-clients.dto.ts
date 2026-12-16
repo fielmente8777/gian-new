@@ -70,6 +70,13 @@ const propertyChanges = z.object({
 export class UpdateClientDto extends BaseDto {
   static override readonly schema = z
     .object({
+      hotelName: z
+        .string()
+        .trim()
+        .min(2, "Enter the hotel name")
+        .max(120)
+        .optional()
+        .meta({ description: "the account's name; also renames its booking engine records" }),
       hotelDescription: optionalText(2000),
       hotelEmail: optionalEmail,
       hotelPhone: optionalText(30),

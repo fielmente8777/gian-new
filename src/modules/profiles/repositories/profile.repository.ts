@@ -1,4 +1,4 @@
-import type { FilterQuery } from "mongoose";
+import mongoose, { type FilterQuery } from "mongoose";
 
 import { ProfileModel, type ProfileDocument, type PropertyDocument } from "../models/profile.model.js";
 import type {
@@ -111,6 +111,13 @@ export class ProfileRepository {
     )
       .lean<ProfileDocument>()
       .exec();
+    // nexon's booking engine finds the profile by BookingEngineData.Details.HotelName, so a
+    // renamed account renames its engine records too, or that lookup stops matching
+    if (doc && typeof profile.hotelName === "string" && profile.hotelName) {
+      await mongoose.connection
+        .collection("BookingEngineData")
+        .updateMany({ ndid: doc.ndid ?? ndid }, { $set: { "Details.HotelName": profile.hotelName } });
+    }
     return doc ? this.toRecord(doc) : null;
   }
 
