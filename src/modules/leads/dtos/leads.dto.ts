@@ -181,6 +181,33 @@ export class PublicLeadDto extends BaseDto {
     .refine((lead) => lead.name || lead.phone || lead.email, { message: "Send a name, phone or email", path: ["name"] });
 }
 
+export class PublicApplicationDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      ndid: loose(64).meta({ description: "the account" }),
+      hid: loose(32),
+      domain: loose(120).meta({ description: "or the website's Eazotel domain (Zucks_profile.domain), as sites send it" }),
+      name: loose(200),
+      email: loose(200),
+      phone: loose(40),
+      jobTitle: loose(200),
+      linkedin: loose(500),
+      resumeUrl: loose(1000).meta({ description: "a link to the resume (Google Drive and the like)" }),
+      experience: loose(500),
+      skills: loose(1000),
+      portfolio: loose(500),
+      coverLetter: loose(5000),
+      address: loose(500),
+      expectedSalary: loose(100),
+      availability: loose(200),
+      github: loose(500),
+      sourceUrl: loose(1000),
+    })
+    .refine((app) => app.ndid || app.domain, { message: "Send ndid or domain", path: ["domain"] })
+    .refine((app) => app.name, { message: "Send the applicant's name", path: ["name"] })
+    .refine((app) => app.email || app.phone, { message: "Send an email or phone", path: ["email"] });
+}
+
 export class PublicLeadChangesDto extends BaseDto {
   static override readonly schema = z.object({
     name: loose(200).optional(),

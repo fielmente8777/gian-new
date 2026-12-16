@@ -18,6 +18,7 @@ import {
   NewEnquiryDto,
   NewLeadFormDto,
   newEnquirySchema,
+  PublicApplicationDto,
   PublicEazbotQueryDto,
   PublicLeadChangesDto,
   PublicLeadDto,
@@ -281,6 +282,21 @@ export class LeadsRoutes extends BaseRoutes {
       },
       publicWriteLimit,
       c.publicUpdateLead,
+    );
+    this.post(
+      "/public/careers",
+      {
+        summary: "A job application from a hotel's website careers form",
+        description:
+          "Replaces nexon /career/create. The account comes from ndid or the website's domain. Saved in nexon's Careers " +
+          "shape (the dashboard's Human resources pages), and the hotel is emailed the applicant's details. The same " +
+          "email or phone applying again for the same job is refused.",
+        body: PublicApplicationDto,
+        response: { status: 201, schema: z.object({ id: z.string() }) },
+        errors: { 404: "LEAD_ACCOUNT_NOT_FOUND", 409: "APPLICATION_EXISTS" },
+      },
+      publicWriteLimit,
+      c.publicApply,
     );
   }
 }

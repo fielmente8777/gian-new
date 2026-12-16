@@ -57,6 +57,25 @@ export interface LeadsStore {
 
   /** Careers: job applications sent from the hotel's website */
   applications(ndid: string): Promise<Doc[]>;
+  /** the same person already applied for the same job at this account (same email or phone) */
+  applicationExists(ndid: string, who: { email: string | null; phone: string | null; jobTitle: string }): Promise<boolean>;
+  insertApplication(doc: Doc): Promise<string>;
+}
+
+/** A new job application, as the hotel is told about it. */
+export interface NewApplication {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  jobTitle: string;
+  linkedin: string | null;
+  resumeUrl: string | null;
+  coverLetter: string | null;
+}
+
+/** Tells the hotel about a new job application (email). */
+export interface ApplicationNotifier {
+  newApplication(account: LeadsProfile, application: NewApplication): Promise<void>;
 }
 
 /** What a new lead is sent to gian for (auto-reply and alerts); fire and forget. */
