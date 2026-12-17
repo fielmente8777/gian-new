@@ -73,6 +73,13 @@ describe("view-only access policy", () => {
       assert.equal(decide("app", "GET", path).allowed, false, path);
     }
     assert.equal(decide("app", "POST", "/api/v1/google-ads/sync").allowed, false);
+    // the booking pages moved from nexon: read, never changed
+    for (const path of ["/api/v1/booking-desk/calendar", "/api/v1/booking-desk/bookings", "/api/v1/booking-desk/payments", "/api/v1/rooms", "/api/v1/front-desk/bookings"]) {
+      assert.deepEqual(decide("app", "GET", path), { allowed: true }, path);
+    }
+    assert.equal(decide("app", "PATCH", "/api/v1/booking-desk/prices").allowed, false);
+    assert.equal(decide("app", "POST", "/api/v1/booking-desk/bookings").allowed, false);
+    assert.equal(decide("app", "GET", "/api/v1/booking-deskx").allowed, false);
     // Google Analytics and Search Console: the numbers, never the sign-in or the property list
     assert.deepEqual(decide("app", "GET", "/api/v1/google/analytics/overview"), { allowed: true });
     assert.deepEqual(decide("app", "GET", "/api/v1/google/analytics/connection"), { allowed: true });
