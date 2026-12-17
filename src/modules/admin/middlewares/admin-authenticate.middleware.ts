@@ -2,7 +2,7 @@ import type { Request, RequestHandler } from "express";
 
 import { RouteDocs } from "../../../shared/docs/route-doc.js";
 import { UnauthorizedError } from "../../../shared/errors/http-errors.js";
-import { MissingTokenError } from "../../auth/index.js";
+import { AuthContext, MissingTokenError } from "../../auth/index.js";
 import type { AdminPermission } from "../constants/admin-permissions.js";
 import { AdminNotAllowedError, AdminPermissionDeniedError } from "../errors/admin.errors.js";
 import { AdminPermissions } from "../services/admin-permissions.service.js";
@@ -21,8 +21,30 @@ import "../types/admin.types.js";
 export class AdminAuthenticateMiddleware {
   constructor(
     private readonly tokens: AdminTokenService,
-    private readonly admins: Pick<AdminUserStore, "findById">,
+    private readonly admins: Pick<AdminUserStore, "findById" | "findByEmail">,
   ) {}
+
+  /**
+   * For staff signed in to the HOTEL dashboard (after the hotel login's own `auth.require()`):
+   * a verified staff login (Google, staff email domain) that is also an active admin console
+   * user with `permission`. The admin record then drives scope and the audit log, exactly as
+   * in the console.
+   */
+  requireStaffSignIn(permission: AdminPermission): RequestHandler {
+    const handler: RequestHandler = async (req, _res, next) => {
+      const ctx = AuthContext.of(req);
+      if (!ctx.isStaff) throw new AdminNotAllowedError();
+      const admin = await this.admins.findByEmail(ctx.email.trim().toLowerCase());
+      if (!admin || admin.status !== "active") throw new AdminNotAllowedError();
+      if (!AdminPermissions.has(admin, permission)) throw new AdminPermissionDeniedError(permission);
+      req.admin = admin;
+      next();
+    };
+    return RouteDocs.describe(handler, {
+      permission,
+      errors: { 403: "ADMIN_NOT_ALLOWED (not staff, or not in the admin console team), PERMISSION_DENIED" },
+    });
+  }
 
   require(permission?: AdminPermission): RequestHandler {
     const handler: RequestHandler = async (req, _res, next) => {

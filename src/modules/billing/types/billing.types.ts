@@ -4,9 +4,16 @@ import type { PurchaseTerms } from "../../subscriptions/index.js";
 
 /** -1 means unlimited. */
 export interface PlanLimits {
+  /** full users the plan includes, the account holder (admin) counted */
   teamMembers: number;
   properties: number;
+  /**
+   * gian's own field (its Plan model requires it). Kept in step on save: aiCreditsPerUser ×
+   * teamMembers, so gian reads the credits of the users the plan includes.
+   */
   aiCreditsMonthly: number;
+  /** AI credits each full user brings per month (the included ones and every extra one) */
+  aiCreditsPerUser: number;
   maxLeadsPerMonth: number;
 }
 
@@ -46,6 +53,10 @@ export interface CataloguePlan {
   /** "Most popular" badge */
   featured: boolean;
   sortOrder: number;
+  /** per extra full user per month in rupees; null = the settings' seatPrice */
+  extraUserPrice: number | null;
+  /** per front-desk user per month in rupees; null = the settings' frontDeskSeatPrice, 0 = included */
+  frontDeskUserPrice: number | null;
   updatedAt: Date | null;
 }
 
@@ -57,6 +68,11 @@ export interface CatalogueApp {
   description: string;
   /** per month in rupees, before GST */
   price: number;
+  /**
+   * More `appAccess` keys this app turns on besides its own code, for an app sold as one that
+   * the dashboard knows as several: "Integrations" (code webhook) also turns on wordpress_webhook.
+   */
+  grants: string[];
   isActive: boolean;
   sortOrder: number;
 }
@@ -90,8 +106,10 @@ export interface InvoiceSeller {
 export interface BillingSettings {
   currency: string;
   gstPercent: number;
-  /** per extra team member per month, in rupees */
+  /** per extra full user per month, in rupees (a plan can set its own) */
   seatPrice: number;
+  /** per front-desk user per month, in rupees (a plan can set its own) */
+  frontDeskSeatPrice: number;
   cycles: BillingCycle[];
   trialDays: number;
   invoice: InvoiceSeller;
@@ -148,12 +166,15 @@ export interface PurchaseChoice {
   planId: string;
   cycleMonths: number;
   addonCodes: string[];
+  /** extra full users beyond the plan's */
   seats: number;
+  /** front-desk users; left out = 0 */
+  frontDeskSeats?: number;
   offerCode?: string | null;
 }
 
 export interface QuoteLine {
-  kind: "plan" | "addon" | "seats";
+  kind: "plan" | "addon" | "seats" | "front_desk";
   code: string;
   label: string;
   /** per month, in paise */
@@ -171,6 +192,9 @@ export interface Quote {
   includedApps: string[];
   addonCodes: string[];
   seats: number;
+  frontDeskSeats: number;
+  /** who the choice pays for, and the AI credits that come with them */
+  users: QuoteUsers;
   monthlyPaise: number;
   grossPaise: number;
   cycleDiscountPercent: number;
@@ -191,6 +215,23 @@ export interface Quote {
   periodEnd: Date;
   /** what each auto-renewal would charge (GST included, no offer, no credit) */
   renewalPaise: number;
+}
+
+/** -1 = unlimited (a custom plan). */
+export interface QuoteUsers {
+  /** full users the plan includes (the admin counted) */
+  included: number;
+  /** extra full users bought */
+  extra: number;
+  /** included + extra */
+  full: number;
+  frontDesk: number;
+  /** rupees per month for one more of each, after the plan's own price */
+  extraUserPrice: number;
+  frontDeskUserPrice: number;
+  aiCreditsPerUser: number;
+  /** aiCreditsPerUser × full */
+  aiCreditsMonthly: number;
 }
 
 export type PaymentStatus = "created" | "SUCCESS" | "FAILED";

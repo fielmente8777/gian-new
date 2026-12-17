@@ -62,4 +62,8 @@ export class TeamController extends BaseController {
     const { id } = req.validated?.params as TeamMemberIdParams;
     this.ok(res, await this.team.removeMember(req.auth!, id, req.ip));
   }
+
+  async seats(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.team.seats(req.auth!));
+  }
 }

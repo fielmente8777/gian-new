@@ -809,8 +809,15 @@ describe("admin clients", () => {
       assert.equal(auditLog.rows.length, 0);
     });
 
-    it("refuses the hotel name, a bad email, and an empty change", async () => {
-      assert.equal((await call("PATCH", `${CLIENTS}/aaa`, boss, { hotelName: "New" })).status, 400);
+    it("renames the hotel and logs the old and new name", async () => {
+      const res = await call("PATCH", `${CLIENTS}/aaa`, boss, { hotelName: "  Amaltas Grand  " });
+      assert.equal(res.status, 200);
+      assert.equal((await json(res)).data.hotelName, "Amaltas Grand");
+      assert.deepEqual(auditLog.rows[0]?.changes?.hotelName, { from: "Amaltas Resort", to: "Amaltas Grand" });
+    });
+
+    it("refuses an empty hotel name, a bad email, and an empty change", async () => {
+      assert.equal((await call("PATCH", `${CLIENTS}/aaa`, boss, { hotelName: " " })).status, 400);
       assert.equal((await call("PATCH", `${CLIENTS}/aaa`, boss, { hotelEmail: "not-an-email" })).status, 400);
       assert.equal((await call("PATCH", `${CLIENTS}/aaa`, boss, {})).status, 400);
       assert.equal((await profiles.findByNdid("aaa"))?.hotelName, "Amaltas Resort");

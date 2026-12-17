@@ -1,4 +1,4 @@
-import type { FilterQuery } from "mongoose";
+import mongoose, { type FilterQuery } from "mongoose";
 
 import { ProfileModel, type ProfileDocument, type PropertyDocument } from "../models/profile.model.js";
 import type {
@@ -27,8 +27,15 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
  * profiles may carry only one of them.
  */
 export class ProfileRepository {
-  async list({ limit, after, search, ndids, excludeNdids, orNdids }: ProfileSearch): Promise<ProfilePage> {
+  async list({ limit, after, search, ndids, excludeNdids, orNdids, businessCategory }: ProfileSearch): Promise<ProfilePage> {
     const conditions: FilterQuery<ProfileDocument>[] = [];
+    if (businessCategory) {
+      conditions.push(
+        businessCategory === "none"
+          ? { $or: [{ businessCategory: { $exists: false } }, { businessCategory: null }, { businessCategory: "" }] }
+          : { businessCategory },
+      );
+    }
     if (ndids) conditions.push(ProfileRepository.byNdids(ndids));
     if (excludeNdids?.length) conditions.push({ ndid: { $nin: excludeNdids } });
     if (after) conditions.push({ ndid: { $gt: after } });
@@ -104,7 +111,37 @@ export class ProfileRepository {
     )
       .lean<ProfileDocument>()
       .exec();
+    // nexon's booking engine finds the profile by BookingEngineData.Details.HotelName, so a
+    // renamed account renames its engine records too, or that lookup stops matching
+    if (doc && typeof profile.hotelName === "string" && profile.hotelName) {
+      await mongoose.connection
+        .collection("BookingEngineData")
+        .updateMany({ ndid: doc.ndid ?? ndid }, { $set: { "Details.HotelName": profile.hotelName } });
+    }
     return doc ? this.toRecord(doc) : null;
+  }
+
+  async setBusinessCategory(ndid: string, code: string | null): Promise<ProfileRecord | null> {
+    const doc = await ProfileModel.findOneAndUpdate(
+      ProfileRepository.byNdids([ndid]),
+      code ? { $set: { businessCategory: code } } : { $unset: { businessCategory: 1 } },
+      { returnDocument: "after" },
+    )
+      .lean<ProfileDocument>()
+      .exec();
+    return doc ? this.toRecord(doc) : null;
+  }
+
+  async countByBusinessCategory(): Promise<Record<string, number>> {
+    const rows = await ProfileModel.aggregate<{ _id: string | null; n: number }>([
+      { $group: { _id: { $ifNull: ["$businessCategory", null] }, n: { $sum: 1 } } },
+    ]).exec();
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      const code = typeof row._id === "string" && row._id ? row._id : "none";
+      counts[code] = (counts[code] ?? 0) + row.n;
+    }
+    return counts;
   }
 
   private static byNdids(ndids: string[]): FilterQuery<ProfileDocument> {
@@ -132,6 +169,7 @@ export class ProfileRepository {
           }
         : null,
       onboardedAt: onboardedAt(doc.onBoardinDate),
+      businessCategory: text(doc.businessCategory),
       properties: Object.entries(doc.hotels ?? {}).map(([hid, property]) => toProperty(hid, property ?? {})),
     };
   }

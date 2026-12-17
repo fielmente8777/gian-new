@@ -63,6 +63,46 @@ export class PageConnectionsRepository implements PageConnectionStore {
     );
   }
 
+  async unlinkProperty(property: PageLink): Promise<number> {
+    const result = await this.collection.updateMany(
+      { pages: { $elemMatch: { ndid: property.ndid, hid: property.hid } } },
+      { $set: { "pages.$[p].ndid": null, "pages.$[p].hid": null }, $currentDate: { updatedAt: true } },
+      { arrayFilters: [{ "p.ndid": property.ndid, "p.hid": property.hid }] },
+    );
+    return result.modifiedCount;
+  }
+
+  async deleteById(connectionId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(connectionId)) return;
+    await this.collection.deleteOne({ _id: new Types.ObjectId(connectionId) });
+  }
+
+  async saveSignIn(
+    ndid: string,
+    hid: string,
+    fields: { accountId: string; accountName: string | null; accountEmail: string | null; longLivedToken: string },
+    pages: StoredPage[],
+  ): Promise<string> {
+    // keyed by ndid alone: gian's index on ndid is unique, so a second property of the same client
+    // signs in to the same document (its pages carry their own ndid/hid)
+    const doc = await this.collection.findOneAndUpdate(
+      { ndid },
+      {
+        $set: {
+          account_id: fields.accountId,
+          account_name: fields.accountName ?? fields.accountId,
+          ...(fields.accountEmail ? { account_email: fields.accountEmail } : {}),
+          longLivedToken: fields.longLivedToken,
+          pages: pages.map(PageConnectionsRepository.withSubdocumentId),
+        },
+        $setOnInsert: { ndid, hid, isSynced: false, createdAt: new Date() },
+        $currentDate: { updatedAt: true },
+      },
+      { upsert: true, returnDocument: "after" },
+    );
+    return doc!._id.toHexString();
+  }
+
   /** Mongoose gives every page subdocument an _id; new ones written here get one too. */
   private static withSubdocumentId(page: StoredPage): StoredPage {
     return page._id ? page : { ...page, _id: new Types.ObjectId() };

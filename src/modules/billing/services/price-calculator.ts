@@ -9,6 +9,7 @@ import type {
   PurchaseKind,
   Quote,
   QuoteLine,
+  QuoteUsers,
 } from "../types/billing.types.js";
 import { BillingDates } from "./billing-dates.js";
 
@@ -19,7 +20,9 @@ export interface PriceInput {
   cycleMonths: number;
   /** what the hotel picked; codes the plan already includes are dropped */
   addonCodes: string[];
+  /** extra full users */
   seats: number;
+  frontDeskSeats: number;
   kind: PurchaseKind;
   periodStart: Date;
   /** unused value of the current period (change only), before GST */
@@ -35,7 +38,8 @@ const MAX_BONUS_DAYS = 3 * 365;
 /**
  * Prices a purchase. Pure: no database, no clock, so every rule here is unit-tested.
  *
- *   monthly  = plan + each add-on + extra seats × seat price
+ *   monthly  = plan (its own users included) + each add-on
+ *              + extra full users × user price + front-desk users × front-desk price
  *   gross    = monthly × months
  *   − cycle discount (e.g. 30% on yearly)
  *   − offer (percent with an optional cap, or a flat amount)
@@ -65,22 +69,70 @@ export class PriceCalculator {
     });
   }
 
+  /** What one more full user and one front-desk user cost on this plan, rupees per month. */
+  static userPrices(settings: BillingSettings, plan: CataloguePlan): { extraUserPrice: number; frontDeskUserPrice: number } {
+    return {
+      extraUserPrice: plan.extraUserPrice ?? settings.seatPrice,
+      frontDeskUserPrice: plan.frontDeskUserPrice ?? settings.frontDeskSeatPrice,
+    };
+  }
+
+  /** Who a choice pays for and the AI credits that come with the full users. */
+  static users(settings: BillingSettings, plan: CataloguePlan, seats: number, frontDeskSeats: number): QuoteUsers {
+    const { teamMembers: included, aiCreditsPerUser } = plan.limits;
+    const unlimited = included < 0;
+    const full = unlimited ? -1 : included + seats;
+    return {
+      included,
+      extra: seats,
+      full,
+      frontDesk: frontDeskSeats,
+      ...PriceCalculator.userPrices(settings, plan),
+      aiCreditsPerUser,
+      aiCreditsMonthly: full < 0 || aiCreditsPerUser < 0 ? -1 : aiCreditsPerUser * full,
+    };
+  }
+
   static quote(input: PriceInput): Quote {
-    const { settings, plan, catalogue, cycleMonths, seats, kind, periodStart, offer } = input;
+    const { settings, plan, catalogue, cycleMonths, seats, frontDeskSeats, kind, periodStart, offer } = input;
     const cycle = PriceCalculator.cycle(settings, cycleMonths);
     const addons = PriceCalculator.addons(plan, catalogue, input.addonCodes);
+    const users = PriceCalculator.users(settings, plan, seats, frontDeskSeats);
+    const included = plan.limits.teamMembers;
+    const userWord = (n: number) => (n === 1 ? "user" : "users");
 
     const lines: QuoteLine[] = [
-      { kind: "plan", code: plan.code, label: `${plan.name} plan`, monthlyPaise: paise(plan.price) },
-      ...addons.map((a) => ({ kind: "addon" as const, code: a.code, label: a.name, monthlyPaise: paise(a.price) })),
+      {
+        kind: "plan",
+        code: plan.code,
+        label:
+          included > 0
+            ? `${plan.name} platform (${included} ${userWord(included)} incl.)`
+            : included < 0
+              ? `${plan.name} platform (unlimited users)`
+              : `${plan.name} platform`,
+        monthlyPaise: paise(plan.price),
+      },
       ...(seats > 0
         ? [{
             kind: "seats" as const,
             code: "seats",
-            label: `${seats} extra team ${seats === 1 ? "seat" : "seats"}`,
-            monthlyPaise: paise(settings.seatPrice) * seats,
+            label: `${seats} extra full ${userWord(seats)} × ₹${users.extraUserPrice.toLocaleString("en-IN")}`,
+            monthlyPaise: paise(users.extraUserPrice) * seats,
           }]
         : []),
+      ...(frontDeskSeats > 0
+        ? [{
+            kind: "front_desk" as const,
+            code: "front_desk_seats",
+            label:
+              users.frontDeskUserPrice > 0
+                ? `${frontDeskSeats} front-desk ${userWord(frontDeskSeats)} × ₹${users.frontDeskUserPrice.toLocaleString("en-IN")}`
+                : `${frontDeskSeats} front-desk ${userWord(frontDeskSeats)} (included)`,
+            monthlyPaise: paise(users.frontDeskUserPrice) * frontDeskSeats,
+          }]
+        : []),
+      ...addons.map((a) => ({ kind: "addon" as const, code: a.code, label: a.name, monthlyPaise: paise(a.price) })),
     ];
     const monthlyPaise = lines.reduce((sum, l) => sum + l.monthlyPaise, 0);
     const grossPaise = monthlyPaise * cycleMonths;
@@ -113,6 +165,8 @@ export class PriceCalculator {
       includedApps: [...plan.includedApps],
       addonCodes: addons.map((a) => a.code),
       seats,
+      frontDeskSeats,
+      users,
       monthlyPaise,
       grossPaise,
       cycleDiscountPercent: cycle.discountPercent,

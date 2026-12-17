@@ -36,6 +36,13 @@ export class TeamMemberInvalidError extends BadRequestError {
   }
 }
 
+/** Adding (or widening) this person would go past the users the hotel's plan pays for. */
+export class TeamSeatsFullError extends ConflictError {
+  constructor(message: string, kind: "full" | "front_desk", allowed: number, used: number) {
+    super(message, { code: "TEAM_SEATS_FULL", details: [{ field: kind, message: `${used} of ${allowed} in use` }] });
+  }
+}
+
 /** The dashboard user may not manage the team (not an admin, no "Team management" access). */
 export class TeamManageDeniedError extends ForbiddenError {
   constructor() {
