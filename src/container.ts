@@ -3,6 +3,9 @@ import { AppUsageClient } from "./integrations/google-analytics/app-usage.client
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AnalyticsModule } from "./modules/analytics/index.js";
+import { AiAccessModule } from "./modules/ai-access/index.js";
+import { CallingModule } from "./modules/calling/index.js";
+import { NotificationsModule } from "./modules/notifications/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
 import { AuthModule, PasswordService, ServiceTokenMiddleware } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
@@ -235,6 +238,24 @@ export class Container {
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
       schedule: Container.schedules(config),
     });
+    // the dashboard bell over gian's notifications (gian still raises and pushes them)
+    const notifications = new NotificationsModule({
+      auth: auth.authenticate,
+      // gian's rule: a paused or ended subscription sees no notifications
+      serving: async (ndid) =>
+        SubscriptionRule.serving(
+          await subscriptions.port.findByNdid(ndid),
+          config.clientServices.CLIENT_SERVICES_FOLLOW_EXPIRY,
+        ),
+    });
+    // the calling-balance pop-up, from gian's saved Exotel readings
+    const calling = new CallingModule({ auth: auth.authenticate });
+    // is AI on for the signed-in account (gian's wallets)
+    const aiAccess = new AiAccessModule({
+      auth: auth.authenticate,
+      wallets: aiCredits.port.wallets,
+      catalogue: aiCredits.port.catalogue,
+    });
     // Trade Directory outreach is paid from the same credit wallet as AI (ai-credits)
     const creditActor = { email: "trade-directory@system", ip: null };
     const tradeDirectory = new TradeDirectoryModule({
@@ -420,6 +441,9 @@ export class Container {
       billing,
       reminders,
       aiCredits,
+      aiAccess,
+      notifications,
+      calling,
       newsletter,
       tradeDirectory,
       team,
