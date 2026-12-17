@@ -34,8 +34,13 @@ Lead webhooks (`services/lead-webhooks.service.ts`): saved through `EnquiriesSer
 lead and handed to gian's auto-reply endpoint (gian picks the Google alert settings and the Google
 auto-reply for `google_ads`). WordPress / Webflow leads whose phone or email the account already has are
 `status: "Duplicate"` (gian checked every account; this checks the one account). gian's old webhooks stay
-on until the dashboard's Lead webhooks card stops showing them (`SHOW_OLD_ENDPOINTS`). Webflow signatures
+on until every account that used them has moved. Webflow signatures
 are not checked (gian had that check switched off too).
+
+`GET /api/v1/leads/webhooks?hid` → `{google|wordpress|webflow: {usedOld, movedAt}}` and
+`PUT /api/v1/leads/webhooks/:kind {hid, moved}` (enquiries permission): the dashboard shows a webhook's
+old gian link only to an account whose leads came through it (Google lead without `request_metadata`;
+Contact `added_from` wordpress / webflow) until someone ticks "Done" (`lead_webhook_moves`, owned here).
 
 A public lead names its account by `ndid` (+ `hid`, else the first property) or by the website's
 `domain`, as sites always sent. It is handed to gian once: when it is made with a name and a

@@ -24,6 +24,10 @@ export interface RequestInfo {
  * nexon's collections for leads and lead tools, read and written in nexon's shapes:
  * ContactUs (enquiries), Contact, LeadGenForm, GlobalFormFields, Eazbot, Careers.
  */
+/** the lead webhooks other platforms post to (Google Ads lead forms, WordPress, Webflow) */
+export const WEBHOOK_KINDS = ["google", "wordpress", "webflow"] as const;
+export type WebhookKind = (typeof WEBHOOK_KINDS)[number];
+
 export interface LeadsStore {
   profile(ndid: string): Promise<LeadsProfile | null>;
   profileByDomain(domain: string): Promise<LeadsProfile | null>;
@@ -42,6 +46,11 @@ export interface LeadsStore {
   enquiryExists(ndid: string, who: { phone: string | null; email: string | null }): Promise<boolean>;
   /** google_ads_links: the property a Google Ads lead key ("gak_…") belongs to */
   googleLeadLink(leadKey: string): Promise<{ ndid: string; hid: string | null } | null>;
+  /** which old gian lead webhooks (/api/v1/lead-webhook/*) ever brought this account a lead */
+  oldWebhookUse(ndid: string): Promise<Record<WebhookKind, boolean>>;
+  /** lead_webhook_moves (owned by gian-new): when the hotel said it moved each webhook to the new link */
+  webhookMoves(ndid: string): Promise<Partial<Record<WebhookKind, { at: Date; by: string | null }>>>;
+  setWebhookMove(ndid: string, kind: WebhookKind, move: { at: Date; by: string | null } | null): Promise<void>;
 
   insertContact(doc: Doc): Promise<string>;
   updateContact(ndid: string, id: string, set: Doc): Promise<boolean>;

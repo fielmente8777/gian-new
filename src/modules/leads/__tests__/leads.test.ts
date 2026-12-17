@@ -72,6 +72,21 @@ class MemoryStore implements LeadsStore {
     const link = this.links.find((l) => l.leadKey === leadKey);
     return link ? { ndid: String(link.ndid), hid: (link.hid as string) ?? null } : null;
   }
+  moves: Doc[] = [];
+  async oldWebhookUse(ndid: string) {
+    return {
+      google: this.contactUs.some((d) => d.ndid === ndid && d.created_from === "google_ads" && !d.request_metadata),
+      wordpress: this.contacts.some((d) => d.ndid === ndid && d.added_from === "wordpress"),
+      webflow: this.contacts.some((d) => d.ndid === ndid && d.added_from === "webflow"),
+    };
+  }
+  async webhookMoves(ndid: string) {
+    return Object.fromEntries(this.moves.filter((m) => m.ndid === ndid).map((m) => [m.kind as string, { at: m.at as Date, by: (m.by as string) ?? null }]));
+  }
+  async setWebhookMove(ndid: string, kind: string, move: { at: Date; by: string | null } | null) {
+    this.moves = this.moves.filter((m) => !(m.ndid === ndid && m.kind === kind));
+    if (move) this.moves.push({ ndid, kind, ...move });
+  }
   async insertContact(doc: Doc) {
     const _id = this.nextId();
     this.contacts.push({ _id, ...doc });
@@ -188,7 +203,7 @@ function setup() {
     publicLeads: new PublicLeadsService(store, enquiries, notifier, logger, now),
     tools: new LeadToolsService(store, config, logger, now),
     contacts: new ContactsService(store, now),
-    webhooks: new LeadWebhooksService(store, enquiries),
+    webhooks: new LeadWebhooksService(store, enquiries, now),
   };
 }
 
@@ -599,5 +614,25 @@ describe("public: lead webhooks (Google Ads, WordPress, Webflow)", () => {
     assert.equal(p.phone, "1");
     assert.equal(p.name, "");
     assert.deepEqual(p.others, { first_choice: "x" });
+  });
+
+  it("status: the old link shows only where it brought leads, until the hotel ticks 'moved'", async () => {
+    const { store, webhooks } = setup();
+    // gian's old Google webhook (no request_metadata) and old WordPress contact; nothing from Webflow
+    store.contactUs.push({ ndid: "n1", hId: "h1", created_from: "google_ads", leadId: "x" });
+    store.contacts.push({ ndid: "n1", added_from: "wordpress", phone: "1" });
+    // a lead through the new Google link does not count as old
+    await webhooks.google(google(), request);
+    const first = await webhooks.status(owner, "h1");
+    assert.deepEqual(first, { google: { usedOld: true, movedAt: null }, wordpress: { usedOld: true, movedAt: null }, webflow: { usedOld: false, movedAt: null } });
+
+    const moved = await webhooks.setMoved(owner, "h1", "google", true);
+    assert.equal(moved.google.movedAt, NOW.toISOString());
+    assert.equal(store.moves[0]!.by, "owner@hotel.test");
+    assert.equal((await webhooks.setMoved(owner, "h1", "google", false)).google.movedAt, null);
+
+    await assert.rejects(webhooks.setMoved(member([]), "h1", "wordpress", true), { code: "PERMISSION_DENIED" });
+    assert.equal((await webhooks.setMoved(member(["enquiriesManagement"]), "h1", "wordpress", true)).wordpress.movedAt, NOW.toISOString());
+    await assert.rejects(webhooks.status(member([]), "h2"), { code: "PROPERTY_ACCESS_DENIED" });
   });
 });

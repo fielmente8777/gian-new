@@ -8,7 +8,7 @@ import type { EazbotInput, LeadFormChanges, LeadToolsService } from "../services
 import type { PublicApplicationInput, PublicCareersService } from "../services/public-careers.service.js";
 import type { LeadWebhooksService } from "../services/lead-webhooks.service.js";
 import type { PublicLeadChanges, PublicLeadInput, PublicLeadsService } from "../services/public-leads.service.js";
-import type { Doc, RequestInfo } from "../types/leads.types.js";
+import type { Doc, RequestInfo, WebhookKind } from "../types/leads.types.js";
 
 /** /api/v1/leads/*, /lead-forms, /eazbot, /contacts, /careers. HTTP only. */
 export class LeadsController extends BaseController {
@@ -131,6 +131,16 @@ export class LeadsController extends BaseController {
   }
 
   // lead webhooks (other platforms post here; no sign-in, the link or key names the account)
+  async webhookStatus(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.webhooks.status(AuthContext.of(req), LeadsController.hid(req)));
+  }
+
+  async webhookMoved(req: Request, res: Response): Promise<void> {
+    const { kind } = req.validated?.params as { kind: WebhookKind };
+    const { hid, moved } = req.body as { hid: string; moved: boolean };
+    this.ok(res, await this.webhooks.setMoved(AuthContext.of(req), hid, kind, moved));
+  }
+
   async googleLead(req: Request, res: Response): Promise<void> {
     this.ok(res, await this.webhooks.google(req.body as Doc, LeadsController.requestInfo(req)));
   }

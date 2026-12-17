@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
 import { LEAD_STAGES } from "../constants/lead-defaults.js";
+import { WEBHOOK_KINDS } from "../types/leads.types.js";
 
 const hid = z.string().trim().min(1).max(32);
 const optionalText = (max: number) =>
@@ -243,6 +244,14 @@ export class WebhookAccountParamsDto extends BaseDto {
 
 export class WebhookHidQueryDto extends BaseDto {
   static override readonly schema = z.object({ hid: z.string().trim().max(32).optional() });
+}
+
+export class WebhookKindParamsDto extends BaseDto {
+  static override readonly schema = z.object({ kind: z.enum(WEBHOOK_KINDS) });
+}
+
+export class WebhookMovedDto extends BaseDto {
+  static override readonly schema = z.object({ hid: z.string().trim().min(1).max(32), moved: z.boolean() }).strict();
 }
 
 export class WebhookFormDto extends BaseDto {
