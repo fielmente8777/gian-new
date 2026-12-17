@@ -5,7 +5,7 @@ import { after, before, describe, it } from "node:test";
 import mongoose from "mongoose";
 
 import { BusinessDay } from "../../../shared/utils/business-day.js";
-import { LeadRepository } from "../../leads/repositories/lead.repository.js";
+import { LeadListRepository } from "../../leads/repositories/lead-list.repository.js";
 import { CallStatsRepository } from "../repositories/call-stats.repository.js";
 import { LeadStatsRepository } from "../repositories/lead-stats.repository.js";
 import { CONVERTED_STAGES } from "../services/analytics.service.js";
@@ -99,7 +99,7 @@ describe("analytics and leads against MongoDB", { skip }, () => {
   });
 
   it("leads list: every-lead page, newest first, held and visitors left out, Meta time wins", async () => {
-    const repo = new LeadRepository();
+    const repo = new LeadListRepository();
     const { items, total } = await repo.list(scope, 1, 20);
     assert.equal(total, 4);
     assert.deepEqual(items.map((l) => l.name), ["Insta", "Ravi", "Asha", "Bad date"]);
@@ -110,7 +110,7 @@ describe("analytics and leads against MongoDB", { skip }, () => {
   });
 
   it("leads list: visitors page, dates, stages and campaign names", async () => {
-    const repo = new LeadRepository();
+    const repo = new LeadListRepository();
     assert.deepEqual((await repo.list({ ...scope, page: "visitors" }, 1, 20)).items.map((l) => l.name), ["Visitor"]);
     assert.equal((await repo.list({ ...scope, from: "2026-12-07", to: "2026-12-07" }, 1, 20)).total, 2);
     assert.equal((await repo.list({ ...scope, stages: ["Converted", "Reserved"] }, 1, 20)).total, 2);

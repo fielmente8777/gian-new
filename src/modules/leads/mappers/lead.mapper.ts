@@ -1,4 +1,4 @@
-import type { LeadView } from "../types/leads.types.js";
+import type { LeadView } from "../types/lead-list.types.js";
 
 type Row = Record<string, unknown> & { _id: unknown };
 

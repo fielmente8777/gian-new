@@ -329,6 +329,7 @@ export class TeamMembersService {
       isActive: user.isActive,
       createdAt: user.createdAt,
       locations: user.locations.map((l) => ({ hid: l.hid, name: names.get(l.hid) ?? null, areas: TeamAccess.areasOf(l.scopes) })),
+      kind: TeamAccess.kindOf(user.isAdmin, user.locations.map((l) => ({ areas: TeamAccess.areasOf(l.scopes) }))),
       welcomeEmail,
     };
   }

@@ -18,6 +18,11 @@ import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { StaffGoogleAdsService } from "../google-ads/index.js";
+import type { AppUsageReports } from "../../integrations/google-analytics/app-usage.client.js";
+import type { AppAssetsPort } from "../app-assets/index.js";
+import type { BusinessCategoriesPort } from "../business-categories/index.js";
+import { ReportCache } from "../google-analytics/index.js";
+import type { IntegrationsPort } from "../integrations/index.js";
 import type { MetaPagesPort } from "../meta-pages/index.js";
 import type { TeamPort } from "../team/index.js";
 import type { ViewersPort } from "../viewers/index.js";
@@ -25,6 +30,19 @@ import type { TradeDirectoryPort } from "../trade-directory/index.js";
 import { AdminClientTeamController } from "./controllers/admin-client-team.controller.js";
 import { AdminClientViewersController } from "./controllers/admin-client-viewers.controller.js";
 import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
+import { AdminBookingEngineRoutes } from "./routes/admin-booking-engine.routes.js";
+import { AdminGuestRequestsRoutes } from "./routes/admin-guest-requests.routes.js";
+import { AdminGuestRequestsController } from "./controllers/admin-guest-requests.controller.js";
+import { AdminGuestRequestsService } from "./services/admin-guest-requests.service.js";
+import { AdminBookingEngineController } from "./controllers/admin-booking-engine.controller.js";
+import { AdminBookingEngineService } from "./services/admin-booking-engine.service.js";
+import type { EngineListingService, EngineSettingsService } from "../booking-engine/index.js";
+import type { GuestRequestsPort } from "../guest-requests/index.js";
+import { AdminRecordsController } from "./controllers/admin-records.controller.js";
+import { ClientProductsRepository, type ClientProductsStore } from "./repositories/client-products.repository.js";
+import { AdminClientProductsRoutes, AdminEngineListingRoutes } from "./routes/admin-records.routes.js";
+import { AdminClientProductsService } from "./services/admin-client-products.service.js";
+import { AdminEngineListingService } from "./services/admin-engine-listing.service.js";
 import { AdminClientViewersRoutes } from "./routes/admin-client-viewers.routes.js";
 import { AdminClientTeamService } from "./services/admin-client-team.service.js";
 import { AdminClientViewersService } from "./services/admin-client-viewers.service.js";
@@ -42,6 +60,10 @@ import { AdminClientDeletionsController } from "./controllers/admin-client-delet
 import { AdminBillingController } from "./controllers/admin-billing.controller.js";
 import { AdminAuthController } from "./controllers/admin-auth.controller.js";
 import { AdminClientsController } from "./controllers/admin-clients.controller.js";
+import { AdminAppAssetsController } from "./controllers/admin-app-assets.controller.js";
+import { AdminAppUsageController } from "./controllers/admin-app-usage.controller.js";
+import { AdminBusinessCategoriesController } from "./controllers/admin-business-categories.controller.js";
+import { AdminClientIntegrationsController } from "./controllers/admin-client-integrations.controller.js";
 import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
 import { AdminMetaPagesController } from "./controllers/admin-meta-pages.controller.js";
 import { AdminRemindersController } from "./controllers/admin-reminders.controller.js";
@@ -62,6 +84,13 @@ import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.rout
 import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
 import { AdminAuthRoutes } from "./routes/admin-auth.routes.js";
 import { AdminClientsRoutes } from "./routes/admin-clients.routes.js";
+import { AdminDashboardSwitchRoutes } from "./routes/admin-dashboard-switch.routes.js";
+import { AdminDashboardSwitchController } from "./controllers/admin-dashboard-switch.controller.js";
+import type { AuthenticateMiddleware } from "../auth/index.js";
+import { AdminAppAssetsRoutes } from "./routes/admin-app-assets.routes.js";
+import { AdminAppUsageRoutes } from "./routes/admin-app-usage.routes.js";
+import { AdminBusinessCategoriesRoutes } from "./routes/admin-business-categories.routes.js";
+import { AdminClientIntegrationsRoutes } from "./routes/admin-client-integrations.routes.js";
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
 import { AdminMetaPagesRoutes } from "./routes/admin-meta-pages.routes.js";
 import { AdminRemindersRoutes } from "./routes/admin-reminders.routes.js";
@@ -84,6 +113,10 @@ import {
   type ClientAccountIssuer,
   type ServiceControl,
 } from "./services/admin-clients.service.js";
+import { AdminAppAssetsService } from "./services/admin-app-assets.service.js";
+import { AdminAppUsageService } from "./services/admin-app-usage.service.js";
+import { AdminBusinessCategoriesService } from "./services/admin-business-categories.service.js";
+import { AdminClientIntegrationsService } from "./services/admin-client-integrations.service.js";
 import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
 import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
@@ -116,6 +149,8 @@ export interface AdminModuleDeps {
   >;
   /** signs the hotel-dashboard token when staff open a client account (auth module) */
   clientAccounts: ClientAccountIssuer;
+  /** the hotel login's middleware, for the dashboard account switcher; its routes are left out when absent (tests) */
+  hotelAuth?: AuthenticateMiddleware;
   /** the switches and the enforcer (client-services module) */
   serviceControl: ServiceControl;
   subscriptions: SubscriptionsPort;
@@ -133,6 +168,14 @@ export interface AdminModuleDeps {
   metaPages: MetaPagesPort;
   /** Google Ads accounts, their clients, syncs and changes (google-ads module); its routes are left out when absent (tests) */
   googleAds?: StaffGoogleAdsService;
+  /** each property's apps: status, disconnects, Exotel keys, Meta sign-in links (integrations module); its routes are left out when absent (tests) */
+  integrations?: IntegrationsPort;
+  /** what kind of business each client is (business-categories module); its routes are left out when absent (tests) */
+  businessCategories?: BusinessCategoriesPort;
+  /** the mobile app's pictures and icons (app-assets module); its routes are left out when absent (tests) */
+  appAssets?: AppAssetsPort;
+  /** Google Analytics of Eazotel's own mobile app; left out or null: the page says "not set up" */
+  appUsage?: AppUsageReports | null;
   /** renewal reminders by email and WhatsApp (renewal-reminders module) */
   reminders: RenewalReminderService;
   /** client AI wallets, prices and the OpenAI pool (ai-credits module) */
@@ -143,6 +186,12 @@ export interface AdminModuleDeps {
   team?: TeamPort;
   /** a client's view-only logins (viewers module); its routes are left out when absent (tests) */
   viewers?: ViewersPort;
+  /** each property's booking engine settings (booking-engine module); its routes are left out when absent (tests) */
+  bookingEngine?: Pick<EngineSettingsService, "view" | "update">;
+  /** guest requests and emergency alerts (guest-requests module); its routes are left out when absent (tests) */
+  guestRequests?: GuestRequestsPort;
+  /** who the booking engine's hotel search offers (booking-engine module); its routes are left out when absent (tests) */
+  engineListing?: Pick<EngineListingService, "overview" | "setMode">;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     admins?: AdminUserStore;
@@ -150,6 +199,7 @@ export interface AdminModuleDeps {
     auditLog?: AdminAuditStore;
     refreshTokens?: RefreshTokenStore;
     google?: GoogleIdentityVerifier | null;
+    clientProducts?: ClientProductsStore;
     /** 0 in tests: re-read the test accounts on every list */
     testAccountsCacheMs?: number;
   };
@@ -164,7 +214,7 @@ export class AdminModule implements AppModule {
   readonly router: Router;
   readonly authenticate: AdminAuthenticateMiddleware;
 
-  private readonly stores: { admins: AdminUserStore; challenges: OtpChallengeStore; auditLog: AdminAuditStore };
+  private readonly stores: { admins: AdminUserStore; challenges: OtpChallengeStore; auditLog: AdminAuditStore; clientProducts: ClientProductsStore };
 
   constructor(deps: AdminModuleDeps) {
     const {
@@ -176,6 +226,7 @@ export class AdminModule implements AppModule {
       profiles,
       users,
       clientAccounts,
+      hotelAuth,
       serviceControl,
       subscriptions,
       clientArchive,
@@ -185,11 +236,18 @@ export class AdminModule implements AppModule {
       billing,
       metaPages,
       googleAds,
+      integrations,
+      businessCategories,
+      appAssets,
+      appUsage = null,
       reminders,
       aiCredits,
       tradeDirectory,
       team: hotelTeam,
       viewers,
+      bookingEngine,
+      engineListing,
+      guestRequests,
       overrides = {},
     } = deps;
 
@@ -197,6 +255,7 @@ export class AdminModule implements AppModule {
       admins: overrides.admins ?? new AdminUserRepository(),
       challenges: overrides.challenges ?? new AdminLoginChallengeRepository(),
       auditLog: overrides.auditLog ?? new AdminAuditLogRepository(),
+      clientProducts: overrides.clientProducts ?? new ClientProductsRepository(),
     };
     const google =
       overrides.google !== undefined
@@ -257,6 +316,12 @@ export class AdminModule implements AppModule {
     );
     const bulkClients = new AdminBulkClientsService(clients, subscriptionsAdmin, clientTrash, audit);
 
+    const clientsController = new AdminClientsController(
+      clients,
+      bulkClients,
+      new AdminClientContactsService(clients, users, hotelNotifications, reportSettings, audit, subscriptions),
+    );
+
     this.router = new AdminRoutes(
       new AdminAuthRoutes(
         new AdminAuthController(auth, sessions, new AdminRefreshCookie(authConfig, config)),
@@ -264,14 +329,8 @@ export class AdminModule implements AppModule {
         loginLimit,
       ),
       new AdminTeamRoutes(new AdminTeamController(team), this.authenticate),
-      new AdminClientsRoutes(
-        new AdminClientsController(
-          clients,
-          bulkClients,
-          new AdminClientContactsService(clients, users, hotelNotifications, reportSettings, audit, subscriptions),
-        ),
-        this.authenticate,
-      ),
+      new AdminClientsRoutes(clientsController, this.authenticate),
+      ...(hotelAuth ? [new AdminDashboardSwitchRoutes(clientsController, new AdminDashboardSwitchController(clients, subscriptions), hotelAuth, this.authenticate)] : []),
       ...(hotelTeam
         ? [
             new AdminClientTeamRoutes(
@@ -288,6 +347,31 @@ export class AdminModule implements AppModule {
             ),
           ]
         : []),
+      ...(guestRequests
+        ? [
+            new AdminGuestRequestsRoutes(
+              new AdminGuestRequestsController(new AdminGuestRequestsService(profiles, guestRequests, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...(bookingEngine
+        ? [
+            new AdminBookingEngineRoutes(
+              new AdminBookingEngineController(new AdminBookingEngineService(profiles, bookingEngine, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...[
+        new AdminRecordsController(
+          new AdminClientProductsService(clients, subscriptions, this.stores.clientProducts, audit),
+          engineListing ? new AdminEngineListingService(engineListing, audit) : null,
+        ),
+      ].flatMap((records) => [
+        new AdminClientProductsRoutes(records, this.authenticate),
+        ...(engineListing ? [new AdminEngineListingRoutes(records, this.authenticate)] : []),
+      ]),
       new AdminTeamPhonesRoutes(
         new AdminTeamPhonesController(
           new AdminTeamPhonesService(profiles, users, hotelNotifications, clientTrash, audit),
@@ -310,6 +394,35 @@ export class AdminModule implements AppModule {
         ? [
             new AdminGoogleAdsRoutes(
               new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...(businessCategories
+        ? [
+            new AdminBusinessCategoriesRoutes(
+              new AdminBusinessCategoriesController(new AdminBusinessCategoriesService(businessCategories, profiles, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      new AdminAppUsageRoutes(
+        new AdminAppUsageController(new AdminAppUsageService(appUsage, new ReportCache(), new ReportCache(60_000))),
+        this.authenticate,
+      ),
+      ...(appAssets
+        ? [
+            new AdminAppAssetsRoutes(
+              new AdminAppAssetsController(new AdminAppAssetsService(appAssets, audit)),
+              this.authenticate,
+              appAssets.maxBytes,
+            ),
+          ]
+        : []),
+      ...(integrations
+        ? [
+            new AdminClientIntegrationsRoutes(
+              new AdminClientIntegrationsController(new AdminClientIntegrationsService(integrations, profiles, audit)),
               this.authenticate,
             ),
           ]
@@ -353,9 +466,10 @@ export class AdminModule implements AppModule {
   }
 
   async init(): Promise<void> {
-    const { admins, challenges, auditLog } = this.stores;
+    const { admins, challenges, auditLog, clientProducts } = this.stores;
     if (admins instanceof AdminUserRepository) await admins.ensureIndexes();
     if (challenges instanceof AdminLoginChallengeRepository) await challenges.ensureIndexes();
     if (auditLog instanceof AdminAuditLogRepository) await auditLog.ensureIndexes();
+    if (clientProducts instanceof ClientProductsRepository) await clientProducts.ensureIndexes();
   }
 }

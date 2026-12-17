@@ -13,7 +13,14 @@ const choice = {
     .max(50)
     .default([])
     .meta({ description: "add-on app codes; ones the plan already includes are ignored" }),
-  seats: z.number().int().min(0).max(200).default(0).meta({ description: "extra team members beyond the plan's" }),
+  seats: z.number().int().min(0).max(200).default(0).meta({ description: "extra full users beyond the ones the plan includes" }),
+  frontDeskSeats: z
+    .number()
+    .int()
+    .min(0)
+    .max(200)
+    .default(0)
+    .meta({ description: "front-desk users: check-in, check-out and bookings only" }),
   offerCode: z.string().trim().max(40).nullable().optional().meta({ description: "a discount code, if any" }),
 };
 

@@ -17,8 +17,8 @@ import {
   testConfig,
 } from "../../auth/__tests__/fakes.js";
 import { LegacyTokenService } from "../../auth/services/legacy-token.service.js";
-import { LeadsModule } from "../../leads/index.js";
-import type { LeadFilters, LeadStore } from "../../leads/types/leads.types.js";
+import { LeadListModule } from "../../leads/index.js";
+import type { LeadFilters, LeadStore } from "../../leads/types/lead-list.types.js";
 import { AnalyticsModule } from "../analytics.module.js";
 import type { CallStatsStore, LeadStatsStore, PropertyScope, Window } from "../types/analytics.types.js";
 
@@ -105,7 +105,7 @@ describe("/api/v1/analytics and /api/v1/leads", () => {
   const modules = [
     auth,
     new AnalyticsModule({ auth: auth.authenticate, overrides: { leads: leadStats, calls: callStats, now: () => NOW } }),
-    new LeadsModule({ auth: auth.authenticate, overrides: { store: leadStore } }),
+    new LeadListModule({ auth: auth.authenticate, overrides: { store: leadStore } }),
   ];
   const server = new App({ config: config.app, logger, modules }).express.listen(0);
   let base = "";

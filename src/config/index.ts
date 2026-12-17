@@ -4,13 +4,24 @@ import { whatsappConfig } from "../integrations/whatsapp/whatsapp.config.js";
 import { zohoConfig } from "../integrations/zoho/zoho.config.js";
 import { openAiAdminConfig } from "../integrations/openai/openai-admin.config.js";
 import { googleAdsConfig } from "../integrations/google-ads/google-ads.config.js";
+import { appUsageConfig } from "../integrations/google-analytics/app-usage.config.js";
+import { googleAnalyticsConfig } from "../integrations/google-analytics/google-analytics.config.js";
+import { googleAccountsConfig } from "../integrations/google-accounts/google-accounts.config.js";
+import { googleBusinessConfig } from "../integrations/google-business/google-business.config.js";
+import { gianInternalConfig } from "../integrations/gian/gian-internal.config.js";
+import { awsConfig } from "../integrations/aws/aws.config.js";
 import { adminConfig } from "../modules/admin/config/admin.config.js";
+import { integrationsConfig } from "../modules/integrations/config/integrations.config.js";
 import { clientServicesConfig } from "../modules/client-services/config/client-services.config.js";
 import { authConfig } from "../modules/auth/config/auth.config.js";
 import { newsletterConfig } from "../modules/newsletter/config/newsletter.config.js";
 import { teamConfig } from "../modules/team/config/team.config.js";
 import { tradeDirectoryConfig } from "../modules/trade-directory/config/trade-directory.config.js";
+import { hotelBookingConfig } from "../modules/hotel-booking/config/hotel-booking.config.js";
 import { viewersConfig } from "../modules/viewers/config/viewers.config.js";
+import { accountsConfig } from "../modules/accounts/config/accounts.config.js";
+import { leadsConfig } from "../modules/leads/config/leads.config.js";
+import { guestRequestsConfig } from "../modules/guest-requests/config/guest-requests.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
 import { databaseConfig } from "./database.config.js";
@@ -31,13 +42,24 @@ export const configSections = {
   zoho: zohoConfig,
   openai: openAiAdminConfig,
   googleAds: googleAdsConfig,
+  integrations: integrationsConfig,
+  googleAnalytics: googleAnalyticsConfig,
+  appUsage: appUsageConfig,
+  googleBusiness: googleBusinessConfig,
+  googleAccounts: googleAccountsConfig,
+  gianInternal: gianInternalConfig,
+  aws: awsConfig,
   auth: authConfig,
   admin: adminConfig,
   clientServices: clientServicesConfig,
   newsletter: newsletterConfig,
   team: teamConfig,
   viewers: viewersConfig,
+  accounts: accountsConfig,
+  leads: leadsConfig,
+  guestRequests: guestRequestsConfig,
   tradeDirectory: tradeDirectoryConfig,
+  hotelBooking: hotelBookingConfig,
 } as const;
 
 export type Config = ConfigOf<typeof configSections>;

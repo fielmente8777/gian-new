@@ -1,25 +1,43 @@
 import type { Config } from "./config/index.js";
+import { AppUsageClient } from "./integrations/google-analytics/app-usage.client.js";
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AnalyticsModule } from "./modules/analytics/index.js";
-import { LeadsModule } from "./modules/leads/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
-import { AuthModule, PasswordService } from "./modules/auth/index.js";
+import { AuthModule, PasswordService, ServiceTokenMiddleware } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
 import { HealthModule } from "./modules/health/index.js";
 import { ClientArchiveModule } from "./modules/client-archive/index.js";
 import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
+import { GoogleAnalyticsModule } from "./modules/google-analytics/index.js";
+import { GoogleAccountsModule } from "./modules/google-accounts/index.js";
+import { GoogleBusinessModule } from "./modules/google-business/index.js";
+import { GianAiClient } from "./integrations/gian/gian-ai.client.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
+import { IntegrationsModule } from "./modules/integrations/index.js";
+import { BusinessCategoriesModule } from "./modules/business-categories/index.js";
+import { MetaOAuthClient } from "./integrations/meta/meta-oauth.client.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
 import { SessionModule } from "./modules/session/index.js";
 import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
+import { RoomsModule } from "./modules/rooms/index.js";
+import { BookingEngineModule } from "./modules/booking-engine/index.js";
+import { FrontDeskModule } from "./modules/front-desk/index.js";
+import { HotelBookingModule } from "./modules/hotel-booking/index.js";
+import { WebsiteModule } from "./modules/website/index.js";
+import { MediaModule } from "./modules/media/index.js";
+import { AppAssetsModule } from "./modules/app-assets/index.js";
+import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule } from "./modules/team/index.js";
+import { AccountsModule } from "./modules/accounts/index.js";
+import { LeadListModule, LeadsModule } from "./modules/leads/index.js";
+import { GuestRequestsModule } from "./modules/guest-requests/index.js";
 import { UsersModule } from "./modules/users/index.js";
 import { ViewersModule } from "./modules/viewers/index.js";
 import { Database } from "./shared/database/database.js";
@@ -54,7 +72,13 @@ export class Container {
     const subscriptions = new SubscriptionsModule();
     const clientArchive = new ClientArchiveModule();
     const hotelNotifications = new HotelNotificationsModule();
-    const metaPages = new MetaPagesModule();
+    const { META_APP_ID, META_APP_SECRET, META_GRAPH_VERSION } = config.integrations;
+    // Meta's sign-in calls; also stops lead webhooks of pages a disconnect leaves with nobody
+    const metaLogin =
+      META_APP_ID && META_APP_SECRET
+        ? new MetaOAuthClient({ appId: META_APP_ID, appSecret: META_APP_SECRET, version: META_GRAPH_VERSION })
+        : null;
+    const metaPages = new MetaPagesModule({ unsubscriber: metaLogin });
     const mailer = MailerFactory.create(config.mail, config.app.APP_ENV, this.logger);
     const clientServices = new ClientServicesModule({
       config: config.clientServices,
@@ -85,8 +109,45 @@ export class Container {
     });
     // the dashboard's numbers: lead counts, call analytics
     const analytics = new AnalyticsModule({ auth: auth.authenticate });
-    // the hotel's leads (read side for now)
-    const leads = new LeadsModule({ auth: auth.authenticate });
+    // the dashboard's paged lead list (GET /api/v1/leads)
+    const leadList = new LeadListModule({ auth: auth.authenticate });
+    // the booking engine's room types (phase 1: nexon's Rooms)
+    const mediaUrls = new MediaUrls(config.aws.MEDIA_S3_BUCKET, config.aws.MEDIA_S3_REGION, config.aws.MEDIA_PUBLIC_URL);
+    const rooms = new RoomsModule({ auth: auth.authenticate, mediaUrls });
+    // the hotel's website content (nexon WebsiteData) and the engine banner
+    const website = new WebsiteModule({
+      auth: auth.authenticate,
+      domainOf: async (ndid) => (await profiles.port.findByNdid(ndid))?.domain ?? null,
+      mediaUrls,
+      roomPhotos: (ndid, hid) => rooms.photos(ndid, hid),
+    });
+    // the public booking API of the new booking engine (nexon BookingEngineData, Rooms, Bookings)
+    const bookingEngine = new BookingEngineModule({
+      logger: this.logger,
+      mailer,
+      supportEmail: config.mail.MAIL_SUPPORT_EMAIL,
+      auth: auth.authenticate,
+      roomDisplays: (ndid, hid) => rooms.views(ndid, hid),
+      publicUrl: (link) => mediaUrls.toPublic(link),
+      // the same test accounts the console keeps apart from real clients
+      testAccounts: () => users.port.ownerNdidsWithEmailDomains(config.admin.ADMIN_TEST_EMAIL_DOMAINS),
+    });
+    // the booking engine's AI chat: books through the engine's own services (bookingEngine.port)
+    const hotelBooking = new HotelBookingModule({
+      config: config.hotelBooking,
+      openAiKey: config.openai.OPENAI_API_KEY,
+      logger: this.logger,
+      engine: bookingEngine.port,
+      // staff switch a client's chatbots off from the admin console (client-services)
+      chatbotEnabled: async (ndid) => (await clientServices.port.get(ndid)).chatbot.enabled,
+    });
+    // the front desk's room calendar (nexon Rooms + Bookings)
+    // the front desk re-prices a stay whose nights change with the booking engine's own prices
+    const frontDesk = new FrontDeskModule({ auth: auth.authenticate, pricing: bookingEngine.stayPrice });
+    // photo uploads to S3 (media.eazotel.com)
+    const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
+    // the mobile app's pictures and icons (staff upload them; the app reads the public list)
+    const appAssets = new AppAssetsModule({ config: config.aws, logger: this.logger });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,
@@ -208,6 +269,9 @@ export class Container {
         },
       },
     });
+    const accounts = new AccountsModule({ config: config.accounts, logger: this.logger, auth: auth.authenticate });
+    const leads = new LeadsModule({ config: config.leads, logger: this.logger, auth: auth.authenticate, mailer });
+    const guestRequests = new GuestRequestsModule({ config: config.guestRequests, logger: this.logger, auth: auth.authenticate });
     const team = new TeamModule({
       config: config.team,
       logger: this.logger,
@@ -221,6 +285,8 @@ export class Container {
           : null;
       },
       endSessions: auth.endAllSessions,
+      // the dashboard may add only as many users as the plan pays for
+      seats: (ndid) => billing.port.seats.forNdid(ndid),
     });
     const viewers = new ViewersModule({
       config: config.viewers,
@@ -248,6 +314,52 @@ export class Container {
       properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
       schedule: Container.schedules(config),
     });
+    const integrations = new IntegrationsModule({
+      config: config.integrations,
+      logger: this.logger,
+      auth: auth.authenticate,
+      metaPages: metaPages.port,
+      metaLogin,
+      publicUrl: config.app.PUBLIC_URL,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+    });
+    const businessCategories = new BusinessCategoriesModule({
+      logger: this.logger,
+      auth: auth.authenticate,
+      profiles: profiles.port,
+    });
+    // the dashboard's Google Analytics and Search Console pages (was nexon's /google/*)
+    const googleAnalytics = new GoogleAnalyticsModule({
+      config: config.googleAnalytics,
+      logger: this.logger,
+      auth: auth.authenticate,
+      service: new ServiceTokenMiddleware(config.gianInternal.GIAN_INTERNAL_TOKEN),
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+      hotel: async (ndid) => {
+        const profile = await profiles.port.findByNdid(ndid);
+        return profile ? { hids: profile.properties.map((p) => p.hid), domain: profile.domain } : null;
+      },
+    });
+    // Google reviews of the Business Profile listings (was gian's /api/v1/seo/*); AI replies via gian
+    const googleBusiness = new GoogleBusinessModule({
+      config: config.googleBusiness,
+      logger: this.logger,
+      auth: auth.authenticate,
+      ai: new GianAiClient(config.gianInternal.GIAN_INTERNAL_URL, config.gianInternal.GIAN_INTERNAL_TOKEN),
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+    });
+    // connecting Gmail and Google Drive (was gian's gmail-leads and knowledgebase/media/google)
+    const googleAccounts = new GoogleAccountsModule({
+      config: config.googleAccounts,
+      logger: this.logger,
+      auth: auth.authenticate,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+      publicUrl: config.app.PUBLIC_URL,
+      corsOrigins: config.app.CORS_ORIGINS,
+    });
+    const { APP_USAGE_GA_PROPERTY_ID, APP_USAGE_SERVICE_ACCOUNT } = config.appUsage;
     const admin = new AdminModule({
       config: config.admin,
       authConfig: config.auth,
@@ -257,6 +369,7 @@ export class Container {
       profiles: profiles.port,
       users: users.port,
       clientAccounts: auth.clientAccountTokens,
+      hotelAuth: auth.authenticate,
       serviceControl: { store: clientServices.port, enforcer: clientServices.enforcer },
       subscriptions: subscriptions.port,
       clientArchive: clientArchive.port,
@@ -266,11 +379,21 @@ export class Container {
       billing: billing.port,
       metaPages: metaPages.port,
       googleAds: googleAds.staff,
+      integrations: integrations.port,
+      businessCategories: businessCategories.port,
+      appAssets: appAssets.port,
+      appUsage:
+        APP_USAGE_GA_PROPERTY_ID && APP_USAGE_SERVICE_ACCOUNT
+          ? new AppUsageClient(APP_USAGE_GA_PROPERTY_ID, APP_USAGE_SERVICE_ACCOUNT)
+          : null,
       reminders: reminders.port,
       aiCredits: aiCredits.port,
       tradeDirectory: tradeDirectory.port,
       team: team.port,
       viewers: viewers.port,
+      bookingEngine: bookingEngine.settings,
+      engineListing: bookingEngine.listing,
+      guestRequests: guestRequests.port,
     });
     superAdmins = () => admin.superAdminEmails();
 
@@ -286,15 +409,30 @@ export class Container {
       auth,
       session,
       analytics,
-      leads,
+      leadList,
+      rooms,
+      bookingEngine,
+      hotelBooking,
+      frontDesk,
+      website,
+      media,
+      appAssets,
       billing,
       reminders,
       aiCredits,
       newsletter,
       tradeDirectory,
       team,
+      accounts,
+      leads,
+      guestRequests,
       viewers,
       googleAds,
+      integrations,
+      businessCategories,
+      googleAnalytics,
+      googleBusiness,
+      googleAccounts,
       admin,
     ];
   }

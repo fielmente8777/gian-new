@@ -15,6 +15,7 @@ import {
   TeamMemberIdDto,
   teamMemberSchema,
   teamPageSchema,
+  seatsSchema,
   UpdateMemberDto,
   WelcomeEmailDto,
   welcomeOutcomeSchema,
@@ -79,7 +80,7 @@ export class TeamRoutes extends BaseRoutes {
           "`checkOnly` only checks. At most 100 rows.",
         body: AddMembersDto,
         response: { schema: addMembersResultSchema },
-        errors: { 400: "TEAM_MEMBER_INVALID", 403: "PERMISSION_DENIED" },
+        errors: { 400: "TEAM_MEMBER_INVALID", 403: "PERMISSION_DENIED", 409: "TEAM_SEATS_FULL" },
       },
       limits.add,
       signedIn,
@@ -113,6 +114,20 @@ export class TeamRoutes extends BaseRoutes {
       signedIn,
       c.listMembers,
     );
+    this.get(
+      "/seats",
+      {
+        summary: "Users the plan pays for, next to users on the team",
+        description:
+          "Full users (the account holder counted) and front-desk users (only Front desk and Reservation desk). " +
+          "`enforced` false = nothing is limited (trial, no plan bought on the plans page, or the plan ended). " +
+          "allowed -1 = unlimited. Admins and users with Team management.",
+        response: { schema: seatsSchema },
+        errors: { 403: "PERMISSION_DENIED" },
+      },
+      signedIn,
+      c.seats,
+    );
     this.patch(
       "/members/:id",
       {
@@ -120,7 +135,8 @@ export class TeamRoutes extends BaseRoutes {
         description:
           "Only team members: never the account holder, an admin or yourself. A team member with Team management " +
           "changes only people whose every property is one of theirs, and gives only areas they have. A new " +
-          "password signs the person out on every device. Written to the activity log.",
+          "password signs the person out on every device. Areas the caller can't give stay as they were. Turning " +
+          "a front-desk user into a full user needs a free full-user place (TEAM_SEATS_FULL). Written to the activity log.",
         params: TeamMemberIdDto,
         body: UpdateMemberDto,
         response: { schema: teamMemberSchema },
@@ -128,7 +144,7 @@ export class TeamRoutes extends BaseRoutes {
           400: "TEAM_MEMBER_INVALID",
           403: "PERMISSION_DENIED | TEAM_MEMBER_OUT_OF_SCOPE",
           404: "TEAM_MEMBER_NOT_FOUND",
-          409: "TEAM_MEMBER_IS_ADMIN | TEAM_MEMBER_IS_SELF",
+          409: "TEAM_MEMBER_IS_ADMIN | TEAM_MEMBER_IS_SELF | TEAM_SEATS_FULL",
         },
       },
       limits.change,

@@ -70,6 +70,7 @@ export class AddMembersDto extends BaseDto {
 }
 export type AddMembersBody = z.infer<typeof AddMembersDto.schema>;
 
+
 // ── responses ───────────────────────────────────────────────────────────────
 
 export const welcomeOutcomeSchema = z.object({
@@ -103,7 +104,18 @@ export const addOptionsSchema = z.object({
   hotelName: z.string().nullable(),
   properties: z.array(z.object({ hid: z.string(), name: z.string().nullable() })),
   areas: z.array(z.object({ id: z.string(), label: z.string(), keys: z.array(z.string()) })),
+  frontDeskAreas: z.array(z.string()).meta({ description: "a member with only these areas is a front-desk user" }),
   maxRows: z.number().int(),
+});
+
+const seatCount = z.object({ allowed: z.number().int().meta({ description: "-1 = unlimited" }), used: z.number().int() });
+export const seatsSchema = z.object({
+  enforced: z.boolean().meta({ description: "false: trial, no plan bought on the plans page, or ended; nothing is limited" }),
+  planName: z.string().nullable(),
+  full: seatCount,
+  frontDesk: seatCount,
+  extraUserPrice: z.number(),
+  frontDeskUserPrice: z.number(),
 });
 
 export const addMembersResultSchema = z.object({
@@ -162,6 +174,7 @@ export const teamMemberSchema = z.object({
   isActive: z.boolean(),
   createdAt: z.string().nullable(),
   locations: z.array(z.object({ hid: z.string(), name: z.string().nullable(), areas: z.array(z.string()) })),
+  kind: z.enum(["full", "front_desk"]).meta({ description: "front_desk = only Front desk and Reservation desk" }),
   welcomeEmail: welcomeStateSchema,
 });
 

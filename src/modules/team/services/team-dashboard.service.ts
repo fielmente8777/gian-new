@@ -1,7 +1,7 @@
 import { VIEWER_ROLE } from "../../users/index.js";
 import type { AuthContext } from "../../auth/index.js";
 import type { UsersPort } from "../../users/index.js";
-import { TEAM_ACCESS_AREAS, type TeamAccessAreaId } from "../constants/team-access.js";
+import { FRONT_DESK_AREAS, TEAM_ACCESS_AREAS, TeamAccess, type TeamAccessAreaId } from "../constants/team-access.js";
 import {
   TeamManageDeniedError,
   TeamMemberInvalidError,
@@ -20,9 +20,30 @@ import type {
   NewActivityEntry,
   NewMemberInput,
   TeamMemberView,
+  TeamSeats,
   WelcomeRequestOutcome,
 } from "../types/team.types.js";
 import { MAX_ROWS_PER_ADD, type TeamMembersService } from "./team-members.service.js";
+import { TeamSeatsService } from "./team-seats.service.js";
+
+/** The dashboard's team page: the team, and what the signed-in user may give or change. */
+export interface TeamPage extends TeamAddOptions {
+  members: (TeamMemberView & { canEdit: boolean; canRemove: boolean; isYou: boolean })[];
+}
+
+/** One person in the account's team directory: who they are, never what they may do. */
+export interface TeamDirectoryEntry {
+  id: string;
+  name: string | null;
+  email: string;
+  phone: string | null;
+  role: string | null;
+  isOwner: boolean;
+  isAdmin: boolean;
+  isActive: boolean;
+  /** the properties they work at (admins: none listed, they reach every property) */
+  locations: { hid: string; name: string | null }[];
+}
 
 /** The dashboard's team page: the team, and what the signed-in user may give or change. */
 export interface TeamPage extends TeamAddOptions {
@@ -49,6 +70,8 @@ export interface TeamAddOptions {
   properties: ClientProperty[];
   /** keys: the saved flags each area turns on, so the dashboard can copy an existing member's access */
   areas: { id: TeamAccessAreaId; label: string; keys: string[] }[];
+  /** the areas of a front-desk user; a member with only these is counted as one */
+  frontDeskAreas: TeamAccessAreaId[];
   maxRows: number;
 }
 
@@ -87,15 +110,19 @@ export type HotelLookup = (ndid: string) => Promise<{ hotelName: string | null; 
 export class TeamDashboardService {
   constructor(
     private readonly members: TeamMembersService,
-    private readonly users: Pick<UsersPort, "findByEmail" | "findById">,
+    private readonly users: Pick<UsersPort, "findByEmail" | "findById" | "listByNdid">,
     private readonly hotels: HotelLookup,
     private readonly activity: ActivityStore,
     private readonly now: () => Date = () => new Date(),
+    /** counts the team against the plan; without one nothing is limited (tests) */
+    private readonly seatCounter: TeamSeatsService = new TeamSeatsService(users, null),
   ) {}
 
   /** Admins and users with "Team management" (usermanagement) on any property. */
   static canManageTeam(ctx: AuthContext): boolean {
-    return ctx.isAdmin || ctx.perms.includes("usermanagement") || ctx.props.some((p) => p.perms.includes("usermanagement"));
+    return (
+      ctx.isAdmin || ctx.perms.includes("usermanagement") || ctx.props.some((p) => p.perms.includes("usermanagement"))
+    );
   }
 
   async requestWelcome(ctx: AuthContext, email: string, resend: boolean): Promise<WelcomeRequestOutcome> {
@@ -119,11 +146,13 @@ export class TeamDashboardService {
     const hotel = await this.hotels(ctx.ndid);
     const all = hotel?.properties ?? [];
     const areas = TEAM_ACCESS_AREAS.map(({ id, label, keys }) => ({ id, label, keys: [...keys] as string[] }));
+    const frontDeskAreas = [...FRONT_DESK_AREAS];
     if (ctx.isAdmin)
       return {
         hotelName: hotel?.hotelName ?? null,
         properties: all,
         areas,
+        frontDeskAreas,
         maxRows: MAX_ROWS_PER_ADD,
       };
     const mine = new Set(ctx.props.map((p) => p.hid));
@@ -132,8 +161,15 @@ export class TeamDashboardService {
       hotelName: hotel?.hotelName ?? null,
       properties: all.filter((p) => mine.has(p.hid)),
       areas: areas.filter((a) => a.keys.some((k) => have.has(k))),
+      frontDeskAreas,
       maxRows: MAX_ROWS_PER_ADD,
     };
+  }
+
+  /** Users the plan pays for and users on the team, for the Team page and the add form. */
+  async seats(ctx: AuthContext): Promise<TeamSeats> {
+    if (!TeamDashboardService.canManageTeam(ctx)) throw new TeamManageDeniedError();
+    return this.seatCounter.seats(ctx.ndid);
   }
 
   /** The dashboard's "Add several" table: every row checked first, nothing saved if one is wrong. */
@@ -149,9 +185,16 @@ export class TeamDashboardService {
       for (const location of row.locations)
         if (location.areas.some((a) => !areaIds.has(a)))
           throw new TeamMemberInvalidError("You can only give access you have yourself");
+    // the plan pays for so many full and front-desk users: checked before anything is saved
+    const kinds = rows.map((r) => TeamAccess.kindOf(false, r.locations));
+    await this.seatCounter.assertRoom(ctx.ndid, {
+      full: kinds.filter((k) => k === "full").length,
+      frontDesk: kinds.filter((k) => k === "front_desk").length,
+    });
     const actor = await this.actor(ctx);
     return this.members.add(ctx.ndid, allowed.hotelName, allowed.properties, rows, options, actor, ip);
   }
+
 
   /** At most 20 events per call (the dashboard sends them in small batches). */
   async report(ctx: AuthContext, events: DashboardActivityEvent[], ip?: string): Promise<number> {
@@ -249,9 +292,28 @@ export class TeamDashboardService {
   async updateMember(ctx: AuthContext, userId: string, changes: MemberChangesInput, ip?: string): Promise<TeamMemberView> {
     const options = await this.writable(ctx, userId, "change");
     if (changes.locations) {
-      const areaIds = new Set<string>(options.areas.map((a) => a.id));
-      if (changes.locations.some((l) => l.areas.some((a) => !areaIds.has(a))))
-        throw new TeamMemberInvalidError("You can only give access you have yourself");
+      const member = await this.members.findMember(ctx.ndid, userId);
+      const grantable = new Set<string>(options.areas.map((a) => a.id));
+      const visible = new Set(options.properties.map((p) => p.hid));
+      const had = new Map(member.locations.map((l) => [l.hid, TeamAccess.areasOf(l.scopes)]));
+      // areas the caller can't give stay as they were (the form only shows the ones they can)
+      const locations = changes.locations.map((l) => {
+        if (l.areas.some((a) => !grantable.has(a))) throw new TeamMemberInvalidError("You can only give access you have yourself");
+        const kept = (had.get(l.hid) ?? []).filter((a) => !grantable.has(a));
+        return { hid: l.hid, areas: [...new Set([...l.areas, ...kept])] };
+      });
+      changes = { ...changes, locations };
+      // a front-desk user who becomes a full user needs a free full-user place on the plan
+      const before = TeamAccess.kindOf(false, member.locations.map((l) => ({ areas: TeamAccess.areasOf(l.scopes) })));
+      const after = TeamAccess.kindOf(false, [
+        ...member.locations.filter((l) => !visible.has(l.hid)).map((l) => ({ areas: TeamAccess.areasOf(l.scopes) })),
+        ...locations,
+      ]);
+      if (before !== after)
+        await this.seatCounter.assertRoom(ctx.ndid, {
+          full: after === "full" ? 1 : -1,
+          frontDesk: after === "front_desk" ? 1 : -1,
+        });
     }
     const { after } = await this.members.update(ctx.ndid, options.properties, userId, changes, await this.actor(ctx), ip);
     return after;

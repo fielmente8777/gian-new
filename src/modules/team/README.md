@@ -97,8 +97,29 @@ The hotel dashboard calls these with its own token (`/api/v1/team`):
   - A user who is not an admin only reaches people whose every property is one of theirs. Anyone else answers 403 `TEAM_MEMBER_OUT_OF_SCOPE`.
   - That user only gives areas they have, and sees other people's properties only where they work themselves.
   - An empty `password` means keep it.
-  - A new password, or a removal, signs the person out on every device. `TeamMembersService` calls the auth module's `endAllSessions`, with revoke reason `team_change`. The admin console's changes go through the same service, so they get it too.
+  - A new password, or a removal, signs the person out on every device: the container passes the auth
+    module's `endAllSessions` as `endSessions` (revoke reason `team_change`). The admin console's changes go
+    through the same service, so they get it too.
+  - Areas the caller can't give stay as they were on that property (the form only shows the ones they can).
   - Every change is written to the hotel activity log.
+
+### Users the plan pays for (added 2026-12-14)
+
+The plans page sells **full users** (the plan includes some, the account holder counted; extra ones
+₹499/month) and **front-desk users** (₹149/month). A front-desk user is a member whose areas are only
+`front_desk` and `reservations` (`FRONT_DESK_AREAS`) on every property; everyone else, admins included,
+is a full user (`TeamAccess.kindOf`). View-only logins are not counted.
+
+- `GET /team/seats` answers `{ enforced, planName, full: { allowed, used }, frontDesk: { allowed, used },
+  extraUserPrice, frontDeskUserPrice }` (`allowed` -1 = unlimited). Members carry `kind: full | front_desk`.
+- The billing module gives the limits (`SeatAllowanceService`). `enforced` is false on the trial, without
+  a plan bought on the plans page (older payments and staff renewals don't say how many users), and once
+  the plan has ended, so no hotel that paid before users were sold is blocked.
+- `POST /team/members` and `PATCH /team/members/:id` (a front-desk user made full) answer 409
+  `TEAM_SEATS_FULL` when the plan has no free place. A front-desk user may take a free full-user place,
+  never the other way round. Only changes that add people are checked: a hotel over its plan can still
+  edit and remove members.
+- Staff in the admin console see the same counts (`seats` on the client team page) but are never blocked.
 
 The admin console uses the admin module's `/admin/clients/:ndid/team*` and
 `/admin/clients/:ndid/activity`, which call this module through `TeamPort`. Those routes are

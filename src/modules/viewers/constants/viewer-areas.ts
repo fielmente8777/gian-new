@@ -48,7 +48,17 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
     [/^\/frontdesk(\/|$)/, "front_desk"],
   ],
   // gian-new
-  app: [[/^\/api\/v1\/google-ads(\/|$)/, "google_ads"]],
+  app: [
+    // the booking pages moved here from nexon (same areas as nexon's paths above)
+    [/^\/api\/v1\/booking-desk\/payments(\/|$)/, "payments"],
+    [/^\/api\/v1\/(booking-desk|rooms)(\/|$)/, "booking_engine"],
+    [/^\/api\/v1\/front-desk(\/|$)/, "front_desk"],
+    [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
+    [/^\/api\/v1\/google(\/|$)/, "analytics"],
+    [/^\/api\/v1\/google-business(\/|$)/, "seo"],
+    [/^\/api\/v1\/gmail(\/|$)/, "leads"],
+    [/^\/api\/v1\/google-drive(\/|$)/, "chatbot"],
+  ],
 };
 
 /** Query / JSON body fields that name a property; a value outside the login's properties is refused. */
