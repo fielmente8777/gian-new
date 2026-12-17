@@ -1,6 +1,8 @@
 import { NotFoundError } from "../../../shared/errors/http-errors.js";
-import type { Doc, LeadsProfile, LeadsStore, RequestInfo } from "../types/leads.types.js";
+import type { AuthContext } from "../../auth/index.js";
+import { WEBHOOK_KINDS, type Doc, type LeadsProfile, type LeadsStore, type RequestInfo, type WebhookKind } from "../types/leads.types.js";
 import type { EnquiriesService } from "./enquiries.service.js";
+import { LEAD_PERMISSIONS, LeadAccess } from "./lead-access.js";
 import { LeadValues } from "./lead-values.js";
 
 /** A form's answers as label -> text, whatever shape the sender used. */
@@ -95,7 +97,28 @@ export class LeadWebhooksService {
   constructor(
     private readonly store: LeadsStore,
     private readonly enquiries: EnquiriesService,
+    private readonly now: () => Date = () => new Date(),
   ) {}
+
+  /**
+   * For the dashboard's Lead webhooks card, per webhook: did the old gian link ever bring this
+   * account a lead (`usedOld`), and has the hotel said it moved to the new link (`movedAt`)?
+   * The card shows the old link only when usedOld and not moved.
+   */
+  async status(ctx: AuthContext, hid: string): Promise<Record<WebhookKind, { usedOld: boolean; movedAt: string | null }>> {
+    LeadAccess.read(ctx, hid);
+    const [used, moves] = await Promise.all([this.store.oldWebhookUse(ctx.ndid), this.store.webhookMoves(ctx.ndid)]);
+    return Object.fromEntries(
+      WEBHOOK_KINDS.map((kind) => [kind, { usedOld: used[kind], movedAt: moves[kind] ? new Date(moves[kind]!.at).toISOString() : null }]),
+    ) as Record<WebhookKind, { usedOld: boolean; movedAt: string | null }>;
+  }
+
+  /** The hotel ticks "moved to the new link" (or unticks it). Needs the leads permission. */
+  async setMoved(ctx: AuthContext, hid: string, kind: WebhookKind, moved: boolean) {
+    LeadAccess.write(ctx, hid, LEAD_PERMISSIONS.enquiries);
+    await this.store.setWebhookMove(ctx.ndid, kind, moved ? { at: this.now(), by: ctx.email || ctx.userId } : null);
+    return this.status(ctx, hid);
+  }
 
   /**
    * Google Ads lead form webhook. `google_key` (typed in Google Ads → lead form → webhook "Key")

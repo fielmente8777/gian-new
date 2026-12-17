@@ -26,6 +26,8 @@ import {
   ServiceRequestDto,
   WebhookAccountParamsDto,
   WebhookFormDto,
+  WebhookKindParamsDto,
+  WebhookMovedDto,
   WebhookHidQueryDto,
 } from "../dtos/leads.dto.js";
 
@@ -303,6 +305,31 @@ export class LeadsRoutes extends BaseRoutes {
       c.publicApply,
     );
  
+    // ---- lead webhooks: which old links the hotel still has to move ----
+    this.get(
+      "/leads/webhooks",
+      {
+        summary: "Per lead webhook (google, wordpress, webflow): did the old gian link bring leads, and did the hotel move to the new one",
+        description: "The dashboard shows a webhook's old link only while usedOld and movedAt is null.",
+        query: HidQueryDto,
+        errors: READ,
+      },
+      signedIn,
+      c.webhookStatus,
+    );
+    this.put(
+      "/leads/webhooks/:kind",
+      {
+        summary: "The hotel moved this webhook to the new link (moved: true), or not yet (false)",
+        params: WebhookKindParamsDto,
+        body: WebhookMovedDto,
+        errors: WRITE,
+      },
+      writeLimit,
+      signedIn,
+      c.webhookMoved,
+    );
+
     // ---- public: lead webhooks of other platforms (no sign-in; the key or link names the account) ----
     const saved = { schema: z.object({ id: z.string() }) };
     this.post(
