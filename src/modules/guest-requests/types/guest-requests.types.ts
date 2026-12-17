@@ -1,0 +1,91 @@
+/** A request's status; the dashboard and the guest site show these words. */
+export const REQUEST_STATUSES = ["Pending", "In Progress", "Completed", "Cancelled"] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+
+/** Who the guest pass is for: one guest in one room of one property. */
+export interface GuestClaims {
+  ndid: string;
+  hid: string;
+  room: string;
+  roomType: string;
+  name: string;
+  phone: string;
+  /** the booking the guest logged in with, "" when they used the room number */
+  bookingId: string;
+  /** when the pass stops working (ms since 1970) */
+  expiresAt: number;
+}
+
+export interface RequestedItem {
+  item: string;
+  quantity: number;
+}
+
+/** A guest's service request, in HMSBackend's `requests` shape (GRM's own collection). */
+export interface GuestRequestDoc {
+  ndid: string;
+  hid: string;
+  requestId: string;
+  guestName: string;
+  guestPhoneNumber: string;
+  roomNumber: string;
+  roomType: string;
+  requestedItems: RequestedItem[];
+  specialRequest: string;
+  status: RequestStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** An emergency alert with the guest's location, in HMSBackend's `locationshareds` shape. */
+export interface EmergencyDoc {
+  ndid: string;
+  hid: string;
+  requestId: string;
+  guestName: string;
+  guestPhoneNumber: string;
+  roomNumber: string;
+  roomType: string;
+  /** Google Maps link with the guest's coordinates, or the guest's words */
+  request: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** A room found by number in the property's rooms (nexon Rooms.roomNumbers). */
+export interface FoundRoom {
+  room: string;
+  roomType: string;
+}
+
+/** The booking a guest logs in with (nexon Bookings). */
+export interface FoundBooking {
+  bookingId: string;
+  checkIn: string;
+  checkOut: string;
+  cancelled: boolean;
+  roomNumbers: string[];
+  roomType: string;
+}
+
+export interface RequestFilter {
+  status?: RequestStatus;
+  phone?: string;
+  skip: number;
+  limit: number;
+}
+
+export interface GuestRequestsStore {
+  hotelName(ndid: string, hid: string): Promise<string | null>;
+  findRoom(ndid: string, hid: string, room: string): Promise<FoundRoom | null>;
+  findBooking(ndid: string, hid: string, bookingId: string): Promise<FoundBooking | null>;
+  insertRequest(doc: GuestRequestDoc): Promise<void>;
+  requests(ndid: string, hid: string, filter: RequestFilter): Promise<{ items: GuestRequestDoc[]; total: number }>;
+  /** open (Pending / In Progress) requests from one phone in one property */
+  openRequests(ndid: string, hid: string, phone: string): Promise<number>;
+  setStatus(ndid: string, hid: string, requestId: string, status: RequestStatus, at: Date): Promise<GuestRequestDoc | null>;
+  insertEmergency(doc: EmergencyDoc): Promise<void>;
+  emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]>;
+  /** the newest alert from this phone in this property, to stop repeats */
+  lastEmergency(ndid: string, hid: string, phone: string): Promise<Date | null>;
+}
