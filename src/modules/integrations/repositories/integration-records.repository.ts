@@ -4,6 +4,7 @@ import type {
   ClientIntegrationRecords,
   IntegrationFlags,
   IntegrationRecordsStore,
+  OtpLessKeys,
   PropertyRef,
   WhatsAppAccountRow,
 } from "../types/integrations.types.js";
@@ -127,6 +128,23 @@ export class IntegrationRecordsRepository implements IntegrationRecordsStore {
     await this.collection("exotels").updateOne(
       { ndid },
       { $set: { ...encrypted, updatedAt: new Date() }, $setOnInsert: { ndid, createdAt: new Date() } },
+      { upsert: true },
+    );
+  }
+
+  async saveOtpLessKeys(property: PropertyRef, keys: OtpLessKeys): Promise<void> {
+    const now = new Date();
+    await this.collection("OTPLess").updateOne(
+      { ndid: property.ndid },
+      {
+        $set: { client_id: keys.clientId, client_secret: keys.clientSecret, status: true, updatedAt: now },
+        $setOnInsert: { ndid: property.ndid, createdAt: now },
+      },
+      { upsert: true },
+    );
+    await this.collection("integrations").updateOne(
+      { ndid: property.ndid, hid: property.hid },
+      { $set: { optless: true, updatedAt: now } },
       { upsert: true },
     );
   }

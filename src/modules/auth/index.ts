@@ -29,3 +29,4 @@ export {
   MissingTokenError,
   TokenExpiredError,
 } from "./errors/auth.errors.js";
+export { ServiceTokenMiddleware } from "./middlewares/service-token.middleware.js";

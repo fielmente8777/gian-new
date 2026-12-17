@@ -1,4 +1,4 @@
-import type { Router } from "express";
+import { Router } from "express";
 
 import { GoogleOAuthClient } from "../../integrations/google-ads/google-oauth.client.js";
 import type { GoogleAnalyticsConfig } from "../../integrations/google-analytics/google-analytics.config.js";
@@ -6,13 +6,13 @@ import { GoogleReportsClient } from "../../integrations/google-analytics/google-
 import type { Logger } from "../../shared/logger/logger.js";
 import { RateLimiter } from "../../shared/middlewares/rate-limit.middleware.js";
 import type { AppModule } from "../../shared/module/app-module.js";
-import type { AuthenticateMiddleware } from "../auth/index.js";
+import type { AuthenticateMiddleware, ServiceTokenMiddleware } from "../auth/index.js";
 import { GoogleAnalyticsController } from "./controllers/google-analytics.controller.js";
 import { ConnectSessionRepository } from "./repositories/connect-session.repository.js";
 import { ConnectionRepository } from "./repositories/connection.repository.js";
 import { GoogleAccountRepository } from "./repositories/google-account.repository.js";
 import { SearchSiteRepository } from "./repositories/search-site.repository.js";
-import { GoogleAnalyticsRoutes } from "./routes/google-analytics.routes.js";
+import { GoogleAnalyticsRoutes, GoogleAnalyticsServiceRoutes } from "./routes/google-analytics.routes.js";
 import { AnalyticsService } from "./services/analytics.service.js";
 import { ConnectService } from "./services/connect.service.js";
 import { GoogleAccess, type GoogleKit } from "./services/google-access.js";
@@ -41,6 +41,8 @@ export interface GoogleAnalyticsModuleDeps {
   config: GoogleAnalyticsConfig;
   logger: Logger;
   auth: AuthenticateMiddleware;
+  /** our own servers' shared-secret login (gian's monthly report); left out: no /internal/google routes */
+  service?: ServiceTokenMiddleware;
   /** this API's public URL: Google's redirect comes back here when GOOGLE_ANALYTICS_REDIRECT_URI is empty */
   publicUrl: string;
   /** pages allowed to call this API: the sign-in window may also report back to these */
@@ -64,7 +66,7 @@ export class GoogleAnalyticsModule implements AppModule {
   readonly router: Router;
   private readonly sessions: ConnectSessionStore;
 
-  constructor({ config, logger, auth, publicUrl, corsOrigins, hotel, overrides = {} }: GoogleAnalyticsModuleDeps) {
+  constructor({ config, logger, auth, service, publicUrl, corsOrigins, hotel, overrides = {} }: GoogleAnalyticsModuleDeps) {
     const connections = overrides.connections ?? new ConnectionRepository();
     const accounts = overrides.accounts ?? new GoogleAccountRepository();
     const sites = overrides.sites ?? new SearchSiteRepository();
@@ -81,11 +83,10 @@ export class GoogleAnalyticsModule implements AppModule {
     const connect = new ConnectService(google, access, connections, accounts, this.sessions, dashboard, logger);
     const analytics = new AnalyticsService(google, access, connections, cache);
     const search = new SearchConsoleService(google, access, connections, sites, cache);
-    this.router = new GoogleAnalyticsRoutes(
-      new GoogleAnalyticsController(connect, analytics, search),
-      auth,
-      RateLimiter.create({ windowMs: 60_000, limit: 30 }),
-    ).router;
+    const controller = new GoogleAnalyticsController(connect, analytics, search);
+    this.router = Router();
+    this.router.use(new GoogleAnalyticsRoutes(controller, auth, RateLimiter.create({ windowMs: 60_000, limit: 30 })).router);
+    if (service) this.router.use(new GoogleAnalyticsServiceRoutes(controller, service).router);
   }
 
   async init(): Promise<void> {

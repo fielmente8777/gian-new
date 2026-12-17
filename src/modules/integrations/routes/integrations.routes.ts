@@ -9,6 +9,8 @@ import {
   hotelStatusSchema,
   MetaCallbackQueryDto,
   MetaVerifyQueryDto,
+  OtpLessKeysDto,
+  otpLessResultSchema,
   PropertyBodyDto,
   PropertyQueryDto,
 } from "../dtos/integrations.dto.js";
@@ -48,6 +50,19 @@ export class IntegrationsRoutes extends BaseRoutes {
       signedIn,
       limit,
       c.disconnect,
+    );
+    this.post(
+      "/otpless",
+      {
+        summary: "Connect OTPless (save its client id and secret) for a property",
+        description: `Replaces nexon's POST /otp/connect. Keys are kept per account (nexon's OTPLess record); the property's integrations.optless flag is turned on. The secret is never sent back. ${OWNER}`,
+        body: OtpLessKeysDto,
+        response: { schema: otpLessResultSchema },
+        errors: { 404: "INTEGRATION_PROPERTY_NOT_FOUND" },
+      },
+      signedIn,
+      limit,
+      c.connectOtpLess,
     );
     this.post(
       "/meta/start",
