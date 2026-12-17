@@ -102,4 +102,21 @@ export class EngineError extends AppError {
   static emailUnavailable() {
     return new EngineError(503, "EMAIL_UNAVAILABLE", "We couldn't send the code right now. Please try again shortly.");
   }
+
+  // ---------- the hotel's booking desk (prices, inventory, packages, bookings, payments) ----------
+  static roomTypeNotFound(slot: string) {
+    return new EngineError(404, "ROOM_TYPE_NOT_FOUND", `Room type ${slot} isn't set up for this property.`);
+  }
+  static invalidCalendar(message: string) {
+    return new EngineError(422, "INVALID_CALENDAR", message);
+  }
+  static packageNotFound() {
+    return new EngineError(404, "PACKAGE_NOT_FOUND", "This package couldn't be found.");
+  }
+  static invalidPackage(message: string) {
+    return new EngineError(422, "INVALID_PACKAGE", message);
+  }
+  static gatewayError(message: string) {
+    return new EngineError(502, "GATEWAY_ERROR", `Razorpay: ${message}`);
+  }
 }

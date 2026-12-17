@@ -4,7 +4,11 @@ import type { Mailer } from "../../integrations/mail/mailer.js";
 import type { Logger } from "../../shared/logger/logger.js";
 import type { AppModule } from "../../shared/module/app-module.js";
 import type { AuthenticateMiddleware } from "../auth/index.js";
+import { BookingDeskController } from "./controllers/booking-desk.controller.js";
 import { EngineSettingsController } from "./controllers/engine-settings.controller.js";
+import { DeskRepository, type DeskStore } from "./repositories/desk.repository.js";
+import { BookingDeskRoutes } from "./routes/booking-desk.routes.js";
+import { BookingDeskService } from "./services/booking-desk.service.js";
 import { EngineController } from "./controllers/engine.controller.js";
 import { EngineSettingsRepository, type EngineSettingsStore } from "./repositories/engine-settings.repository.js";
 import { EngineSettingsRoutes } from "./routes/engine-settings.routes.js";
@@ -22,7 +26,7 @@ import { EngineNotifier } from "./services/engine-notifier.js";
 import { GuestService } from "./services/guest.service.js";
 import { PaymentKeysService } from "./services/payment-keys.service.js";
 import { HotelCatalogService, type RoomDisplay } from "./services/hotel-catalog.service.js";
-import { RazorpayHotelPayments, type HotelPayments } from "./services/hotel-payments.js";
+import { RazorpayHotelPayments, RazorpayLedger, type HotelPayments, type PaymentsLedger } from "./services/hotel-payments.js";
 import { StayService } from "./services/stay.service.js";
 import { Occupancy } from "./domain/pricing-calculator.js";
 import type { BookingEnginePort } from "./types/engine-port.types.js";
@@ -48,6 +52,8 @@ export interface BookingEngineModuleDeps {
     listing?: ListingStore;
     payments?: HotelPayments;
     paymentStore?: PaymentStore;
+    desk?: DeskStore;
+    ledger?: PaymentsLedger;
     now?: () => Date;
   };
 }
@@ -120,7 +126,18 @@ export class BookingEngineModule implements AppModule {
       audit: (event) => logger.info(event, "payment keys"),
       now,
     });
-    if (auth) this.router.use(new EngineSettingsRoutes(new EngineSettingsController(this.settings, keys), auth).router);
+    if (auth) {
+      this.router.use(new EngineSettingsRoutes(new EngineSettingsController(this.settings, keys), auth).router);
+      // the hotel's prices, inventory, packages, bookings and payments (replaces nexon's dashboard routes)
+      const desk = new BookingDeskService({
+        store: overrides.desk ?? new DeskRepository(),
+        hotels,
+        ledger: overrides.ledger ?? new RazorpayLedger(),
+        now,
+        audit: (event) => logger.info(event, "booking desk"),
+      });
+      this.router.use(new BookingDeskRoutes(new BookingDeskController(desk), auth).router);
+    }
   }
 
   async init(): Promise<void> {
