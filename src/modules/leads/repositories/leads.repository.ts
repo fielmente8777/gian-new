@@ -1,6 +1,6 @@
 import mongoose, { Types } from "mongoose";
 
-import type { Doc, LeadsProfile, LeadsStore } from "../types/leads.types.js";
+import type { Doc, LeadsProfile, LeadsStore, WebhookKind } from "../types/leads.types.js";
 
 const objectIds = (ids: string[]) => ids.filter((id) => Types.ObjectId.isValid(id) && /^[a-f0-9]{24}$/i.test(id)).map((id) => new Types.ObjectId(id));
 
@@ -71,6 +71,34 @@ export class LeadsRepository implements LeadsStore {
     const link = await this.col("google_ads_links").findOne({ leadKey }, { projection: { ndid: 1, hid: 1 } });
     const ndid = text(link?.ndid);
     return ndid ? { ndid, hid: text(link?.hid) } : null;
+  }
+
+  /**
+   * gian's old webhooks left these marks: a Google Ads lead without request_metadata (gian-new
+   * adds it to every lead it saves), and a contact added_from "wordpress" / "webflow" (gian-new
+   * saves those as "webform").
+   */
+  async oldWebhookUse(ndid: string): Promise<Record<WebhookKind, boolean>> {
+    const one = { limit: 1 };
+    const [google, wordpress, webflow] = await Promise.all([
+      this.col("ContactUs").countDocuments({ ndid, created_from: "google_ads", request_metadata: { $exists: false } }, one),
+      this.col("Contact").countDocuments({ ndid, added_from: "wordpress" }, one),
+      this.col("Contact").countDocuments({ ndid, added_from: "webflow" }, one),
+    ]);
+    return { google: google > 0, wordpress: wordpress > 0, webflow: webflow > 0 };
+  }
+
+  async webhookMoves(ndid: string): Promise<Partial<Record<WebhookKind, { at: Date; by: string | null }>>> {
+    const docs = await this.col("lead_webhook_moves").find({ ndid }).toArray();
+    return Object.fromEntries(docs.map((d) => [String(d.kind), { at: d.movedAt as Date, by: text(d.movedBy) }]));
+  }
+
+  async setWebhookMove(ndid: string, kind: WebhookKind, move: { at: Date; by: string | null } | null): Promise<void> {
+    if (!move) {
+      await this.col("lead_webhook_moves").deleteOne({ ndid, kind });
+      return;
+    }
+    await this.col("lead_webhook_moves").updateOne({ ndid, kind }, { $set: { ndid, kind, movedAt: move.at, movedBy: move.by } }, { upsert: true });
   }
 
   async enquiryHids(ndid: string, ids: string[]): Promise<{ id: string; hid: string | null }[]> {
