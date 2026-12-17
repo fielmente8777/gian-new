@@ -75,6 +75,20 @@ export interface RequestFilter {
   limit: number;
 }
 
+/** One property's GRM numbers, for the admin console's overview. */
+export interface GrmPropertySummary {
+  ndid: string;
+  hid: string;
+  requests: number;
+  pending: number;
+  inProgress: number;
+  completed: number;
+  cancelled: number;
+  lastRequestAt: Date | null;
+  emergencies: number;
+  lastEmergencyAt: Date | null;
+}
+
 export interface GuestRequestsStore {
   hotelName(ndid: string, hid: string): Promise<string | null>;
   findRoom(ndid: string, hid: string, room: string): Promise<FoundRoom | null>;
@@ -88,4 +102,14 @@ export interface GuestRequestsStore {
   emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]>;
   /** the newest alert from this phone in this property, to stop repeats */
   lastEmergency(ndid: string, hid: string, phone: string): Promise<Date | null>;
+  /** every property with GRM requests or alerts, busiest first */
+  summary(): Promise<GrmPropertySummary[]>;
+}
+
+/** What other modules (the admin console) use: the staff side of GRM. */
+export interface GuestRequestsPort {
+  list(ndid: string, hid: string, q: { status?: RequestStatus; page: number; limit: number }): Promise<{ items: GuestRequestDoc[]; page: number; limit: number; total: number }>;
+  setStatus(ndid: string, hid: string, requestId: string, status: RequestStatus): Promise<GuestRequestDoc>;
+  emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]>;
+  summary(): Promise<GrmPropertySummary[]>;
 }

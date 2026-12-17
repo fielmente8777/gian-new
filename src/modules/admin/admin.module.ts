@@ -31,9 +31,13 @@ import { AdminClientTeamController } from "./controllers/admin-client-team.contr
 import { AdminClientViewersController } from "./controllers/admin-client-viewers.controller.js";
 import { AdminClientTeamRoutes } from "./routes/admin-client-team.routes.js";
 import { AdminBookingEngineRoutes } from "./routes/admin-booking-engine.routes.js";
+import { AdminGuestRequestsRoutes } from "./routes/admin-guest-requests.routes.js";
+import { AdminGuestRequestsController } from "./controllers/admin-guest-requests.controller.js";
+import { AdminGuestRequestsService } from "./services/admin-guest-requests.service.js";
 import { AdminBookingEngineController } from "./controllers/admin-booking-engine.controller.js";
 import { AdminBookingEngineService } from "./services/admin-booking-engine.service.js";
 import type { EngineListingService, EngineSettingsService } from "../booking-engine/index.js";
+import type { GuestRequestsPort } from "../guest-requests/index.js";
 import { AdminRecordsController } from "./controllers/admin-records.controller.js";
 import { ClientProductsRepository, type ClientProductsStore } from "./repositories/client-products.repository.js";
 import { AdminClientProductsRoutes, AdminEngineListingRoutes } from "./routes/admin-records.routes.js";
@@ -184,6 +188,8 @@ export interface AdminModuleDeps {
   viewers?: ViewersPort;
   /** each property's booking engine settings (booking-engine module); its routes are left out when absent (tests) */
   bookingEngine?: Pick<EngineSettingsService, "view" | "update">;
+  /** guest requests and emergency alerts (guest-requests module); its routes are left out when absent (tests) */
+  guestRequests?: GuestRequestsPort;
   /** who the booking engine's hotel search offers (booking-engine module); its routes are left out when absent (tests) */
   engineListing?: Pick<EngineListingService, "overview" | "setMode">;
   /** Tests replace the Mongo stores and Google with fakes. */
@@ -241,6 +247,7 @@ export class AdminModule implements AppModule {
       viewers,
       bookingEngine,
       engineListing,
+      guestRequests,
       overrides = {},
     } = deps;
 
@@ -336,6 +343,14 @@ export class AdminModule implements AppModule {
         ? [
             new AdminClientViewersRoutes(
               new AdminClientViewersController(new AdminClientViewersService(profiles, viewers, audit)),
+              this.authenticate,
+            ),
+          ]
+        : []),
+      ...(guestRequests
+        ? [
+            new AdminGuestRequestsRoutes(
+              new AdminGuestRequestsController(new AdminGuestRequestsService(profiles, guestRequests, audit)),
               this.authenticate,
             ),
           ]

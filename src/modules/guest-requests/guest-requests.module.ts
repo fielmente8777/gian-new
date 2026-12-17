@@ -12,7 +12,7 @@ import { GuestPass } from "./domain/guest-pass.js";
 import { GuestRequestsRepository } from "./repositories/guest-requests.repository.js";
 import { GuestRequestsRoutes } from "./routes/guest-requests.routes.js";
 import { GuestRequestsService } from "./services/guest-requests.service.js";
-import type { GuestRequestsStore } from "./types/guest-requests.types.js";
+import type { GuestRequestsPort, GuestRequestsStore } from "./types/guest-requests.types.js";
 
 export interface GuestRequestsModuleDeps {
   config: GuestRequestsConfig;
@@ -29,6 +29,8 @@ export interface GuestRequestsModuleDeps {
 export class GuestRequestsModule implements AppModule {
   readonly name = "guest-requests";
   readonly router: Router;
+  /** the staff side of GRM, for the admin console */
+  readonly port: GuestRequestsPort;
   private readonly store: GuestRequestsStore;
 
   constructor({ config, logger, auth, overrides = {} }: GuestRequestsModuleDeps) {
@@ -39,6 +41,7 @@ export class GuestRequestsModule implements AppModule {
       logger.warn("GRM_GUEST_SECRET not set: guests of the GRM site log in again after each restart");
     }
     const service = new GuestRequestsService(this.store, new GuestPass(secret), overrides.now);
+    this.port = service;
     // per address: a hotel's guests often share its Wi-Fi address, so generous, but stops guessing room numbers
     const loginLimit = RateLimiter.create({ windowMs: 60_000, limit: 30 });
     const guestLimit = RateLimiter.create({ windowMs: 60_000, limit: 120 });

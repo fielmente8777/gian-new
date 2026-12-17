@@ -56,6 +56,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.service_changed",
   "client.notifications_changed",
   "client.booking_engine_changed",
+  "client.grm_request_changed",
   "client.report_settings_changed",
   "client.team_phone_changed",
   "client.owner_phone_filled",

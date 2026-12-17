@@ -71,6 +71,9 @@ class MemoryGrm implements GuestRequestsStore {
   async emergencies(ndid: string, hid: string, limit: number) {
     return this.alerts.filter((a) => a.ndid === ndid && a.hid === hid).reverse().slice(0, limit);
   }
+  async summary() {
+    return [];
+  }
   async lastEmergency(ndid: string, hid: string, phone: string) {
     return this.alerts.filter((a) => a.ndid === ndid && a.hid === hid && a.guestPhoneNumber === phone).at(-1)?.createdAt ?? null;
   }
