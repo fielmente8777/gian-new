@@ -1,0 +1,117 @@
+import mongoose from "mongoose";
+
+import type {
+  EmergencyDoc,
+  FoundBooking,
+  FoundRoom,
+  GuestRequestDoc,
+  GuestRequestsStore,
+  RequestFilter,
+  RequestStatus,
+} from "../types/guest-requests.types.js";
+
+const HIDE = { projection: { _id: 0, __v: 0 } };
+const OPEN: RequestStatus[] = ["Pending", "In Progress"];
+
+/**
+ * GRM's collections, kept in HMSBackend's shapes (`requests`, `locationshareds`), and the
+ * nexon rows a guest logs in with: Rooms.roomNumbers (rooms of the property) and Bookings.
+ * Every read and write is scoped by ndid + hid. HMSBackend listed a hotel's requests by ndid
+ * only (every property of the account) and looked rooms up in `roomids`, which has no hotel.
+ */
+export class GuestRequestsRepository implements GuestRequestsStore {
+  private col(name: string) {
+    return mongoose.connection.collection(name);
+  }
+
+  async hotelName(ndid: string, hid: string): Promise<string | null> {
+    const doc = await this.col("BookingEngineData").findOne(
+      { ndid, $or: [{ hId: hid }, { [`hotels.${hid}`]: { $exists: true } }] },
+      { projection: { "Details.HotelName": 1 } },
+    );
+    if (!doc) return null;
+    return String((doc.Details as { HotelName?: unknown } | undefined)?.HotelName ?? "");
+  }
+
+  async findRoom(ndid: string, hid: string, room: string): Promise<FoundRoom | null> {
+    const wanted = room.trim().toLowerCase();
+    const rows = await this.col("Rooms")
+      .find({ ndid, hId: hid }, { projection: { roomNumbers: 1, roomName: 1, roomTypeLabel: 1, roomTypeName: 1 } })
+      .limit(50)
+      .toArray();
+    for (const row of rows) {
+      const numbers = Array.isArray(row.roomNumbers) ? row.roomNumbers.map((n: unknown) => String(n)) : [];
+      const match = numbers.find((n: string) => n.trim().toLowerCase() === wanted);
+      if (match) return { room: match, roomType: String(row.roomTypeLabel || row.roomName || row.roomTypeName || "") };
+    }
+    return null;
+  }
+
+  async findBooking(ndid: string, hid: string, bookingId: string): Promise<FoundBooking | null> {
+    const doc = await this.col("Bookings").findOne(
+      { ndid, hId: hid, bookingId },
+      { projection: { bookingId: 1, checkIn: 1, checkOut: 1, roomNumbers: 1, Bookings: 1, "payment.Status": 1, "engine.status": 1 } },
+    );
+    if (!doc) return null;
+    const lines = Array.isArray(doc.Bookings) ? (doc.Bookings as { RoomName?: unknown; RoomType?: unknown; Qty?: unknown }[]) : [];
+    const booked = lines.find((l) => Number(l.Qty) > 0);
+    const status = String((doc.payment as { Status?: unknown } | undefined)?.Status ?? "");
+    return {
+      bookingId: String(doc.bookingId),
+      checkIn: String(doc.checkIn ?? ""),
+      checkOut: String(doc.checkOut ?? ""),
+      cancelled: /cancel/i.test(status) || (doc.engine as { status?: string } | undefined)?.status === "cancelled",
+      roomNumbers: Array.isArray(doc.roomNumbers) ? doc.roomNumbers.map((n: unknown) => String(n)) : [],
+      roomType: String(booked?.RoomName ?? booked?.RoomType ?? ""),
+    };
+  }
+
+  async insertRequest(doc: GuestRequestDoc): Promise<void> {
+    await this.col("requests").insertOne({ ...doc });
+  }
+
+  async requests(ndid: string, hid: string, f: RequestFilter): Promise<{ items: GuestRequestDoc[]; total: number }> {
+    const query: Record<string, unknown> = { ndid, hid };
+    if (f.status) query.status = f.status;
+    if (f.phone) query.guestPhoneNumber = f.phone;
+    const [items, total] = await Promise.all([
+      this.col("requests").find(query, HIDE).sort({ createdAt: -1, _id: -1 }).skip(f.skip).limit(f.limit).toArray(),
+      this.col("requests").countDocuments(query),
+    ]);
+    return { items: items as unknown as GuestRequestDoc[], total };
+  }
+
+  async openRequests(ndid: string, hid: string, phone: string): Promise<number> {
+    return this.col("requests").countDocuments({ ndid, hid, guestPhoneNumber: phone, status: { $in: OPEN } });
+  }
+
+  async setStatus(ndid: string, hid: string, requestId: string, status: RequestStatus, at: Date): Promise<GuestRequestDoc | null> {
+    const doc = await this.col("requests").findOneAndUpdate(
+      { ndid, hid, requestId },
+      { $set: { status, updatedAt: at } },
+      { returnDocument: "after", ...HIDE },
+    );
+    return doc as unknown as GuestRequestDoc | null;
+  }
+
+  async insertEmergency(doc: EmergencyDoc): Promise<void> {
+    await this.col("locationshareds").insertOne({ ...doc });
+  }
+
+  async emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]> {
+    const docs = await this.col("locationshareds").find({ ndid, hid }, HIDE).sort({ createdAt: -1, _id: -1 }).limit(limit).toArray();
+    return docs as unknown as EmergencyDoc[];
+  }
+
+  async lastEmergency(ndid: string, hid: string, phone: string): Promise<Date | null> {
+    const doc = await this.col("locationshareds").findOne({ ndid, hid, guestPhoneNumber: phone }, { sort: { createdAt: -1 }, projection: { createdAt: 1 } });
+    return doc?.createdAt instanceof Date ? doc.createdAt : null;
+  }
+
+  /** made on start: the lists the dashboard and the guest site read */
+  async ensureIndexes(): Promise<void> {
+    await this.col("requests").createIndex({ ndid: 1, hid: 1, createdAt: -1 });
+    await this.col("requests").createIndex({ ndid: 1, hid: 1, guestPhoneNumber: 1 });
+    await this.col("locationshareds").createIndex({ ndid: 1, hid: 1, createdAt: -1 });
+  }
+}
