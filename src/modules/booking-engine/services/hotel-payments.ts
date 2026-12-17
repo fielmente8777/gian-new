@@ -67,21 +67,59 @@ export class RazorpayHotelPayments implements HotelPayments {
     return { state: failed ? "failed" : "open", paymentId: null, amountPaid: 0 };
   }
 
-  private async call(keys: RazorpayKeys, method: string, path: string, body?: unknown): Promise<unknown> {
-    const res = await fetch(API + path, {
-      method,
-      headers: {
-        authorization: `Basic ${Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString("base64")}`,
-        "content-type": "application/json",
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    const data: unknown = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      const description = (data as { error?: { description?: string } })?.error?.description;
-      throw new HotelPaymentsError(res.status, description ?? `Razorpay answered ${res.status}`);
+  private call(keys: RazorpayKeys, method: string, path: string, body?: unknown): Promise<unknown> {
+    return razorpayCall(keys, method, path, body);
+  }
+}
+
+/** Razorpay's REST API with the hotel's keys, over fetch with a 15 s timeout. Throws HotelPaymentsError when Razorpay says no. */
+export async function razorpayCall(keys: RazorpayKeys, method: string, path: string, body?: unknown): Promise<unknown> {
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      authorization: `Basic ${Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString("base64")}`,
+      "content-type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const data: unknown = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const description = (data as { error?: { description?: string } })?.error?.description;
+    throw new HotelPaymentsError(res.status, description ?? `Razorpay answered ${res.status}`);
+  }
+  return data;
+}
+
+/** One page of the hotel's Razorpay payments, newest first. */
+export interface PaymentsPage {
+  count: number;
+  items: Record<string, unknown>[];
+}
+
+/** Read-only look into the hotel's Razorpay account, for the dashboard's Payments page. Tests use a fake. */
+export interface PaymentsLedger {
+  payments(keys: RazorpayKeys, skip: number, count: number): Promise<PaymentsPage>;
+  /** a payment (pay_…) or an order (order_…); null when Razorpay has no such id */
+  find(keys: RazorpayKeys, id: string): Promise<Record<string, unknown> | null>;
+}
+
+const pageSchema = z.object({ count: z.number(), items: z.array(z.record(z.string(), z.unknown())) });
+const entitySchema = z.record(z.string(), z.unknown());
+
+/** Replaces nexon /razorpay/v1/payments and /v1/filtered/orders|payments, which did the same with the keys. */
+export class RazorpayLedger implements PaymentsLedger {
+  async payments(keys: RazorpayKeys, skip: number, count: number): Promise<PaymentsPage> {
+    return pageSchema.parse(await razorpayCall(keys, "GET", `/payments?skip=${skip}&count=${count}`));
+  }
+
+  async find(keys: RazorpayKeys, id: string): Promise<Record<string, unknown> | null> {
+    const path = id.startsWith("order_") ? `/orders/${encodeURIComponent(id)}` : `/payments/${encodeURIComponent(id)}`;
+    try {
+      return entitySchema.parse(await razorpayCall(keys, "GET", path));
+    } catch (err) {
+      if (err instanceof HotelPaymentsError && (err.status === 400 || err.status === 404)) return null;
+      throw err;
     }
-    return data;
   }
 }
