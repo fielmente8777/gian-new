@@ -24,6 +24,12 @@ export class ClientListQueryDto extends BaseDto {
       .optional()
       .transform((value) => value || undefined)
       .meta({ description: "part of the hotel name, domain or hotel email, or an exact ndid" }),
+    businessCategory: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9_]{1,40}$/, "Invalid category")
+      .optional()
+      .meta({ description: 'only clients of this business category code; "none": no category chosen yet' }),
   });
 }
 export type ClientListQuery = z.infer<typeof ClientListQueryDto.schema>;
@@ -64,6 +70,13 @@ const propertyChanges = z.object({
 export class UpdateClientDto extends BaseDto {
   static override readonly schema = z
     .object({
+      hotelName: z
+        .string()
+        .trim()
+        .min(2, "Enter the hotel name")
+        .max(120)
+        .optional()
+        .meta({ description: "the account's name; also renames its booking engine records" }),
       hotelDescription: optionalText(2000),
       hotelEmail: optionalEmail,
       hotelPhone: optionalText(30),
@@ -93,13 +106,25 @@ const clientSummarySchema = z.object({
   hotelName: z.string().nullable(),
   domain: z.string().nullable(),
   hotelEmail: z.string().nullable(),
+  hotelPhone: z.string().nullable(),
   planName: z.string().nullable(),
   planExpiry: z.string().nullable().meta({ description: "as recorded on the profile, yy-mm-dd" }),
+  businessCategory: z.string().nullable().meta({ description: "business_categories code; null: not chosen" }),
   properties: z.array(propertySchema).meta({ description: "for an admin, only the properties assigned to them" }),
 });
 
 export const clientPageSchema = z.object({
   items: z.array(clientSummarySchema),
+  nextCursor: z.string().nullable(),
+});
+
+/** The hotel dashboard switcher's list: each client also says whether it is active. */
+export const switchPageSchema = z.object({
+  items: z.array(
+    clientSummarySchema.extend({
+      active: z.boolean().meta({ description: "false: paused by staff, cancelled, or the subscription has ended" }),
+    }),
+  ),
   nextCursor: z.string().nullable(),
 });
 
@@ -117,6 +142,7 @@ export const clientSchema = z.object({
     .object({ name: z.string().nullable(), activationDate: z.string().nullable(), expiryDate: z.string().nullable() })
     .nullable(),
   onboardedAt: z.iso.datetime().nullable(),
+  businessCategory: z.string().nullable().meta({ description: "business_categories code; null: not chosen" }),
   properties: z.array(propertySchema),
   owner: z
     .object({ email: z.string(), name: z.string().nullable(), phone: z.string().nullable(), isActive: z.boolean() })
@@ -435,8 +461,10 @@ export class ClientResponseDto {
       hotelName: profile.hotelName,
       domain: profile.domain,
       hotelEmail: profile.hotelEmail,
+      hotelPhone: profile.hotelPhone,
       planName: profile.plan?.name ?? null,
       planExpiry: profile.plan?.expiryDate ?? null,
+      businessCategory: profile.businessCategory,
       properties: profile.properties,
     };
   }

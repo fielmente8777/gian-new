@@ -1,11 +1,11 @@
 import mongoose from "mongoose";
 
 import { LeadMapper } from "../mappers/lead.mapper.js";
-import type { LeadFilters, LeadStore, LeadView } from "../types/leads.types.js";
+import type { LeadFilters, LeadStore, LeadView } from "../types/lead-list.types.js";
 import { LeadQueryBuilder } from "./lead-query.builder.js";
 
 /** Reads gian's `ContactUs` (the leads). Read-only for now: gian still writes leads. */
-export class LeadRepository implements LeadStore {
+export class LeadListRepository implements LeadStore {
   private get leads() {
     return mongoose.connection.collection("ContactUs");
   }

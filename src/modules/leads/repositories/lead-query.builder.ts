@@ -1,5 +1,5 @@
 import { BusinessDay } from "../../../shared/utils/business-day.js";
-import type { LeadFilters } from "../types/leads.types.js";
+import type { LeadFilters } from "../types/lead-list.types.js";
 
 type Stage = Record<string, unknown>;
 
