@@ -13,6 +13,7 @@ import { GuestPass } from "../domain/guest-pass.js";
 import { GuestRequestsModule } from "../guest-requests.module.js";
 import type {
   EmergencyDoc,
+  FeedbackDoc,
   FoundBooking,
   GuestRequestDoc,
   GuestRequestsStore,
@@ -31,18 +32,45 @@ const json = async (res: Response): Promise<any> => res.json();
 class MemoryGrm implements GuestRequestsStore {
   requests_: GuestRequestDoc[] = [];
   alerts: EmergencyDoc[] = [];
+  // today is 17 Dec 2026, 10:00 in India
+  private static stay(id: string, checkIn: string, checkOut: string, rooms: string[], phone: string, extra: Partial<FoundBooking> = {}): FoundBooking {
+    return { bookingId: id, checkIn, checkOut, cancelled: false, checkedIn: false, checkedOut: false, roomNumbers: rooms, roomType: "1", guestName: "Asha", phone, ...extra };
+  }
   bookings: Record<string, FoundBooking> = {
-    B123456789: { bookingId: "B123456789", checkIn: "2026-12-18", checkOut: "2026-12-20", cancelled: false, roomNumbers: ["204"], roomType: "Suite" },
-    B999999999: { bookingId: "B999999999", checkIn: "2027-01-10", checkOut: "2027-01-12", cancelled: false, roomNumbers: [], roomType: "Suite" },
-    B555555555: { bookingId: "B555555555", checkIn: "2026-12-16", checkOut: "2026-12-18", cancelled: true, roomNumbers: [], roomType: "Suite" },
+    B123456789: MemoryGrm.stay("B123456789", "2026-12-16", "2026-12-19", ["101"], "+91 98765 43210"),
+    B222222222: MemoryGrm.stay("B222222222", "2026-12-15", "2026-12-20", ["102"], "9000000000"),
+    // leaves this morning: in until the hotel's check-out time
+    B777777777: MemoryGrm.stay("B777777777", "2026-12-14", "2026-12-17", ["103"], "9333333333"),
+    B999999999: MemoryGrm.stay("B999999999", "2027-01-10", "2027-01-12", [], "9444444444"),
+    B555555555: MemoryGrm.stay("B555555555", "2026-12-16", "2026-12-18", ["104"], "9555555555", { cancelled: true }),
+    // arrives tomorrow, but the hotel already checked them in
+    B888888888: MemoryGrm.stay("B888888888", "2026-12-18", "2026-12-20", ["104"], "9666666666", { checkedIn: true }),
   };
+  checkout: string | null = null;
+  notes: FeedbackDoc[] = [];
+  async staysInRoom(ndid: string, hid: string, room: string, day: string) {
+    if (!this.mine(ndid, hid)) return [];
+    return Object.values(this.bookings).filter((b) => b.roomNumbers.includes(room) && b.checkIn <= day && b.checkOut >= day && !b.cancelled);
+  }
+  async checkOutTime() {
+    return this.checkout;
+  }
+  async saveFeedback(doc: FeedbackDoc) {
+    this.notes = this.notes.filter((n) => !(n.ndid === doc.ndid && n.hid === doc.hid && n.bookingId === doc.bookingId));
+    this.notes.push(doc);
+  }
+  async feedback(ndid: string, hid: string, skip: number, limit: number) {
+    const mine = this.notes.filter((n) => n.ndid === ndid && n.hid === hid).reverse();
+    const average = mine.length ? mine.reduce((s, n) => s + n.rating, 0) / mine.length : null;
+    return { items: mine.slice(skip, skip + limit), total: mine.length, average };
+  }
   private mine = (ndid: string, hid: string) => ndid === NDID && hid === "11111111";
 
   async hotelName(ndid: string, hid: string) {
     return this.mine(ndid, hid) ? "Lake House" : null;
   }
   async findRoom(ndid: string, hid: string, room: string) {
-    return this.mine(ndid, hid) && ["101", "102"].includes(room) ? { room, roomType: "Deluxe" } : null;
+    return this.mine(ndid, hid) && ["101", "102", "103", "104", "105"].includes(room) ? { room, roomType: "Deluxe" } : null;
   }
   async findBooking(ndid: string, hid: string, id: string) {
     return this.mine(ndid, hid) ? (this.bookings[id] ?? null) : null;
@@ -122,30 +150,43 @@ describe("GRM over HTTP", () => {
   });
   after(() => server.close());
 
-  describe("guest login", () => {
-    it("logs in with a room number of the property, for a day", async () => {
-      const r = await login("101");
-      assert.equal(r.status, 200);
-      assert.deepEqual(r.body.data.guest, { name: "Asha", room: "101", roomType: "Deluxe", bookingId: "" });
-      assert.equal(r.body.data.hotel.name, "Lake House");
-      assert.equal(r.body.data.expiresAt, "2026-12-18T04:30:00.000Z");
-      const me = await send("GET", "/public/grm/me", { pass: r.body.data.pass });
-      assert.equal(me.body.data.room, "101");
-    });
-
-    it("logs in with a booking from the day before check-in, until midnight after check-out", async () => {
+  describe("guest login: only for a stay, from check-in until the hotel's check-out time", () => {
+    it("logs in with the booking id; the stay and its end are in the answer", async () => {
       const r = await login("b123456789");
       assert.equal(r.status, 200);
-      assert.equal(r.body.data.guest.room, "204");
-      assert.equal(r.body.data.guest.bookingId, "B123456789");
-      assert.equal(r.body.data.expiresAt, "2026-12-20T18:30:00.000Z");
+      assert.deepEqual(r.body.data.guest, { name: "Asha", room: "101", roomType: "1", bookingId: "B123456789" });
+      assert.equal(r.body.data.hotel.name, "Lake House");
+      // 19 Dec 11:00 India = 05:30 UTC; the pass lives 3 days more, only for feedback
+      assert.deepEqual(r.body.data.stay, { checkIn: "2026-12-16", checkOut: "2026-12-19", checkOutTime: "11:00", endsAt: "2026-12-19T05:30:00.000Z" });
+      assert.equal(r.body.data.expiresAt, "2026-12-22T05:30:00.000Z");
+      const me = await send("GET", "/public/grm/me", { pass: r.body.data.pass });
+      assert.equal(me.body.data.stay.endsAt, "2026-12-19T05:30:00.000Z");
     });
 
-    it("refuses future, cancelled and unknown bookings, unknown rooms and other hotels", async () => {
-      assert.equal((await login("B999999999")).body.error.code, "NOT_STAYING");
-      assert.equal((await login("B555555555")).body.error.code, "NOT_STAYING");
-      assert.equal((await login("B000000001")).status, 404);
+    it("logs in with the room number only with the phone on the stay in that room", async () => {
+      const r = await login("101", "98765-43210");
+      assert.equal(r.status, 200);
+      assert.equal(r.body.data.guest.bookingId, "B123456789");
+      assert.equal(r.body.data.guest.roomType, "Deluxe");
+      assert.equal((await login("101", "9000000000")).body.error.code, "GUEST_NOT_ON_BOOKING");
+      assert.equal((await login("105")).body.error.code, "NO_STAY_IN_ROOM");
       assert.equal((await login("999")).body.error.code, "ROOM_NOT_FOUND");
+    });
+
+    it("follows the hotel's own check-out time", async () => {
+      store.checkout = "12:30";
+      const r = await login("B123456789");
+      store.checkout = null;
+      assert.equal(r.body.data.stay.endsAt, "2026-12-19T07:00:00.000Z");
+    });
+
+    it("refuses future, cancelled and unknown bookings and other hotels; an early check-in opens it", async () => {
+      const future = await login("B999999999");
+      assert.equal(future.body.error.code, "NOT_STAYING");
+      assert.match(future.body.error.message, /2027-01-10/);
+      assert.equal((await login("B555555555")).body.error.code, "STAY_ENDED");
+      assert.equal((await login("B000000001")).status, 404);
+      assert.equal((await login("B888888888")).status, 200);
       const other = await send("POST", "/public/grm/login", { body: { ndid: NDID, hid: "22222222", reference: "101", name: "A", phone: "9876543210" } });
       assert.equal(other.body.error.code, "PROPERTY_NOT_FOUND");
       assert.equal((await login("101", "call me")).status, 400);
@@ -162,18 +203,68 @@ describe("GRM over HTTP", () => {
   });
 
   describe("guest pass", () => {
-    it("is needed, can't be edited and stops at its expiry", async () => {
+    it("is needed and can't be edited", async () => {
       assert.equal((await send("GET", "/public/grm/requests")).body.error.code, "GUEST_SIGNED_OUT");
-      const { pass } = (await login("101")).body.data;
+      const { pass } = (await login("B123456789")).body.data;
       const [payload, sig] = pass.split(".");
       const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
-      const forged = `${Buffer.from(JSON.stringify({ ...claims, hid: "22222222" })).toString("base64url")}.${sig}`;
+      const forged = `${Buffer.from(JSON.stringify({ ...claims, bookingId: "B222222222" })).toString("base64url")}.${sig}`;
       assert.equal((await send("GET", "/public/grm/requests", { pass: forged })).status, 401);
       const otherKey = new GuestPass("y".repeat(40)).issue(claims);
       assert.equal((await send("GET", "/public/grm/requests", { pass: otherKey })).status, 401);
-      now = new Date("2026-12-18T05:00:00Z");
-      assert.equal((await send("GET", "/public/grm/requests", { pass })).status, 401);
+    });
+
+    it("ends at the check-out time, follows an extended stay, and ends at once on check-out", async () => {
+      const { pass } = (await login("B777777777")).body.data;
+      assert.equal((await send("GET", "/public/grm/me", { pass })).status, 200);
+      now = new Date("2026-12-17T05:31:00Z"); // 11:01 in India
+      const over = await send("GET", "/public/grm/requests", { pass });
+      assert.equal(over.status, 401);
+      assert.equal(over.body.error.code, "GUEST_STAY_ENDED");
+      // the front desk extends the stay by a night: the same pass works again
+      store.bookings.B777777777!.checkOut = "2026-12-18";
+      const me = await send("GET", "/public/grm/me", { pass });
+      assert.equal(me.status, 200);
+      assert.equal(me.body.data.stay.endsAt, "2026-12-18T05:30:00.000Z");
+      assert.equal(typeof me.body.data.pass, "string", "an extended stay gets a renewed pass");
+      assert.equal((await send("GET", "/public/grm/me", { pass: me.body.data.pass })).body.data.pass, null, "nothing new to renew");
+      // a long extension (past the pass's 3 feedback days): /me hands out a new pass to the new check-out
+      store.bookings.B777777777!.checkOut = "2026-12-25";
+      const long = await send("GET", "/public/grm/me", { pass });
+      assert.equal(long.body.data.expiresAt, "2026-12-28T05:30:00.000Z");
+      now = new Date("2026-12-23T05:30:00Z");
+      assert.equal((await send("GET", "/public/grm/me", { pass })).body.error.code, "GUEST_SIGNED_OUT");
+      assert.equal((await send("GET", "/public/grm/me", { pass: long.body.data.pass })).status, 200);
+      now = new Date("2026-12-17T05:31:00Z");
+      store.bookings.B777777777!.checkOut = "2026-12-18";
+      // the hotel checks the guest out early
+      store.bookings.B777777777!.checkedOut = true;
+      assert.equal((await send("POST", "/public/grm/requests", { pass, body: { specialRequest: "x" } })).body.error.code, "GUEST_STAY_ENDED");
+      store.bookings.B777777777!.checkedOut = false;
+      store.bookings.B777777777!.checkOut = "2026-12-17";
       now = new Date("2026-12-17T04:30:00Z");
+    });
+  });
+
+  describe("feedback at the end of the stay", () => {
+    it("is taken after check-out with the same pass (one per booking), and the hotel sees it", async () => {
+      const { pass } = (await login("B777777777")).body.data;
+      now = new Date("2026-12-18T09:00:00Z");
+      assert.equal((await send("GET", "/public/grm/me", { pass })).body.error.code, "GUEST_STAY_ENDED");
+      const sent = await send("POST", "/public/grm/feedback", { pass, body: { rating: 4, comment: " Lovely staff ", suggestion: "" } });
+      assert.equal(sent.status, 201);
+      await send("POST", "/public/grm/feedback", { pass, body: { rating: 5, comment: "Lovely staff" } });
+      assert.equal((await send("POST", "/public/grm/feedback", { pass, body: { rating: 6 } })).status, 400);
+      now = new Date("2026-12-21T06:00:00Z"); // past check-out + 3 days
+      assert.equal((await send("POST", "/public/grm/feedback", { pass, body: { rating: 3 } })).status, 401);
+      now = new Date("2026-12-17T04:30:00Z");
+      assert.equal((await send("GET", "/grm/feedback?hid=11111111", { who: "web" })).status, 403);
+      const list = await send("GET", "/grm/feedback?hid=11111111", { who: "owner" });
+      assert.equal(list.body.data.length, 1);
+      assert.equal(list.body.data[0].rating, 5);
+      assert.equal(list.body.data[0].comment, "Lovely staff");
+      assert.equal(list.body.data[0].roomNumber, "103");
+      assert.equal(list.body.meta.average, 5);
     });
   });
 
@@ -183,6 +274,7 @@ describe("GRM over HTTP", () => {
     before(async () => {
       pass = (await login("101")).body.data.pass;
       otherPass = (await login("102", "9000000000")).body.data.pass;
+      assert.ok(pass && otherPass);
     });
 
     it("saves a guest's request for their room, and lists only their own", async () => {
@@ -226,7 +318,7 @@ describe("GRM over HTTP", () => {
 
   describe("emergencies", () => {
     it("saves a location link, once a minute, and shows staff", async () => {
-      const { pass } = (await login("102", "9111111111")).body.data;
+      const { pass } = (await login("B222222222")).body.data;
       const r = await send("POST", "/public/grm/emergencies", { pass, body: { latitude: 12.97, longitude: 77.59 } });
       assert.equal(r.status, 201);
       assert.equal(r.body.data.request, "https://www.google.com/maps?q=12.97,77.59");

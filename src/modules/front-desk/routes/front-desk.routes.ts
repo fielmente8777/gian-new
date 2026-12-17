@@ -6,6 +6,7 @@ import {
   blockSchema,
   bookingSchema,
   BookingParamsDto,
+  ChangeStayDto,
   FrontDeskQueryDto,
   frontDeskSchema,
   MoveBlockDto,
@@ -73,7 +74,7 @@ export class FrontDeskRoutes extends BaseRoutes {
       {
         summary: "Move a stay to another room (same nights), or give it its first room",
         description:
-          "Refused when the room is not free for the whole stay. The price does not change. Changing the nights stays on nexon /frontdesk/update-booking for now (it re-prices the booking).",
+          "Refused when the room is not free for the whole stay. The price does not change. To change the nights use PATCH /bookings/:bookingId/stay.",
         params: BookingParamsDto,
         body: MoveStayDto,
         response: { schema: bookingSchema },
@@ -81,6 +82,25 @@ export class FrontDeskRoutes extends BaseRoutes {
       },
       signedIn,
       c.moveStay,
+    );
+    this.patch(
+      "/bookings/:bookingId/stay",
+      {
+        summary: "Change a stay's nights (move it, extend or shorten the check-out), optionally into another room",
+        description:
+          "Every room of the stay must be free on the new nights. An in-house guest keeps the arrival day. The price is worked out again with the booking engine's prices and tax; the amount paid stays and the payment status follows it (SUCCESS, ADVANCED, REFUND). Only the nights that change move the room stock. The guest's GRM login follows the new check-out. Replaces nexon /frontdesk/update-booking.",
+        params: BookingParamsDto,
+        body: ChangeStayDto,
+        response: { schema: bookingSchema },
+        errors: {
+          400: "STAY_DATES_INVALID",
+          403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED",
+          404: "BOOKING_NOT_FOUND | ROOM_NOT_FOUND",
+          409: "ROOM_NOT_FREE | BOOKING_NOT_MOVABLE | BOOKING_IN_HOUSE | BOOKING_ROOM_CHANGED | ROOM_TYPE_NOT_FOUND",
+        },
+      },
+      signedIn,
+      c.changeStay,
     );
   }
 }

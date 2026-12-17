@@ -19,6 +19,13 @@ class GrmEmergenciesQueryDto extends BaseDto {
   static override readonly schema = z.object({ limit: z.coerce.number().int().min(1).max(200).default(50) });
 }
 
+class GrmFeedbackQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  });
+}
+
 class GrmRequestParamsDto extends BaseDto {
   static override readonly schema = ClientPropertyParamsDto.schema.extend({ requestId: z.string().trim().min(1).max(64) });
 }
@@ -56,6 +63,12 @@ export class AdminGuestRequestsRoutes extends BaseRoutes {
       { summary: "A property's emergency alerts, newest first", params: ClientPropertyParamsDto, query: GrmEmergenciesQueryDto, errors: NOT_FOUND },
       auth.require("clients.view"),
       c.emergencies,
+    );
+    this.get(
+      "/clients/:ndid/grm/:hid/feedback",
+      { summary: "Guests' feedback at the end of their stays (meta.average: 1-5)", params: ClientPropertyParamsDto, query: GrmFeedbackQueryDto, errors: NOT_FOUND },
+      auth.require("clients.view"),
+      c.feedback,
     );
     this.patch(
       "/clients/:ndid/grm/:hid/requests/:requestId",

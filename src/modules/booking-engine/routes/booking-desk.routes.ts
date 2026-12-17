@@ -7,6 +7,7 @@ import {
   BookingListQueryDto,
   BookingRefParamsDto,
   CalendarQueryDto,
+  CreateBookingBodyDto,
   DeskQueryDto,
   HolidayPackageBodyDto,
   InventoryBodyDto,
@@ -29,7 +30,8 @@ export class BookingDeskRoutes extends BaseRoutes {
     super("/booking-desk", { tag: "Booking desk (prices, inventory, packages, bookings, payments)" });
     const fromBody = { hid: (req: Request) => String((req.body as { hid?: unknown })?.hid ?? "") };
     const fromQuery = { hid: (req: Request) => String(req.query.hid ?? "") };
-    const write = auth.require("bookingEngine", fromBody);
+    // the account owner always (nexon never checked the key; 14 owners' scopes lack it)
+    const write = auth.require("bookingEngine", { ...fromBody, owner: true });
 
     // ---- price and inventory calendar ----
     this.get(
@@ -79,6 +81,19 @@ export class BookingDeskRoutes extends BaseRoutes {
       auth.require(),
       c.bookings,
     );
+    this.post(
+      "/bookings",
+      {
+        summary: "Record a booking the hotel took (New booking, or a lead's Convert to booking)",
+        description:
+          "Saved in the same Bookings shape, numbered like the engine's bookings. The booked rooms come off the room stock for those nights, so the engine can't sell them again; when the stock is already at 0 it is still saved and `inventoryShort` is true. With leadId / guestId the lead (this property only) becomes Converted. No message is sent to the guest. Replaces gian's POST /reservation/create.",
+        body: CreateBookingBodyDto,
+        response: { status: 201 },
+        errors: { ...ACCESS, 404: "ROOM_TYPE_NOT_FOUND", 422: "INVALID_DATES" },
+      },
+      auth.require(),
+      c.createBooking,
+    );
     this.get(
       "/bookings/:ref",
       { summary: "One booking", query: DeskQueryDto, params: BookingRefParamsDto, errors: { ...ACCESS, 404: "BOOKING_NOT_FOUND" } },
@@ -102,7 +117,7 @@ export class BookingDeskRoutes extends BaseRoutes {
       this.delete(
         `${path}/:id`,
         { summary: `Delete a ${label}`, query: DeskQueryDto, params: PackageParamsDto, errors: { ...ACCESS, 404: "PACKAGE_NOT_FOUND" } },
-        auth.require("bookingEngine", fromQuery),
+        auth.require("bookingEngine", { ...fromQuery, owner: true }),
         c.deletePackage,
       );
     }

@@ -159,6 +159,30 @@ export class StayService {
   }
 
   /** A quote the guest can book within 15 minutes, at this price. */
+  /**
+   * What a stay costs at today's prices, in whole rupees, for the hotel's own changes (the Front
+   * desk moving or extending a stay). Same rules as the guest's quote: each night's price, then
+   * the hotel's tax; priced per room as nexon does, whoever stays.
+   */
+  async stayPrice(ndid: string, hid: string, checkIn: ISODate, checkOut: ISODate, booked: { slot: string; qty: number }[]): Promise<{ principal: number; tax: number; total: number }> {
+    if (!StayDates.isDate(checkIn) || !StayDates.isDate(checkOut) || checkOut <= checkIn) throw EngineError.invalidDates("Choose a valid date range.");
+    const ctx = await this.catalog.load(ndid, hid);
+    const calc = new PricingCalculator(ctx.property.taxSlabs, ctx.property.extrasTaxRate);
+    let subtotal = 0;
+    let tax = 0;
+    for (const { slot, qty } of booked) {
+      if (!(qty > 0)) continue;
+      const room = ctx.rooms.find((r) => r.rules.slot === slot);
+      if (!room) throw EngineError.roomTypeNotFound(slot);
+      const rate = this.catalog.ratePlan(ctx, room, checkIn, checkOut);
+      const price = calc.roomStay(rate, { adults: Math.max(1, rate.baseOccupancy), children: 0, childAges: [], infants: 0 });
+      subtotal += price.subtotal * qty;
+      tax += price.tax * qty;
+    }
+    const rupees = (paise: number) => Math.round(paise) / 100;
+    return { principal: rupees(subtotal), tax: rupees(tax), total: rupees(subtotal + tax) };
+  }
+
   async quote(ndid: string, req: QuoteRequest): Promise<Quote> {
     const { quote } = await this.price(ndid, req);
     const token = StayService.token();

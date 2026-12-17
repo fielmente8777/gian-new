@@ -13,7 +13,10 @@ import { LegacyTokenService } from "../../auth/services/legacy-token.service.js"
 import { BookingEngineModule } from "../booking-engine.module.js";
 import { EngineSettingsRules } from "../domain/engine-settings.js";
 import type { HotelSetup } from "../domain/nexon-hotel.js";
-import type { BookingFilter, DeskRoom, DeskStore, PackageKind } from "../repositories/desk.repository.js";
+import mongoose from "mongoose";
+
+import type { BookingFilter, DeskLead, DeskRoom, DeskStore, PackageKind } from "../repositories/desk.repository.js";
+import type { BookingStore } from "../repositories/booking.repository.js";
 import type { EngineSettingsStore } from "../repositories/engine-settings.repository.js";
 import type { HotelStore } from "../repositories/hotel.repository.js";
 import type { PaymentsLedger } from "../services/hotel-payments.js";
@@ -84,6 +87,18 @@ class MemoryDesk implements DeskStore {
     this.packs[kind] = this.packs[kind].filter((x) => x[this.idField(kind)] !== id);
     return this.packs[kind].length < before;
   }
+  leads: (DeskLead & Doc)[] = [];
+  inserted: Doc[] = [];
+  async lead(_n: string, _h: string, by: { leadId?: string; guestId?: string }) {
+    return this.leads.find((l) => (by.leadId ? String(l._id) === by.leadId : l.guest_id === by.guestId)) ?? null;
+  }
+  async updateLead(_n: string, _h: string, id: mongoose.Types.ObjectId, set: Doc) {
+    const lead = this.leads.find((l) => String(l._id) === String(id));
+    if (lead) Object.assign(lead, set);
+  }
+  async insertBooking(doc: Doc) {
+    this.inserted.push(doc);
+  }
 }
 
 class Hotels implements HotelStore {
@@ -112,8 +127,11 @@ class Hotels implements HotelStore {
   async rooms() {
     return [];
   }
-  async takeRooms() {
-    return true;
+  stockLeft = true;
+  taken: { slot: string; nights: string[]; qty: number }[] = [];
+  async takeRooms(_n: string, _h: string, slot: string, nights: string[], qty: number) {
+    this.taken.push({ slot, nights, qty });
+    return this.stockLeft;
   }
   async giveRooms() {}
 }
@@ -147,18 +165,21 @@ describe("/api/v1/booking-desk over HTTP", () => {
   const settings = { own: async () => null, saveOwn: async () => {}, saveNexon: async () => true, touch: async () => {} } as unknown as EngineSettingsStore;
   // 17 Dec 2026, 10:00 in India
   const now = new Date("2026-12-17T04:30:00Z");
+  let refs = 0;
   const engine = new BookingEngineModule({
     logger,
     mailer: { delivers: true, send: async () => {} } as unknown as Mailer,
     roomDisplays: async () => [],
     publicUrl: (l) => l,
     auth: auth.authenticate,
-    overrides: { hotels, settings, desk, ledger, now: () => now },
+    overrides: { hotels, settings, desk, ledger, now: () => now, bookings: { nextRef: async () => `B20261217${String(++refs).padStart(5, "0")}` } as unknown as BookingStore },
   });
   const server = new App({ config: config.app, logger, modules: [auth, engine] }).express.listen(0);
   let base = "";
   const tokens: Record<string, string> = {};
   users.add({ email: "owner@lake.test", ndid: "lake", isAdmin: true });
+  // an owner whose scope lacks the booking keys (14 live owners): nexon never checked them
+  users.add({ email: "bare@lake.test", ndid: "lake", isAdmin: true, scopes: [] });
   users.add({ email: "web@lake.test", ndid: "lake", isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["cms"] }] });
   users.add({ email: "fd@lake.test", ndid: "lake", isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["frontDesk"] }] });
 
@@ -174,7 +195,7 @@ describe("/api/v1/booking-desk over HTTP", () => {
   before(async () => {
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/booking-desk`;
-    for (const who of ["owner", "web", "fd"]) tokens[who] = await legacy.sign(`${who}@lake.test`);
+    for (const who of ["owner", "web", "fd", "bare"]) tokens[who] = await legacy.sign(`${who}@lake.test`);
   });
   after(() => server.close());
 
@@ -231,6 +252,12 @@ describe("/api/v1/booking-desk over HTTP", () => {
       assert.deepEqual(cal.body.data.rooms[1].nights.map((n: { price: number }) => n.price), [6000, 9000, 9000, 8000]);
     });
 
+    it("the account owner may change prices even without the Booking engine key", async () => {
+      const r = await call("bare", "PATCH", "/prices", { hid: "11111111", changes: [{ slot: "1", values: { "2026-12-28": 4100 } }] });
+      assert.equal(r.status, 200);
+      assert.equal((await call("bare", "GET", "/bookings?hid=11111111")).status, 200);
+    });
+
     it("refuses past dates, unknown room types and bad prices", async () => {
       const past = await call("owner", "PATCH", "/prices", { hid: "11111111", changes: [{ slot: "1", values: { "2026-12-01": 4000 } }] });
       assert.equal(past.status, 422);
@@ -278,6 +305,66 @@ describe("/api/v1/booking-desk over HTTP", () => {
     it("opens one booking", async () => {
       assert.equal((await call("owner", "GET", "/bookings/B2026121700002?hid=11111111")).body.data.payment.Status, "PAY_AT_HOTEL");
       assert.equal((await call("owner", "GET", "/bookings/B1?hid=11111111")).status, 404);
+    });
+  });
+
+  describe("a booking the hotel records (New booking, Convert to booking)", () => {
+    const body = (over: Doc = {}) => ({
+      hid: "11111111",
+      guest: { name: "Asha Rao", phone: "+91 98765 43210", email: "asha@example.com", address: "", city: "", country: "" },
+      checkIn: "2026-12-24",
+      checkOut: "2026-12-27",
+      adults: 2,
+      room: { slot: "1", qty: 2 },
+      price: { principal: 18000, tax: 2160, total: 20160, discount: 0 },
+      payment: { status: "ADVANCED", mode: "UPI", amountPaid: 5000 },
+      createdVia: "reservation_desk",
+      createdByName: "Desk",
+      ...over,
+    });
+    before(() => {
+      desk.reset();
+      desk.inserted = [];
+      hotels.taken = [];
+      desk.leads = [{ _id: new mongoose.Types.ObjectId("64b000000000000000000001"), status: "New", created_from: "Website", assignee: "Ravi", guest_id: "G1" }];
+    });
+
+    it("saves it in nexon's shape, takes the rooms off the stock and converts the lead", async () => {
+      const r = await call("fd", "POST", "/bookings", body({ leadId: "64b000000000000000000001", createdVia: "lead" }));
+      assert.equal(r.status, 201);
+      assert.match(r.body.data.bookingId, /^B\d{13}$/);
+      assert.equal(r.body.data.inventoryShort, false);
+      const doc = desk.inserted[0]!;
+      assert.deepEqual(doc.Bookings, [{ RoomType: "1", Qty: 2 }]);
+      assert.deepEqual(doc.price, { Principal: 18000, Total: 20160, Tax: 2160, amountPay: 5000 });
+      assert.equal((doc.payment as Doc).Status, "ADVANCED");
+      assert.equal(doc.createdVia, "lead");
+      assert.equal((doc.lead as Doc).source, "Website");
+      assert.equal(doc.convertedBy, "fd@lake.test");
+      assert.deepEqual(hotels.taken[0], { slot: "1", nights: ["2026-12-24", "2026-12-25", "2026-12-26"], qty: 2 });
+      assert.equal(desk.leads[0]!.status, "Converted");
+      assert.equal(desk.leads[0]!.bookingId, r.body.data.bookingId);
+      assert.equal(desk.leads[0]!.convertedBy, "fd@lake.test");
+    });
+
+    it("fully paid means the total was received; still saved when the stock is already 0", async () => {
+      hotels.stockLeft = false;
+      const r = await call("owner", "POST", "/bookings", body({ payment: { status: "SUCCESS", mode: "Cash", amountPaid: 0 } }));
+      hotels.stockLeft = true;
+      assert.equal(r.status, 201);
+      assert.equal(r.body.data.inventoryShort, true);
+      assert.equal((desk.inserted.at(-1)!.price as Doc).amountPay, 20160);
+    });
+
+    it("can be saved without a room; checks rights, dates and room types", async () => {
+      const none = await call("owner", "POST", "/bookings", body({ room: null, price: { principal: 9000, tax: 0, total: 9000, discount: 0 }, payment: { status: "PENDING", mode: "", amountPaid: 0 } }));
+      assert.equal(none.status, 201);
+      assert.deepEqual(desk.inserted.at(-1)!.Bookings, []);
+      assert.equal((await call("web", "POST", "/bookings", body())).status, 403);
+      assert.equal((await call("owner", "POST", "/bookings", body({ checkOut: "2026-12-24" }))).status, 400);
+      assert.equal((await call("owner", "POST", "/bookings", body({ payment: { status: "ADVANCED", mode: "", amountPaid: 0 } }))).status, 400);
+      const slot = await call("owner", "POST", "/bookings", body({ room: { slot: "9", qty: 1 } }));
+      assert.equal(slot.status, 404);
     });
   });
 

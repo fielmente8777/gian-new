@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import { ForbiddenError } from "../../../shared/errors/http-errors.js";
 import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
-import type { GuestLogin, GuestRequestsService, NewEmergency, NewRequest } from "../services/guest-requests.service.js";
+import type { GuestLogin, GuestRequestsService, NewEmergency, NewFeedback, NewRequest } from "../services/guest-requests.service.js";
 import type { RequestStatus } from "../types/guest-requests.types.js";
 
 /** team permission keys for GRM (team-access "Guest requests (GRM)" grants both) */
@@ -35,8 +35,9 @@ export class GuestRequestsController extends BaseController {
     return ctx;
   }
 
-  private guest(req: Request) {
-    return this.grm.guest(req.get(GUEST_PASS_HEADER));
+  /** the guest within their stay (GUEST_STAY_ENDED once it is over) */
+  private async guest(req: Request) {
+    return (await this.grm.guest(req.get(GUEST_PASS_HEADER))).claims;
   }
 
   // ---------- guest site ----------
@@ -46,20 +47,26 @@ export class GuestRequestsController extends BaseController {
   }
 
   async me(req: Request, res: Response): Promise<void> {
-    const g = this.guest(req);
-    this.ok(res, { name: g.name, phone: g.phone, room: g.room, roomType: g.roomType, bookingId: g.bookingId, expiresAt: new Date(g.expiresAt).toISOString() });
+    const { claims: g, stay, renewed } = await this.grm.guest(req.get(GUEST_PASS_HEADER));
+    // `pass`: a new pass when the stay was extended past the old one (the site saves it), else null
+    this.ok(res, { name: g.name, phone: g.phone, room: g.room, roomType: g.roomType, bookingId: g.bookingId, expiresAt: new Date(g.expiresAt).toISOString(), stay, pass: renewed?.pass ?? null });
   }
 
   async createRequest(req: Request, res: Response): Promise<void> {
-    this.created(res, await this.grm.createRequest(this.guest(req), req.body as NewRequest));
+    this.created(res, await this.grm.createRequest(await this.guest(req), req.body as NewRequest));
   }
 
   async myRequests(req: Request, res: Response): Promise<void> {
-    this.ok(res, await this.grm.myRequests(this.guest(req)));
+    this.ok(res, await this.grm.myRequests(await this.guest(req)));
   }
 
   async emergency(req: Request, res: Response): Promise<void> {
-    this.created(res, await this.grm.emergency(this.guest(req), req.body as NewEmergency));
+    this.created(res, await this.grm.emergency(await this.guest(req), req.body as NewEmergency));
+  }
+
+  async feedback(req: Request, res: Response): Promise<void> {
+    const doc = await this.grm.feedback(req.get(GUEST_PASS_HEADER), req.body as NewFeedback);
+    this.created(res, { rating: doc.rating, bookingId: doc.bookingId });
   }
 
   // ---------- dashboard ----------
@@ -82,5 +89,12 @@ export class GuestRequestsController extends BaseController {
     const { hid, limit } = req.validated?.query as { hid: string; limit: number };
     const ctx = GuestRequestsController.staff(req, hid);
     this.ok(res, await this.grm.emergencies(ctx.ndid, hid, limit));
+  }
+
+  async feedbackList(req: Request, res: Response): Promise<void> {
+    const { hid, page, limit } = req.validated?.query as { hid: string; page: number; limit: number };
+    const ctx = GuestRequestsController.staff(req, hid);
+    const { items, ...meta } = await this.grm.feedbackList(ctx.ndid, hid, { page, limit });
+    this.ok(res, items, meta);
   }
 }

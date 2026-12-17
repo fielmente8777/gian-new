@@ -60,6 +60,9 @@ class FakeGrm implements GuestRequestsPort {
   async emergencies() {
     return [];
   }
+  async feedbackList() {
+    return { items: [], page: 1, limit: 50, total: 0, average: null };
+  }
   async summary() {
     return [row("acct-1", "111", 3), row("acct-1", "222", 1), row("gone", "9", 0)];
   }

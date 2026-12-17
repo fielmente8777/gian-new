@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
 import type { GuestPass } from "../domain/guest-pass.js";
+import { StayWindow } from "../domain/stay-window.js";
 import { GuestRequestsError } from "../errors/guest-requests.errors.js";
 import type {
   EmergencyDoc,
+  FeedbackDoc,
+  FoundBooking,
   GuestClaims,
   GuestRequestDoc,
   GuestRequestsPort,
@@ -12,10 +15,9 @@ import type {
   RequestStatus,
 } from "../types/guest-requests.types.js";
 
-const TIMEZONE = "Asia/Kolkata";
 const DAY_MS = 86_400_000;
-/** a pass from a room number lasts a day; from a booking, until the end of its check-out day */
-const ROOM_PASS_MS = DAY_MS;
+/** after check-out the pass still sends feedback for this long; nothing else */
+const FEEDBACK_MS = 3 * DAY_MS;
 /** open requests one guest may have at once (stops a stuck button or a script flooding the desk) */
 const MAX_OPEN_REQUESTS = 20;
 /** one emergency alert per guest per minute; the first one already reached the hotel */
@@ -33,6 +35,22 @@ export interface GuestLogin {
 export interface NewRequest {
   items: RequestedItem[];
   specialRequest: string;
+}
+
+export interface NewFeedback {
+  rating: number;
+  comment: string;
+  suggestion: string;
+}
+
+/** The stay a guest is logged in for, as the guest site shows it. */
+export interface StayView {
+  checkIn: string;
+  checkOut: string;
+  /** the hotel's check-out time, "11:00" */
+  checkOutTime: string;
+  /** when the site signs the guest out and asks for feedback (ISO) */
+  endsAt: string;
 }
 
 export interface NewEmergency {
@@ -55,61 +73,122 @@ export class GuestRequestsService implements GuestRequestsPort {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  private static today(now: Date): string {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
-  }
-
-  private static addDays(iso: string, days: number): string {
-    return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-  }
-
-  /** the guest site's login: room number or booking id of this property, plus name and phone */
+  /**
+   * The guest site's login, tied to a stay (a booking of this property):
+   * - with the booking id: any guest of that booking;
+   * - with the room number: the stay in that room now, and the phone must be the booking's.
+   * Only from the check-in day (or once the hotel checks the guest in) until the hotel's check-out
+   * time on the check-out day. The pass works a few days longer, only to send feedback.
+   */
   async login(input: GuestLogin) {
     const now = this.now();
     const hotelName = await this.store.hotelName(input.ndid, input.hid);
     if (hotelName === null) throw GuestRequestsError.propertyNotFound();
     const reference = input.reference.trim();
-    let claims: GuestClaims;
+    const checkOutTime = await this.store.checkOutTime(input.ndid, input.hid);
 
+    let booking: FoundBooking;
+    let room: string;
+    let roomType: string;
     if (/^B\d{9,}$/i.test(reference)) {
-      const booking = await this.store.findBooking(input.ndid, input.hid, reference.toUpperCase());
-      if (!booking) throw GuestRequestsError.bookingNotFound();
-      // the day before check-in (early arrivals) up to the check-out day
-      const today = GuestRequestsService.today(now);
-      const staying = !booking.cancelled && booking.checkIn && booking.checkOut
-        && today >= GuestRequestsService.addDays(booking.checkIn, -1) && today <= booking.checkOut;
-      if (!staying) throw GuestRequestsError.notStaying();
-      // the pass ends at midnight after check-out day, India time (UTC+5:30)
-      const end = Date.parse(`${GuestRequestsService.addDays(booking.checkOut, 1)}T00:00:00+05:30`);
-      claims = {
-        ndid: input.ndid,
-        hid: input.hid,
-        room: booking.roomNumbers[0] ?? "",
-        roomType: booking.roomType,
-        name: input.name,
-        phone: input.phone,
-        bookingId: booking.bookingId,
-        expiresAt: end,
-      };
+      const found = await this.store.findBooking(input.ndid, input.hid, reference.toUpperCase());
+      if (!found) throw GuestRequestsError.bookingNotFound();
+      booking = found;
+      room = found.roomNumbers[0] ?? "";
+      roomType = found.roomType;
     } else {
-      const room = await this.store.findRoom(input.ndid, input.hid, reference);
-      if (!room) throw GuestRequestsError.roomNotFound();
-      claims = { ndid: input.ndid, hid: input.hid, room: room.room, roomType: room.roomType, name: input.name, phone: input.phone, bookingId: "", expiresAt: now.getTime() + ROOM_PASS_MS };
+      const found = await this.store.findRoom(input.ndid, input.hid, reference);
+      if (!found) throw GuestRequestsError.roomNotFound();
+      // the stay in this room right now (the leaving guest until check-out time, then the arriving one)
+      const today = StayWindow.today(now);
+      const stays = (await this.store.staysInRoom(input.ndid, input.hid, found.room, today))
+        .filter((b) => StayWindow.of(b, checkOutTime)?.state(now) === "staying")
+        .sort((a, b) => Number(b.checkedIn) - Number(a.checkedIn) || b.checkIn.localeCompare(a.checkIn));
+      if (!stays.length) throw GuestRequestsError.noStayInRoom();
+      const mine = stays.find((b) => GuestRequestsService.samePhone(b.phone, input.phone));
+      if (!mine) throw GuestRequestsError.notOnBooking();
+      booking = mine;
+      room = found.room;
+      roomType = found.roomType || mine.roomType;
     }
 
+    const window = StayWindow.of(booking, checkOutTime);
+    const state = window?.state(now) ?? "ended";
+    if (state === "before") throw GuestRequestsError.notStaying(booking.checkIn);
+    if (state === "ended" || !window) throw GuestRequestsError.stayEnded();
+
+    const claims: GuestClaims = {
+      ndid: input.ndid,
+      hid: input.hid,
+      room,
+      roomType,
+      name: input.name,
+      phone: input.phone,
+      bookingId: booking.bookingId,
+      expiresAt: window.endsAt + FEEDBACK_MS,
+    };
     return {
       pass: this.passes.issue(claims),
       expiresAt: new Date(claims.expiresAt).toISOString(),
       guest: { name: claims.name, room: claims.room, roomType: claims.roomType, bookingId: claims.bookingId },
       hotel: { name: hotelName },
+      stay: GuestRequestsService.stayView(booking, window),
     };
   }
 
-  /** the guest behind a pass (the X-Guest-Pass header) */
-  guest(pass: string | undefined): GuestClaims {
+  /**
+   * The guest behind a pass (the X-Guest-Pass header), still within their stay. The booking is
+   * read every time: an extended stay goes on, a stay past its check-out time, checked out or
+   * cancelled answers GUEST_STAY_ENDED (the site then asks for feedback).
+   */
+  async guest(pass: string | undefined): Promise<{ claims: GuestClaims; stay: StayView | null; renewed: { pass: string; expiresAt: string } | null }> {
     const claims = this.passes.verify(pass, this.now());
     if (!claims) throw GuestRequestsError.signedOut();
-    return claims;
+    // passes from before stays were checked (room logins) carry no booking: they end on their own within a day
+    if (!claims.bookingId) return { claims, stay: null, renewed: null };
+    const booking = await this.store.findBooking(claims.ndid, claims.hid, claims.bookingId);
+    const window = booking ? StayWindow.of(booking, await this.store.checkOutTime(claims.ndid, claims.hid)) : null;
+    if (!booking || !window || window.state(this.now()) !== "staying") throw GuestRequestsError.stayOver();
+    // the stay was extended past the pass: a new pass that lasts to the new check-out (+ feedback days)
+    const expiresAt = window.endsAt + FEEDBACK_MS;
+    if (expiresAt > claims.expiresAt) {
+      const next = { ...claims, expiresAt };
+      return { claims: next, stay: GuestRequestsService.stayView(booking, window), renewed: { pass: this.passes.issue(next), expiresAt: new Date(expiresAt).toISOString() } };
+    }
+    return { claims, stay: GuestRequestsService.stayView(booking, window), renewed: null };
+  }
+
+  /** feedback at the end of the stay: allowed during the stay and a few days after (the pass's life) */
+  async feedback(pass: string | undefined, input: NewFeedback): Promise<FeedbackDoc> {
+    const claims = this.passes.verify(pass, this.now());
+    if (!claims) throw GuestRequestsError.signedOut();
+    if (!claims.bookingId) throw GuestRequestsError.noBookingForFeedback();
+    const at = this.now();
+    const doc: FeedbackDoc = {
+      ndid: claims.ndid,
+      hid: claims.hid,
+      bookingId: claims.bookingId,
+      roomNumber: claims.room,
+      guestName: claims.name,
+      guestPhoneNumber: claims.phone,
+      rating: input.rating,
+      comment: input.comment.trim(),
+      suggestion: input.suggestion.trim(),
+      createdAt: at,
+      updatedAt: at,
+    };
+    await this.store.saveFeedback(doc);
+    return doc;
+  }
+
+  private static stayView(booking: FoundBooking, window: StayWindow): StayView {
+    return { checkIn: booking.checkIn, checkOut: booking.checkOut, checkOutTime: window.checkOutTime, endsAt: new Date(window.endsAt).toISOString() };
+  }
+
+  /** the same phone, however it was typed: the last 10 digits */
+  static samePhone(a: string, b: string): boolean {
+    const digits = (v: string) => v.replace(/\D/g, "").slice(-10);
+    return digits(a).length >= 6 && digits(a) === digits(b);
   }
 
   async createRequest(guest: GuestClaims, input: NewRequest): Promise<GuestRequestDoc> {
@@ -179,6 +258,12 @@ export class GuestRequestsService implements GuestRequestsPort {
 
   emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]> {
     return this.store.emergencies(ndid, hid, limit);
+  }
+
+  /** guests' feedback for the property, newest first, with the average rating */
+  async feedbackList(ndid: string, hid: string, q: { page: number; limit: number }) {
+    const { items, total, average } = await this.store.feedback(ndid, hid, (q.page - 1) * q.limit, q.limit);
+    return { items, page: q.page, limit: q.limit, total, average };
   }
 
   /** every property using GRM, busiest first (admin console) */
