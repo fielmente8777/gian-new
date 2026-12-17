@@ -21,6 +21,7 @@ import { hotelBookingConfig } from "../modules/hotel-booking/config/hotel-bookin
 import { viewersConfig } from "../modules/viewers/config/viewers.config.js";
 import { accountsConfig } from "../modules/accounts/config/accounts.config.js";
 import { leadsConfig } from "../modules/leads/config/leads.config.js";
+import { guestRequestsConfig } from "../modules/guest-requests/config/guest-requests.config.js";
 import { appConfig } from "./app.config.js";
 import type { ConfigOf, EnvSource } from "./config-section.js";
 import { databaseConfig } from "./database.config.js";
@@ -56,6 +57,7 @@ export const configSections = {
   viewers: viewersConfig,
   accounts: accountsConfig,
   leads: leadsConfig,
+  guestRequests: guestRequestsConfig,
   tradeDirectory: tradeDirectoryConfig,
   hotelBooking: hotelBookingConfig,
 } as const;
