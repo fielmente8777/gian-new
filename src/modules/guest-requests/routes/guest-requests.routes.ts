@@ -1,4 +1,4 @@
-import type { Request, RequestHandler } from "express";
+import type { RequestHandler } from "express";
 
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
@@ -16,8 +16,6 @@ import {
 const PASS = [{ name: "X-Guest-Pass", description: "the `pass` from POST /public/grm/login", required: true }];
 const SIGNED_OUT = { 401: "GUEST_SIGNED_OUT" };
 const STAFF = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED" };
-/** the team permission for GRM (team-access "Guest requests (GRM)") */
-const PERMISSION = "guestRequestManagement";
 
 /**
  * GRM (guest request management), replacing HMSBackend:
@@ -27,8 +25,8 @@ const PERMISSION = "guestRequestManagement";
 export class GuestRequestsRoutes extends BaseRoutes {
   constructor(c: GuestRequestsController, auth: AuthenticateMiddleware, loginLimit: RequestHandler, guestLimit: RequestHandler) {
     super("/", { tag: "Guest requests (GRM)" });
-    const fromQuery = { hid: (req: Request) => String(req.query.hid ?? "") };
-    const fromBody = { hid: (req: Request) => String((req.body as { hid?: unknown })?.hid ?? "") };
+    // signed in; the controller checks GRM access to the property (owners always have it)
+    const staff = auth.require();
 
     // ---- guest site ----
     this.post(
@@ -88,7 +86,7 @@ export class GuestRequestsRoutes extends BaseRoutes {
         query: StaffRequestsQueryDto,
         errors: STAFF,
       },
-      auth.require(PERMISSION, fromQuery),
+      staff,
       c.list,
     );
     this.patch(
@@ -100,7 +98,7 @@ export class GuestRequestsRoutes extends BaseRoutes {
         body: SetStatusDto,
         errors: { ...STAFF, 404: "REQUEST_NOT_FOUND" },
       },
-      auth.require(PERMISSION, fromBody),
+      staff,
       c.setStatus,
     );
     this.get(
@@ -111,7 +109,7 @@ export class GuestRequestsRoutes extends BaseRoutes {
         query: EmergenciesQueryDto,
         errors: STAFF,
       },
-      auth.require(PERMISSION, fromQuery),
+      staff,
       c.emergencies,
     );
   }
