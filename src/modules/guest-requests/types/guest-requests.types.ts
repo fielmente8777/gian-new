@@ -10,9 +10,9 @@ export interface GuestClaims {
   roomType: string;
   name: string;
   phone: string;
-  /** the booking the guest logged in with, "" when they used the room number */
+  /** the guest's booking; the stay is checked against it on every call ("" only on old room passes) */
   bookingId: string;
-  /** when the pass stops working (ms since 1970) */
+  /** when the pass stops working (ms since 1970): a few days after check-out, to leave feedback */
   expiresAt: number;
 }
 
@@ -64,8 +64,31 @@ export interface FoundBooking {
   checkIn: string;
   checkOut: string;
   cancelled: boolean;
+  checkedIn: boolean;
+  checkedOut: boolean;
   roomNumbers: string[];
   roomType: string;
+  guestName: string;
+  /** the guest's phone on the booking, as typed */
+  phone: string;
+}
+
+/** A guest's feedback at the end of the stay (GRM's own collection `guest_feedback`). */
+export interface FeedbackDoc {
+  ndid: string;
+  hid: string;
+  /** one per booking: a second send replaces the first */
+  bookingId: string;
+  roomNumber: string;
+  guestName: string;
+  guestPhoneNumber: string;
+  /** the stay, 1 (terrible) to 5 (awesome) */
+  rating: number;
+  comment: string;
+  /** for Eazotel: how the guest site could be better */
+  suggestion: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface RequestFilter {
@@ -93,6 +116,12 @@ export interface GuestRequestsStore {
   hotelName(ndid: string, hid: string): Promise<string | null>;
   findRoom(ndid: string, hid: string, room: string): Promise<FoundRoom | null>;
   findBooking(ndid: string, hid: string, bookingId: string): Promise<FoundBooking | null>;
+  /** stays in this room around `day` (checking in on or before it, out on or after it), not cancelled */
+  staysInRoom(ndid: string, hid: string, room: string, day: string): Promise<FoundBooking[]>;
+  /** the hotel's check-out time ("11:00") from its booking engine settings; null = not set */
+  checkOutTime(ndid: string, hid: string): Promise<string | null>;
+  saveFeedback(doc: FeedbackDoc): Promise<void>;
+  feedback(ndid: string, hid: string, skip: number, limit: number): Promise<{ items: FeedbackDoc[]; total: number; average: number | null }>;
   insertRequest(doc: GuestRequestDoc): Promise<void>;
   requests(ndid: string, hid: string, filter: RequestFilter): Promise<{ items: GuestRequestDoc[]; total: number }>;
   /** open (Pending / In Progress) requests from one phone in one property */
@@ -111,5 +140,6 @@ export interface GuestRequestsPort {
   list(ndid: string, hid: string, q: { status?: RequestStatus; page: number; limit: number }): Promise<{ items: GuestRequestDoc[]; page: number; limit: number; total: number }>;
   setStatus(ndid: string, hid: string, requestId: string, status: RequestStatus): Promise<GuestRequestDoc>;
   emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]>;
+  feedbackList(ndid: string, hid: string, q: { page: number; limit: number }): Promise<{ items: FeedbackDoc[]; page: number; limit: number; total: number; average: number | null }>;
   summary(): Promise<GrmPropertySummary[]>;
 }

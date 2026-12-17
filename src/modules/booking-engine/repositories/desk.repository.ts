@@ -40,6 +40,22 @@ export interface DeskStore {
   insertPackage(kind: PackageKind, doc: Doc): Promise<void>;
   updatePackage(kind: PackageKind, ndid: string, hid: string, id: string, set: Doc): Promise<boolean>;
   deletePackage(kind: PackageKind, ndid: string, hid: string, id: string): Promise<boolean>;
+  /** a lead of this property (ContactUs) by its _id or nexon's guest_id */
+  lead(ndid: string, hid: string, by: { leadId?: string; guestId?: string }): Promise<DeskLead | null>;
+  /** $set on that lead (it became Converted) */
+  updateLead(ndid: string, hid: string, id: mongoose.Types.ObjectId, set: Doc): Promise<void>;
+  insertBooking(doc: Doc): Promise<void>;
+}
+
+/** What a dashboard booking remembers of the lead it came from. */
+export interface DeskLead {
+  _id: mongoose.Types.ObjectId;
+  status?: string;
+  created_from?: string;
+  assignee?: string;
+  assigneeEmail?: string;
+  assigneeNumber?: string;
+  convertedBy?: string | null;
 }
 
 /** where each kind lives in nexon, and its id field */
@@ -139,6 +155,23 @@ export class DeskRepository implements DeskStore {
   async updatePackage(kind: PackageKind, ndid: string, hid: string, id: string, set: Doc): Promise<boolean> {
     const { collection, idField } = PACKAGE_COLLECTIONS[kind];
     return (await this.col(collection).updateOne({ ndid, hId: hid, [idField]: id }, { $set: set })).matchedCount === 1;
+  }
+
+  async lead(ndid: string, hid: string, by: { leadId?: string; guestId?: string }): Promise<DeskLead | null> {
+    const filter = by.leadId ? { _id: new mongoose.Types.ObjectId(by.leadId) } : by.guestId ? { guest_id: by.guestId } : null;
+    if (!filter) return null;
+    return (await this.col("ContactUs").findOne(
+      { ...filter, ndid, hId: hid },
+      { projection: { status: 1, created_from: 1, assignee: 1, assigneeEmail: 1, assigneeNumber: 1, convertedBy: 1 } },
+    )) as DeskLead | null;
+  }
+
+  async updateLead(ndid: string, hid: string, id: mongoose.Types.ObjectId, set: Doc): Promise<void> {
+    await this.col("ContactUs").updateOne({ _id: id, ndid, hId: hid }, { $set: set });
+  }
+
+  async insertBooking(doc: Doc): Promise<void> {
+    await this.col("Bookings").insertOne({ ...doc });
   }
 
   async deletePackage(kind: PackageKind, ndid: string, hid: string, id: string): Promise<boolean> {

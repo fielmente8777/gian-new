@@ -146,9 +146,8 @@ into the account get the code at their own address.
 ## Booking desk: the hotel's prices, inventory, packages, bookings and payments (2026-12-17)
 
 `/api/v1/booking-desk/*` replaces nexon's dashboard routes for the booking engine. It works on the
-same collections in the same shapes, so the old engine (engine.eazotel.com on nexon), the new engine
-and the dashboard all read what is set here. Nothing calls it yet: the dashboard still uses nexon
-until it is switched.
+same collections in the same shapes, so the old engine, the new engine and the dashboard all read
+what is set here. The dashboard uses it for every booking screen from 2026-12-17.
 
 | Route | Replaces (nexon) | Access |
 | --- | --- | --- |
@@ -159,6 +158,7 @@ until it is switched.
 | `GET /bookings/:ref?hid` | `/booking/filter/bookingid` | same |
 | `GET/POST /meal-plans`, `PUT/DELETE /meal-plans/:id` | `/mpackage/packages*` (`Meal_Packages`) | read: property; write: Booking engine |
 | `GET/POST /packages`, `PUT/DELETE /packages/:id` | `/rpackage/ad/packages*` (`Ads_Packages`) | same |
+| `POST /bookings` (lead → booking, Reservation desk) | gian `/reservation/create` | Booking engine, Reservation desk, Front desk, Enquiries or Lead forms |
 | `GET /payments?hid&skip&count` | `/razorpay/v1/payments` | Payment gateway or Booking engine |
 | `GET /payments/:id?hid` (`pay_…` / `order_…`) | `/razorpay/v1/filtered/payments|orders` | same |
 
@@ -173,5 +173,15 @@ Rules:
 - **Packages:** nexon's field names and text values (`packagePrice: "350"`), ids `PLAN` / `ADPACKAGE` + yyyymmdd + a 5-digit count, `planCreatedAt` as Python's `str(datetime)`. Answers use clean names (`name`, `price`, `validFrom` …). A holiday package must name one of the property's room types.
 - **Payments:** read from the hotel's own Razorpay account with the keys saved in the engine settings; the secret never leaves the server. `meta.connected: false` when no keys are saved. Razorpay errors answer `502 GATEWAY_ERROR`.
 - Every change is logged as `booking desk` (who, property, room types and nights, or package id).
+
+- **New bookings from the dashboard** (`POST /bookings`): booking id from the same counter as the engine, nexon's document shape, `amountPay` = money received, rooms taken from inventory (best effort; `inventoryShort: true` when a night had none left), the lead marked Converted with who converted it.
+- **Owners** pass every booking-desk and engine-settings check without the scope keys (14 live owners lack `bookingEngine`); staff still need them.
+- **Stay changes** (dates and room) are on the front desk: `PATCH /front-desk/bookings/:id/stay` re-prices with the engine's prices, sets the payment status (ADVANCED / SUCCESS / REFUND) and moves the inventory night by night.
+
+## Currency rates (2026-12-17)
+
+`GET /public/booking/currency-rates` → `{ base: "INR", rates: { USD, EUR, GBP, AED, AUD, CAD, SGD, JPY, CHF, INR }, updatedAt, live }`.
+For the engine's "show prices in" menu only: guests always pay in INR. From open.er-api.com (no key), kept
+12 hours; when the feed is down the last good table, or fixed fallback rates (`live: false`), so the engine never breaks.
 
 Tests: `__tests__/booking-desk.http.test.ts` (routes, access, rules) and `__tests__/booking-desk.mongo.test.ts` (the writes on a real MongoDB, with `TEST_MONGO_URI`).

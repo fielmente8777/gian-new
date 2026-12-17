@@ -63,3 +63,21 @@ export class SetStatusDto extends BaseDto {
 export class EmergenciesQueryDto extends BaseDto {
   static override readonly schema = z.object({ hid, limit: z.coerce.number().int().min(1).max(200).default(50) });
 }
+
+export class FeedbackDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      rating: z.number().int().min(1).max(5).meta({ description: "the stay, 1 (terrible) to 5 (awesome)" }),
+      comment: z.string().max(2000).default(""),
+      suggestion: z.string().max(2000).default("").meta({ description: "how the guest site could be better" }),
+    })
+    .strict();
+}
+
+export class FeedbackQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    hid,
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+  });
+}

@@ -29,6 +29,13 @@ export class AdminGuestRequestsController extends BaseController {
     this.ok(res, await this.grm.emergencies(AdminAuthenticateMiddleware.of(req), ndid, hid, limit));
   }
 
+  async feedback(req: Request, res: Response): Promise<void> {
+    const { ndid, hid } = req.validated?.params as ClientPropertyParams;
+    const { page, limit } = req.validated?.query as { page: number; limit: number };
+    const { items, ...meta } = await this.grm.feedback(AdminAuthenticateMiddleware.of(req), ndid, hid, { page, limit });
+    this.ok(res, items, meta);
+  }
+
   async setStatus(req: Request, res: Response): Promise<void> {
     const { ndid, hid, requestId } = req.validated?.params as ClientPropertyParams & { requestId: string };
     const { status } = req.body as { status: RequestStatus };

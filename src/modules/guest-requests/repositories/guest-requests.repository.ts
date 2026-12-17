@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 import type {
   EmergencyDoc,
+  FeedbackDoc,
   FoundBooking,
   FoundRoom,
   GrmPropertySummary,
@@ -13,6 +14,10 @@ import type {
 
 const HIDE = { projection: { _id: 0, __v: 0 } };
 const OPEN: RequestStatus[] = ["Pending", "In Progress"];
+const BOOKING_FIELDS = {
+  bookingId: 1, checkIn: 1, checkOut: 1, roomNumbers: 1, Bookings: 1, "payment.Status": 1, "engine.status": 1,
+  isCheckedIn: 1, checked_in: 1, isCheckedOut: 1, checked_out: 1, "guestInfo.guestName": 1, "guestInfo.Phone": 1,
+};
 
 /**
  * GRM's collections, kept in HMSBackend's shapes (`requests`, `locationshareds`), and the
@@ -49,22 +54,63 @@ export class GuestRequestsRepository implements GuestRequestsStore {
   }
 
   async findBooking(ndid: string, hid: string, bookingId: string): Promise<FoundBooking | null> {
-    const doc = await this.col("Bookings").findOne(
-      { ndid, hId: hid, bookingId },
-      { projection: { bookingId: 1, checkIn: 1, checkOut: 1, roomNumbers: 1, Bookings: 1, "payment.Status": 1, "engine.status": 1 } },
-    );
-    if (!doc) return null;
+    const doc = await this.col("Bookings").findOne({ ndid, hId: hid, bookingId }, { projection: BOOKING_FIELDS });
+    return doc ? GuestRequestsRepository.toBooking(doc) : null;
+  }
+
+  async staysInRoom(ndid: string, hid: string, room: string, day: string): Promise<FoundBooking[]> {
+    // dates are "YYYY-MM-DD" text, which sorts like the date
+    const docs = await this.col("Bookings")
+      .find({ ndid, hId: hid, roomNumbers: { $in: /^\d+$/.test(room) ? [room, Number(room)] : [room] }, checkIn: { $lte: day }, checkOut: { $gte: day } }, { projection: BOOKING_FIELDS })
+      .limit(20)
+      .toArray();
+    return docs.map(GuestRequestsRepository.toBooking).filter((b) => !b.cancelled);
+  }
+
+  async checkOutTime(ndid: string, hid: string): Promise<string | null> {
+    const doc = await this.col("booking_engine_settings").findOne({ ndid, hid }, { projection: { "settings.checkOutTime": 1 } });
+    const time = (doc?.settings as { checkOutTime?: unknown } | undefined)?.checkOutTime;
+    return typeof time === "string" ? time : null;
+  }
+
+  private static toBooking(doc: Record<string, unknown>): FoundBooking {
     const lines = Array.isArray(doc.Bookings) ? (doc.Bookings as { RoomName?: unknown; RoomType?: unknown; Qty?: unknown }[]) : [];
     const booked = lines.find((l) => Number(l.Qty) > 0);
     const status = String((doc.payment as { Status?: unknown } | undefined)?.Status ?? "");
+    const guest = (doc.guestInfo ?? {}) as { guestName?: unknown; Phone?: unknown };
+    const yes = (v: unknown) => v === true || String(v).toLowerCase() === "true";
     return {
       bookingId: String(doc.bookingId),
       checkIn: String(doc.checkIn ?? ""),
       checkOut: String(doc.checkOut ?? ""),
       cancelled: /cancel/i.test(status) || (doc.engine as { status?: string } | undefined)?.status === "cancelled",
+      checkedIn: yes(doc.isCheckedIn) || yes(doc.checked_in),
+      checkedOut: yes(doc.isCheckedOut) || yes(doc.checked_out),
       roomNumbers: Array.isArray(doc.roomNumbers) ? doc.roomNumbers.map((n: unknown) => String(n)) : [],
       roomType: String(booked?.RoomName ?? booked?.RoomType ?? ""),
+      guestName: String(guest.guestName ?? ""),
+      phone: String(guest.Phone ?? ""),
     };
+  }
+
+  async saveFeedback(doc: FeedbackDoc): Promise<void> {
+    const { createdAt, ...rest } = doc;
+    await this.col("guest_feedback").updateOne(
+      { ndid: doc.ndid, hid: doc.hid, bookingId: doc.bookingId },
+      { $set: rest, $setOnInsert: { createdAt } },
+      { upsert: true },
+    );
+  }
+
+  async feedback(ndid: string, hid: string, skip: number, limit: number): Promise<{ items: FeedbackDoc[]; total: number; average: number | null }> {
+    const col = this.col("guest_feedback");
+    const [items, total, avg] = await Promise.all([
+      col.find({ ndid, hid }, HIDE).sort({ updatedAt: -1, _id: -1 }).skip(skip).limit(limit).toArray(),
+      col.countDocuments({ ndid, hid }),
+      col.aggregate([{ $match: { ndid, hid } }, { $group: { _id: null, average: { $avg: "$rating" } } }]).toArray(),
+    ]);
+    const average = typeof avg[0]?.average === "number" ? Math.round(avg[0].average * 10) / 10 : null;
+    return { items: items as unknown as FeedbackDoc[], total, average };
   }
 
   async insertRequest(doc: GuestRequestDoc): Promise<void> {
@@ -156,5 +202,7 @@ export class GuestRequestsRepository implements GuestRequestsStore {
     await this.col("requests").createIndex({ ndid: 1, hid: 1, createdAt: -1 });
     await this.col("requests").createIndex({ ndid: 1, hid: 1, guestPhoneNumber: 1 });
     await this.col("locationshareds").createIndex({ ndid: 1, hid: 1, createdAt: -1 });
+    await this.col("guest_feedback").createIndex({ ndid: 1, hid: 1, bookingId: 1 }, { unique: true });
+    await this.col("guest_feedback").createIndex({ ndid: 1, hid: 1, updatedAt: -1 });
   }
 }

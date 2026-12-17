@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-import type { BookingRow, FrontDeskStore, PropertyKey, RoomRow, StoredBlock } from "../types/front-desk.types.js";
+import type { BookingRow, FrontDeskStore, PropertyKey, RoomRow, StayChange, StoredBlock } from "../types/front-desk.types.js";
 
 const BOOKING_FIELDS = {
   _id: 0,
@@ -80,5 +80,42 @@ export class FrontDeskRepository implements FrontDeskStore {
     }
     const pushed = await this.bookingsCollection.updateOne(filter, { $push: { roomNumbers: toRoom } } as never);
     return pushed.matchedCount === 1;
+  }
+
+  async changeStay(
+    { ndid, hid }: PropertyKey,
+    bookingId: string,
+    expect: { checkIn: string; checkOut: string; roomNumbers: string[] },
+    set: Record<string, unknown>,
+    change: StayChange,
+  ): Promise<boolean> {
+    // only the stay as it was read: a second person changing it at the same moment gets "changed meanwhile"
+    const rooms = expect.roomNumbers.length ? { $size: expect.roomNumbers.length, $all: expect.roomNumbers } : { $in: [null, []] };
+    const result = await this.bookingsCollection.updateOne(
+      { ndid, hId: hid, bookingId, checkIn: expect.checkIn, checkOut: expect.checkOut, roomNumbers: rooms },
+      { $set: set, $push: { stayChanges: change } } as never,
+    );
+    return result.matchedCount === 1;
+  }
+
+  async shiftStock({ ndid, hid }: PropertyKey, slot: string, take: string[], give: string[], qty: number): Promise<void> {
+    if (!(qty > 0) || (!take.length && !give.length)) return;
+    const filter = { ndid, hId: hid, roomType: slot };
+    const room = await this.roomsCollection.findOne(filter, { projection: { noOfRooms: 1, inventoryStatus: 1 } });
+    if (!room) return;
+    const units = Math.max(0, Math.floor(Number(room.noOfRooms) || 0));
+    // an old row may hold inventoryStatus: null, which a dotted path can't go into
+    if (!room.inventoryStatus || typeof room.inventoryStatus !== "object") await this.roomsCollection.updateOne(filter, { $set: { inventoryStatus: {} } });
+    // stored as numbers or text; a night not stored yet means every room is free
+    const current = (day: string) => ({ $convert: { input: `$inventoryStatus.${day}`, to: "int", onError: units, onNull: units } });
+    for (const day of take) {
+      await this.roomsCollection.updateOne(filter, [{ $set: { [`inventoryStatus.${day}`]: { $max: [0, { $subtract: [current(day), qty] }] } } }]);
+    }
+    for (const day of give) {
+      // a night never stored already counts every room as free
+      await this.roomsCollection.updateOne({ ...filter, [`inventoryStatus.${day}`]: { $exists: true } }, [
+        { $set: { [`inventoryStatus.${day}`]: { $min: [units, { $add: [current(day), qty] }] } } },
+      ]);
+    }
   }
 }

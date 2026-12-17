@@ -3,7 +3,7 @@ import { type HolidayPackageInput, type MealPlanInput, NexonPackages } from "../
 import { type CalendarRoom, MAX_NIGHT_PRICE, RateCalendar } from "../domain/rate-calendar.js";
 import { StayDates } from "../domain/stay-dates.js";
 import { EngineError } from "../errors/engine.errors.js";
-import type { BookingFilter, DeskStore, PackageKind } from "../repositories/desk.repository.js";
+import type { BookingFilter, DeskLead, DeskStore, PackageKind } from "../repositories/desk.repository.js";
 import type { HotelStore } from "../repositories/hotel.repository.js";
 import type { ISODate } from "../types/engine.types.js";
 import { HotelPaymentsError, type PaymentsLedger, type PaymentsPage } from "./hotel-payments.js";
@@ -49,7 +49,28 @@ export interface BookingDeskDeps {
   now: () => Date;
   /** who changed what (prices, inventory, packages), for the logs */
   audit: (event: Doc) => void;
+  /** the next booking id ("B" + yyyymmdd + count, unique): the same numbering as the engine's bookings */
+  nextRef: () => Promise<string>;
 }
+
+/** A booking the hotel records itself, whole rupees. */
+export interface HotelBookingInput {
+  guest: { name: string; phone: string; email: string; address: string; city: string; country: string };
+  checkIn: ISODate;
+  checkOut: ISODate;
+  adults: number;
+  children: number;
+  room: { slot: string; qty: number } | null;
+  price: { principal: number; tax: number; total: number | null; discount: number };
+  payment: { status: "PENDING" | "PAY_AT_HOTEL" | "ADVANCED" | "SUCCESS"; mode: string; amountPaid: number };
+  specialRequest: string;
+  createdVia: "lead" | "reservation_desk";
+  createdByName: string;
+  leadId?: string;
+  guestId?: string;
+}
+
+const CONVERTED = "Converted";
 
 /**
  * The hotel's side of the booking engine, replacing nexon's dashboard routes: the price and
@@ -172,6 +193,98 @@ export class BookingDeskService {
     const booking = await this.deps.store.booking(ndid, hid, ref);
     if (!booking) throw EngineError.bookingNotFound();
     return booking;
+  }
+
+  /**
+   * A booking the hotel records itself (Reservation desk "New booking", a lead's "Convert to
+   * booking"). Replaces gian's POST /reservation/create, in the same Bookings shape, with:
+   * - the engine's booking numbering, so the two never hand out the same id;
+   * - `price.amountPay` = what was received (gian wrote the total even when nothing was paid);
+   * - the booked rooms come off the room stock for those nights, so the booking engine can't sell
+   *   them again (gian left the stock as it was). When the stock is already at 0 the booking is
+   *   still saved (the hotel has taken it) and the answer says `inventoryShort`.
+   * - the lead it came from (only from this property) becomes Converted, with who and the booking id.
+   */
+  async createBooking(ndid: string, hid: string, input: HotelBookingInput, by: string | null): Promise<{ bookingId: string; inventoryShort: boolean }> {
+    if (input.checkOut <= input.checkIn) throw EngineError.invalidDates("The check-out must be after the check-in.");
+    const nights = StayDates.nights(input.checkIn, input.checkOut);
+    if (nights > 90) throw EngineError.invalidDates("A stay can be at most 90 nights.");
+    if (input.room) {
+      const rooms = await this.deps.store.rooms(ndid, hid);
+      if (!rooms.some((r) => String(r.roomType) === input.room!.slot)) throw EngineError.roomTypeNotFound(input.room.slot);
+    }
+    const lead = input.leadId || input.guestId ? await this.deps.store.lead(ndid, hid, { leadId: input.leadId, guestId: input.guestId }) : null;
+    const bookingId = await this.deps.nextRef();
+    const now = this.deps.now();
+    const total = input.price.total;
+    const paid = input.payment.status === "SUCCESS" ? Math.max(input.payment.amountPaid, total ?? 0) : input.payment.amountPaid;
+    const createdVia = input.createdVia === "reservation_desk" && lead ? "lead" : input.createdVia;
+    const doc: Doc = {
+      hId: hid,
+      ndid,
+      roomNumbers: [],
+      bookingId,
+      guestInfo: {
+        guestName: input.guest.name,
+        EmailId: input.guest.email,
+        Phone: input.guest.phone,
+        City: input.guest.city,
+        Country: { label: input.guest.country, value: input.guest.country },
+        address: input.guest.address,
+      },
+      Adults: input.adults,
+      Kids: input.children,
+      // a booking can be saved without a room (hotels that have not set rooms up yet)
+      Bookings: input.room ? [{ RoomType: input.room.slot, Qty: input.room.qty }] : [],
+      payment: { RefNo: "", PaymentProvider: "", Mode: input.payment.mode, Status: input.payment.status, PayId: "" },
+      Promocode: { Code: "", PromoId: "", Discount: input.price.discount },
+      mealPlan: { PackageId: "", PackageName: "none", PackagePrice: 0, packageType: "" },
+      packages: { packageId: "", packageName: "none", packagePrice: 0, specialRequest: input.specialRequest },
+      checkIn: input.checkIn,
+      checkOut: input.checkOut,
+      checked_in: false,
+      checked_out: false,
+      isCheckedIn: false,
+      isCheckedOut: false,
+      price: { Principal: input.price.principal, Total: total, Tax: input.price.tax, amountPay: paid },
+      // nexon's own format (str(datetime.now()) on a UTC server): its daily booking count reads it
+      bookingDate: now.toISOString().replace("T", " ").replace("Z", "000"),
+      createdVia,
+      createdBy: { email: by, name: input.createdByName || null },
+      ...(lead ? BookingDeskService.leadFields(lead, by) : {}),
+    };
+
+    // the rooms come off the stock first, so the stay is never sold twice
+    let inventoryShort = false;
+    if (input.room) {
+      const taken = await this.deps.hotels.takeRooms(ndid, hid, input.room.slot, StayDates.stayNights(input.checkIn, input.checkOut), input.room.qty);
+      inventoryShort = !taken;
+      doc.stock = { slot: input.room.slot, qty: input.room.qty, taken };
+    }
+    await this.deps.store.insertBooking(doc);
+
+    // the lead becomes Converted only once its booking exists
+    if (lead) {
+      const stamp: Doc = lead.status === CONVERTED ? {} : { statusChangedAt: now, statusChangedBy: by, convertedAt: now, convertedBy: by };
+      await this.deps.store.updateLead(ndid, hid, lead._id, { status: CONVERTED, bookingId, ...stamp, updated_at: now });
+    }
+    this.deps.audit({ ndid, hid, by, what: "booking created", bookingId, createdVia, inventoryShort });
+    return { bookingId, inventoryShort };
+  }
+
+  /** what a booking remembers of its lead: source, assignee, and who converted it */
+  private static leadFields(lead: DeskLead, by: string | null): Doc {
+    const clean = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+    return {
+      lead: {
+        id: String(lead._id),
+        source: clean(lead.created_from),
+        assignee: clean(lead.assignee),
+        assigneeEmail: clean(lead.assigneeEmail),
+        assigneeNumber: clean(lead.assigneeNumber),
+      },
+      convertedBy: lead.status === CONVERTED && lead.convertedBy ? lead.convertedBy : by,
+    };
   }
 
   // ---------- meal plans and holiday packages ----------

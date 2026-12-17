@@ -62,6 +62,12 @@ export class AdminGuestRequestsService {
     return this.grm.emergencies(ndid, hid, limit);
   }
 
+  /** guests' feedback at the end of their stays, with the average rating */
+  async feedback(admin: AdminRecord, ndid: string, hid: string, q: { page: number; limit: number }) {
+    await this.findProperty(admin, ndid, hid);
+    return this.grm.feedbackList(ndid, hid, q);
+  }
+
   async setStatus(admin: AdminRecord, ndid: string, hid: string, requestId: string, status: RequestStatus, ip?: string): Promise<GuestRequestDoc> {
     const { profile, property } = await this.findProperty(admin, ndid, hid);
     const updated = await this.grm.setStatus(ndid, hid, requestId, status);

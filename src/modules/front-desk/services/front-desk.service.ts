@@ -9,6 +9,7 @@ import type {
   FrontDeskView,
   PropertyKey,
   RoomRow,
+  StayPricing,
   StoredBlock,
 } from "../types/front-desk.types.js";
 
@@ -27,6 +28,8 @@ const cancelled = (b: BookingRow) => ["CANCELLED", "CANCELED"].includes(String(b
 
 /** who may change the front desk: the owner, or a team member with Front desk access here */
 const WRITE_PERMISSIONS = ["frontDesk"];
+/** the longest stay the front desk can set */
+const MAX_STAY_NIGHTS = 90;
 
 /**
  * The Front Desk's room calendar on gian-new, over nexon's Rooms and Bookings in nexon's own
@@ -35,11 +38,16 @@ const WRITE_PERMISSIONS = ["frontDesk"];
  * - a block or a room move is refused when the room is not free (nexon wrote over clashes);
  * - the room stock of the blocked days is changed in the same write as the block;
  * - a block is removed only when it is found exactly (nexon changed the stock either way).
- * Changing a stay's dates stays on nexon's /frontdesk/update-booking for now: it re-prices the
- * booking and can change its payment status, which must not be done differently.
+ * - a stay's nights change (moved or extended) with the booking engine's own prices, and only the
+ *   nights that change move the room stock (nexon's /frontdesk/update-booking).
  */
 export class FrontDeskService {
-  constructor(private readonly store: FrontDeskStore) {}
+  constructor(
+    private readonly store: FrontDeskStore,
+    /** the booking engine's prices; without it a stay keeps its price when its nights change */
+    private readonly pricing: StayPricing | null = null,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
 
   async view(ctx: AuthContext, hid: string, fromDay: string): Promise<FrontDeskView> {
     const key = FrontDeskService.read(ctx, hid);
@@ -112,6 +120,116 @@ export class FrontDeskService {
     }
     const after = await this.store.booking(key, bookingId);
     return FrontDeskService.booking(after!)!;
+  }
+
+  /**
+   * New nights for a stay (moved on the calendar, or the check-out extended or brought forward),
+   * optionally into another room. Replaces nexon /frontdesk/update-booking:
+   * - every room of the stay must be free on the new nights (nexon wrote over clashes);
+   * - an in-house guest keeps their arrival day: only the check-out can change;
+   * - the price is worked out again with the booking engine's prices and tax for the booked room
+   *   types; the amount paid stays, and the payment status follows it (paid in full, part paid,
+   *   refund due). nexon marked a pending booking "part paid" whenever its price rose;
+   * - only the nights that change move the room stock, for every room booked (nexon moved one);
+   * - the change is kept on the booking (stayChanges: who, when, from, to).
+   */
+  async changeStay(
+    ctx: AuthContext,
+    hid: string,
+    bookingId: string,
+    change: { checkIn: string; checkOut: string; fromRoom?: string | null; toRoom?: string | null },
+  ): Promise<FrontDeskBooking> {
+    const key = FrontDeskService.write(ctx, hid);
+    const row = await this.store.booking(key, bookingId);
+    const booking = row ? FrontDeskService.booking(row) : null;
+    if (!booking || !row) throw new NotFoundError("This booking was not found", { code: "BOOKING_NOT_FOUND" });
+    if (cancelled(row) || booking.checkedOut) {
+      throw new ConflictError("A cancelled or checked-out stay can't be changed", { code: "BOOKING_NOT_MOVABLE" });
+    }
+    const { checkIn, checkOut } = change;
+    if (!isDay(checkIn) || !isDay(checkOut) || checkOut <= checkIn) {
+      throw new BadRequestError("The check-out must be after the check-in", { code: "STAY_DATES_INVALID" });
+    }
+    const nights = Math.round((Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / DAY_MS);
+    if (nights > MAX_STAY_NIGHTS) throw new BadRequestError(`A stay can be at most ${MAX_STAY_NIGHTS} nights`, { code: "STAY_DATES_INVALID" });
+    if (booking.checkedIn && checkIn !== booking.checkIn) {
+      throw new ConflictError("The guest is in house: only the check-out date can change", { code: "BOOKING_IN_HOUSE" });
+    }
+
+    // the rooms after the move: fromRoom leaves, toRoom joins (or a first room for a stay without one)
+    let roomNumbers = [...booking.roomNumbers];
+    const rooms = await this.store.rooms(key);
+    if (change.toRoom) {
+      if (change.fromRoom && !roomNumbers.includes(change.fromRoom)) {
+        throw new ConflictError(`The stay is not in room ${change.fromRoom} any more`, { code: "BOOKING_ROOM_CHANGED" });
+      }
+      FrontDeskService.roomOf(rooms, change.toRoom);
+      roomNumbers = roomNumbers.filter((r) => r !== change.fromRoom && r !== change.toRoom);
+      roomNumbers.push(change.toRoom);
+    }
+    const datesChanged = checkIn !== booking.checkIn || checkOut !== booking.checkOut;
+    const roomsChanged = roomNumbers.join(",") !== booking.roomNumbers.join(",");
+    if (!datesChanged && !roomsChanged) return booking;
+    for (const room of roomNumbers) await this.assertFree(key, rooms, room, checkIn, checkOut, null, bookingId);
+
+    // the price for the new nights; a stay without booked room types (or without prices) keeps its price
+    const booked = booking.booked.filter((b) => b.qty > 0);
+    const paid = num(row.price?.amountPay) ?? 0;
+    const set: Record<string, unknown> = { checkIn, checkOut, roomNumbers };
+    let total = booking.total;
+    if (datesChanged && booked.length && this.pricing) {
+      let price: { principal: number; tax: number; total: number };
+      try {
+        price = await this.pricing(key.ndid, key.hid, checkIn, checkOut, booked.map((b) => ({ slot: b.roomType, qty: b.qty })));
+      } catch (err) {
+        const code = (err as { code?: string })?.code;
+        if (code === "ROOM_TYPE_NOT_FOUND") throw new ConflictError("A booked room type no longer exists, so the new price can't be worked out", { code: "ROOM_TYPE_NOT_FOUND" });
+        throw err;
+      }
+      const paise = (v: number) => Math.round(v * 100) / 100;
+      total = paise(price.total);
+      Object.assign(set, { "price.Principal": paise(price.principal), "price.Tax": paise(price.tax), "price.Total": total });
+      const status = FrontDeskService.paymentStatusAfter(String(row.payment?.Status ?? ""), paid, total);
+      if (status) set["payment.Status"] = status;
+    }
+    // a booking made by the new engine gives its rooms back on cancel by these dates
+    if (datesChanged && row.engine) Object.assign(set, { "engine.request.checkIn": checkIn, "engine.request.checkOut": checkOut });
+
+    const saved = await this.store.changeStay(
+      key,
+      bookingId,
+      { checkIn: booking.checkIn, checkOut: booking.checkOut, roomNumbers: booking.roomNumbers },
+      set,
+      {
+        at: this.now(),
+        by: ctx.email ?? null,
+        from: { checkIn: booking.checkIn, checkOut: booking.checkOut, roomNumbers: booking.roomNumbers, total: booking.total },
+        to: { checkIn, checkOut, roomNumbers, total },
+      },
+    );
+    if (!saved) throw new ConflictError("The stay changed meanwhile; reload and try again", { code: "BOOKING_ROOM_CHANGED" });
+
+    // the room stock: only the nights that change, for each booked room type
+    if (datesChanged) {
+      const before = new Set(daysFrom(booking.checkIn, addDays(booking.checkOut, -1)));
+      const after = new Set(daysFrom(checkIn, addDays(checkOut, -1)));
+      const take = [...after].filter((d) => !before.has(d));
+      const give = [...before].filter((d) => !after.has(d));
+      for (const b of booked) await this.store.shiftStock(key, b.roomType, take, give, b.qty);
+    }
+    const after = await this.store.booking(key, bookingId);
+    return FrontDeskService.booking(after!)!;
+  }
+
+  /**
+   * The payment status once the total changes, from what was paid (whole rupees). A stay nothing
+   * was paid for keeps its status (pending, pay at hotel); null = leave it.
+   */
+  static paymentStatusAfter(status: string, paid: number, total: number): string | null {
+    if (!(paid > 0)) return null;
+    if (paid > total) return "REFUND";
+    if (paid === total) return "SUCCESS";
+    return "ADVANCED";
   }
 
   // ── rules ───────────────────────────────────────────────────────────────

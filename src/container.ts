@@ -122,7 +122,8 @@ export class Container {
       chatbotEnabled: async (ndid) => (await clientServices.port.get(ndid)).chatbot.enabled,
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
-    const frontDesk = new FrontDeskModule({ auth: auth.authenticate });
+    // the front desk re-prices a stay whose nights change with the booking engine's own prices
+    const frontDesk = new FrontDeskModule({ auth: auth.authenticate, pricing: bookingEngine.stayPrice });
     // photo uploads to S3 (media.eazotel.com)
     const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
     // the mobile app's pictures and icons (staff upload them; the app reads the public list)

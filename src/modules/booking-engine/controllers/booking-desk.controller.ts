@@ -5,10 +5,12 @@ import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
 import type { HolidayPackageInput, MealPlanInput } from "../domain/nexon-packages.js";
 import type { PackageKind } from "../repositories/desk.repository.js";
-import type { BookingDeskService, BookingListQuery, CalendarChange } from "../services/booking-desk.service.js";
+import type { BookingDeskService, BookingListQuery, CalendarChange, HotelBookingInput } from "../services/booking-desk.service.js";
 
 /** Bookings hold guests' details: the booking engine, reservation desk or front desk may read them. */
 const BOOKING_READERS = ["bookingEngine", "reservationDesk", "frontDesk"];
+/** Recording a booking: those, or whoever works the leads (Convert to booking). */
+const BOOKING_WRITERS = [...BOOKING_READERS, "enquiriesManagement", "leadgenform"];
 /** Razorpay payments: the payment gateway page or the booking engine. */
 const PAYMENT_READERS = ["gatewayManager", "bookingEngine"];
 
@@ -29,7 +31,8 @@ export class BookingDeskController extends BaseController {
 
   private static anyOf(ctx: AuthContext, hid: string, permissions: string[]): void {
     BookingDeskController.open(ctx, hid);
-    if (!permissions.some((p) => ctx.can(p, hid))) throw new ForbiddenError(`Missing permission: ${permissions.join(" or ")}`, { code: "PERMISSION_DENIED" });
+    // the account owner always, as nexon (some owners' scopes lack the keys)
+    if (!ctx.isAdmin && !permissions.some((p) => ctx.can(p, hid))) throw new ForbiddenError(`Missing permission: ${permissions.join(" or ")}`, { code: "PERMISSION_DENIED" });
   }
 
   private static kind(req: Request): PackageKind {
@@ -61,6 +64,13 @@ export class BookingDeskController extends BaseController {
     BookingDeskController.anyOf(ctx, hid, BOOKING_READERS);
     const { items, ...page } = await this.desk.bookings(ctx.ndid, hid, query);
     this.ok(res, items, page);
+  }
+
+  async createBooking(req: Request, res: Response): Promise<void> {
+    const ctx = AuthContext.of(req);
+    const { hid, ...input } = req.body as HotelBookingInput & { hid: string };
+    BookingDeskController.anyOf(ctx, hid, BOOKING_WRITERS);
+    this.created(res, await this.desk.createBooking(ctx.ndid, hid, input, ctx.actor ? (ctx.actor.email ?? ctx.email) : ctx.email));
   }
 
   async booking(req: Request, res: Response): Promise<void> {

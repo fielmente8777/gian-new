@@ -46,6 +46,19 @@ export class MoveStayDto extends BaseDto {
 }
 export type MoveStayBody = z.infer<typeof MoveStayDto.schema>;
 
+export class ChangeStayDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      hid,
+      checkIn: day,
+      checkOut: day.meta({ description: "the morning the guest leaves" }),
+      fromRoom: room.nullable().optional().meta({ description: "with toRoom: the room the stay leaves (null = it has no room yet)" }),
+      toRoom: room.nullable().optional().meta({ description: "the stay also moves into this room" }),
+    })
+    .refine((b) => b.checkIn < b.checkOut, "The check-out must be after the check-in");
+}
+export type ChangeStayBody = z.infer<typeof ChangeStayDto.schema>;
+
 const blockSchema = z.object({ roomNumber: z.string(), reason: z.string(), start: z.string(), end: z.string() });
 export const bookingSchema = z.object({
   bookingId: z.string(),
