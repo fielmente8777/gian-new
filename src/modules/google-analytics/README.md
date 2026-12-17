@@ -41,6 +41,14 @@ Dates: `YYYY-MM-DD`, `today`, `yesterday` or `30daysAgo`.
 
 No hotel has to connect again, and nexon keeps working until it is switched off. The refresh tokens are in plain text as nexon left them; **seal them once nexon is off**.
 
+## For our own servers (gian's monthly report)
+
+`/api/v1/internal/google/analytics/<overview|traffic-sources|pages|conversions|devices|geo>`, `/internal/google/search-console`
+and `/internal/google/search-console/queries` answer the same as the dashboard routes, but take `X-Internal-Token`
+(= `GIAN_INTERNAL_TOKEN`, the same value as gian's `INTERNAL_API_TOKEN`) and `X-Account-Ndid` instead of a login.
+The call runs as the owner of that account, so a hid must still belong to it. No token set: 503 INTERNAL_NOT_CONFIGURED.
+gian's report reads here once its INTERNAL_API_TOKEN is set (until then it still reads nexon's /google/*).
+
 ## Going live
 
 1. Server `.env`: `GOOGLE_ANALYTICS_CLIENT_ID` and `GOOGLE_ANALYTICS_CLIENT_SECRET`, **the same as nexon's**.

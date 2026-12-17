@@ -2,7 +2,7 @@ import type { RequestHandler } from "express";
 import type { z } from "zod";
 
 import { BaseRoutes } from "../../../shared/http/base-routes.js";
-import type { AuthenticateMiddleware } from "../../auth/index.js";
+import type { AuthenticateMiddleware, ServiceTokenMiddleware } from "../../auth/index.js";
 import type { GoogleAnalyticsController } from "../controllers/google-analytics.controller.js";
 import {
   CallbackQueryDto,
@@ -203,6 +203,62 @@ export class GoogleAnalyticsRoutes extends BaseRoutes {
         },
       },
       signedIn,
+      c.searchQueries,
+    );
+  }
+}
+
+/**
+ * /api/v1/internal/google/*: the same reports for our own servers (gian's monthly report email),
+ * with X-Internal-Token + X-Account-Ndid instead of a user's login. Replaces gian reading nexon's
+ * open /google/* paths. Answers 503 INTERNAL_NOT_CONFIGURED until GIAN_INTERNAL_TOKEN is set.
+ */
+export class GoogleAnalyticsServiceRoutes extends BaseRoutes {
+  constructor(c: GoogleAnalyticsController, service: ServiceTokenMiddleware) {
+    super("/internal/google", { tag: "Google Analytics & Search Console" });
+    const asOwner = service.asAccountOwner();
+    const reports: [string, z.ZodType, RequestHandler][] = [
+      ["overview", overviewSchema, c.overview],
+      ["traffic-sources", trafficSourcesSchema, c.report("traffic-sources")],
+      ["pages", pagesSchema, c.report("pages")],
+      ["conversions", conversionsSchema, c.report("conversions")],
+      ["devices", devicesSchema, c.report("devices")],
+      ["geo", geoSchema, c.report("geo")],
+    ];
+    for (const [path, schema, handler] of reports) {
+      this.get(
+        `/analytics/${path}`,
+        {
+          summary: `Server only: the ${path} report of a property`,
+          description: "Same answer as /api/v1/google/analytics/" + path + ", for gian. Headers X-Internal-Token and X-Account-Ndid.",
+          query: ReportQueryDto,
+          response: { schema },
+          errors: { ...READ, ...GOOGLE },
+        },
+        asOwner,
+        handler,
+      );
+    }
+    this.get(
+      "/search-console",
+      {
+        summary: "Server only: the website whose Google searches are shown",
+        query: HidDto,
+        response: { schema: searchConsoleSchema },
+        errors: { ...READ, ...GOOGLE },
+      },
+      asOwner,
+      c.searchSettings,
+    );
+    this.get(
+      "/search-console/queries",
+      {
+        summary: "Server only: the top Google searches that brought visitors",
+        query: ReportQueryDto,
+        response: { schema: searchQueriesSchema },
+        errors: { ...READ, ...GOOGLE, 409: "SEARCH_CONSOLE_NOT_SET_UP | GOOGLE_SIGN_IN_EXPIRED | GOOGLE_NO_ACCESS" },
+      },
+      asOwner,
       c.searchQueries,
     );
   }

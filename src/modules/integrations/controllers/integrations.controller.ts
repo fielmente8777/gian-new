@@ -3,7 +3,7 @@ import type { Request, Response } from "express";
 import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
 import { MetaNotConfiguredError } from "../errors/integrations.errors.js";
-import type { HotelAppParams } from "../dtos/integrations.dto.js";
+import type { HotelAppParams, OtpLessKeysBody } from "../dtos/integrations.dto.js";
 import type { IntegrationsService } from "../services/integrations.service.js";
 import type { MetaConnectService } from "../services/meta-connect.service.js";
 import type { MetaWebhookService } from "../services/meta-webhook.service.js";
@@ -29,6 +29,11 @@ export class IntegrationsController extends BaseController {
     const { app } = req.validated?.params as HotelAppParams;
     const { hid } = req.body as { hid?: string };
     this.ok(res, await this.integrations.hotelDisconnect(AuthContext.of(req), app, hid));
+  }
+
+  async connectOtpLess(req: Request, res: Response): Promise<void> {
+    const { hid, clientId, clientSecret } = req.body as OtpLessKeysBody;
+    this.ok(res, await this.integrations.hotelConnectOtpLess(AuthContext.of(req), { clientId, clientSecret }, hid));
   }
 
   async metaStart(req: Request, res: Response): Promise<void> {

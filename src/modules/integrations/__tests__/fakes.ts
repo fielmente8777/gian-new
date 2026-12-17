@@ -79,6 +79,12 @@ export class InMemoryIntegrationRecords implements IntegrationRecordsStore {
     this.exotelKeys.set(ndid, encrypted);
   }
 
+  otpLess = new Map<string, { clientId: string; clientSecret: string }>();
+  async saveOtpLessKeys(property: PropertyRef, keys: { clientId: string; clientSecret: string }) {
+    this.otpLess.set(property.ndid, keys);
+    this.flag(property, { optless: true } as never);
+  }
+
   async disconnectGmail(property: PropertyRef) {
     const row = this.gmail.find((g) => g.ndid === property.ndid && g.hid === property.hid && g.status === "connected");
     if (row) row.status = "disconnected";

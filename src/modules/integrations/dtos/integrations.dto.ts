@@ -13,6 +13,16 @@ export class PropertyBodyDto extends BaseDto {
   static override readonly schema = z.object({ hid: hid.optional() });
 }
 
+export class OtpLessKeysDto extends BaseDto {
+  static override readonly schema = z.object({
+    hid: hid.optional(),
+    clientId: z.string().trim().min(1).max(200),
+    clientSecret: z.string().trim().min(1).max(400),
+  });
+}
+export type OtpLessKeysBody = z.infer<typeof OtpLessKeysDto.schema>;
+export const otpLessResultSchema = z.object({ app: z.literal("otpless"), connected: z.literal(true), hid: z.string() });
+
 export class HotelAppParamsDto extends BaseDto {
   static override readonly schema = z.object({ app: z.enum(HOTEL_DISCONNECTABLE_APPS) });
 }
