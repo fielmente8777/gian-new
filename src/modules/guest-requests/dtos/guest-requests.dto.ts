@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BaseDto } from "../../../shared/http/base-dto.js";
 import { REQUEST_STATUSES } from "../types/guest-requests.types.js";
 
-const id = (description: string) => z.string().trim().min(1).max(32).meta({ description });
+const id = (description: string, max = 32) => z.string().trim().min(1).max(max).meta({ description });
 const hid = id("the property");
 const status = z.enum(REQUEST_STATUSES);
 
@@ -11,7 +11,7 @@ const status = z.enum(REQUEST_STATUSES);
 export class GuestLoginDto extends BaseDto {
   static override readonly schema = z
     .object({
-      ndid: id("the hotel account, from the QR link"),
+      ndid: id("the hotel account (a UUID), from the QR link", 64),
       hid,
       reference: z.string().trim().min(1).max(40).meta({ description: "room number (\"101\") or booking id (\"B…\")" }),
       name: z.string().trim().min(1).max(80),
