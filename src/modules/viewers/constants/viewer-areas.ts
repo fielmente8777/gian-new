@@ -49,6 +49,10 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
   ],
   // gian-new
   app: [
+    // the booking pages moved here from nexon (same areas as nexon's paths above)
+    [/^\/api\/v1\/booking-desk\/payments(\/|$)/, "payments"],
+    [/^\/api\/v1\/(booking-desk|rooms)(\/|$)/, "booking_engine"],
+    [/^\/api\/v1\/front-desk(\/|$)/, "front_desk"],
     [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
     [/^\/api\/v1\/google(\/|$)/, "analytics"],
     [/^\/api\/v1\/google-business(\/|$)/, "seo"],
