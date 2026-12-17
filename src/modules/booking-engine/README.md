@@ -142,3 +142,36 @@ into the account get the code at their own address.
 - `PATCH /booking-engine/settings` from the hotel refuses Razorpay key changes. The admin console
   route still changes them (staff, audit-logged).
 - Each view or change is logged as `payment keys` (who, property; never the secret).
+
+## Booking desk: the hotel's prices, inventory, packages, bookings and payments (2026-12-17)
+
+`/api/v1/booking-desk/*` replaces nexon's dashboard routes for the booking engine. It works on the
+same collections in the same shapes, so the old engine (engine.eazotel.com on nexon), the new engine
+and the dashboard all read what is set here. Nothing calls it yet: the dashboard still uses nexon
+until it is switched.
+
+| Route | Replaces (nexon) | Access |
+| --- | --- | --- |
+| `GET /calendar?hid&from&days` (1–62, default 14 from today) | `/price/getprice/all…`, `/inventory/getinventory/all…` | anyone on the property |
+| `PATCH /prices` `{ hid, changes: [{ slot, values?: { date: rupees }, range?: { from, to, weekdays?, value } }] }` | `/price/update/bulkprice`, `…/dayswise` | Booking engine |
+| `PATCH /inventory` (same body, rooms left) | `/inventory/update/bulk/inventory` | Booking engine |
+| `GET /bookings?hid&status&from&to&ref&slot&page&limit` | `/booking/bookings`, `/booking/filter/*` | Booking engine, Reservation desk or Front desk |
+| `GET /bookings/:ref?hid` | `/booking/filter/bookingid` | same |
+| `GET/POST /meal-plans`, `PUT/DELETE /meal-plans/:id` | `/mpackage/packages*` (`Meal_Packages`) | read: property; write: Booking engine |
+| `GET/POST /packages`, `PUT/DELETE /packages/:id` | `/rpackage/ad/packages*` (`Ads_Packages`) | same |
+| `GET /payments?hid&skip&count` | `/razorpay/v1/payments` | Payment gateway or Booking engine |
+| `GET /payments/:id?hid` (`pay_…` / `order_…`) | `/razorpay/v1/filtered/payments|orders` | same |
+
+Rules:
+
+- **Calendar:** read exactly as the engine reads it (`NexonRoomRules`): weekend format, date price, base price; `inventoryStatus.<date>`, else every room. Room types are keyed by nexon's slot (`roomType` "1".."12").
+- **Prices** are whole rupees (nexon reads them with `int()`), 0–10,000,000, today up to two years ahead, at most 400 nights per room type and 12 room types per call. `weekdays` is 0 = Sunday … 6 = Saturday.
+- **Weekend format:** a date price turns it off, as in nexon. nexon then dropped every other night to the base price; here the room's coming 400 nights are written out at what they charged, so only the nights set change.
+- **Inventory** is 0 up to the room type's total.
+- **Only the named nights are written** (`$set changedPrice.<date>` / `inventoryStatus.<date>`). nexon replaced the whole object, which could undo rooms the engine took at the same moment. Rows holding `null` there are made `{}` first.
+- **Bookings:** newest first, 25 a page (at most 100); `meta: { page, limit, total }`. Dates: stays with a night in `from`–`to`. Status names and nexon's spellings: `pending` (PENDING, Pending, pending), `part_paid` (ADVANCED), `paid` (SUCCESS, Paid), `pay_at_hotel`, `cancelled`. The engine's token hashes and idempotency key are never sent.
+- **Packages:** nexon's field names and text values (`packagePrice: "350"`), ids `PLAN` / `ADPACKAGE` + yyyymmdd + a 5-digit count, `planCreatedAt` as Python's `str(datetime)`. Answers use clean names (`name`, `price`, `validFrom` …). A holiday package must name one of the property's room types.
+- **Payments:** read from the hotel's own Razorpay account with the keys saved in the engine settings; the secret never leaves the server. `meta.connected: false` when no keys are saved. Razorpay errors answer `502 GATEWAY_ERROR`.
+- Every change is logged as `booking desk` (who, property, room types and nights, or package id).
+
+Tests: `__tests__/booking-desk.http.test.ts` (routes, access, rules) and `__tests__/booking-desk.mongo.test.ts` (the writes on a real MongoDB, with `TEST_MONGO_URI`).
