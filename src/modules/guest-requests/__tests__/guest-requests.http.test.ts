@@ -20,6 +20,9 @@ import type {
   RequestStatus,
 } from "../types/guest-requests.types.js";
 
+// real accounts use a UUID ndid (36 characters)
+const NDID = "e50d8dc6-4cfc-4c87-b6c0-145ccdeb4121";
+
 // GRM over HTTP: the room-QR guest site (guest pass) and the dashboard (hotel sign-in).
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -33,7 +36,7 @@ class MemoryGrm implements GuestRequestsStore {
     B999999999: { bookingId: "B999999999", checkIn: "2027-01-10", checkOut: "2027-01-12", cancelled: false, roomNumbers: [], roomType: "Suite" },
     B555555555: { bookingId: "B555555555", checkIn: "2026-12-16", checkOut: "2026-12-18", cancelled: true, roomNumbers: [], roomType: "Suite" },
   };
-  private mine = (ndid: string, hid: string) => ndid === "lake" && hid === "11111111";
+  private mine = (ndid: string, hid: string) => ndid === NDID && hid === "11111111";
 
   async hotelName(ndid: string, hid: string) {
     return this.mine(ndid, hid) ? "Lake House" : null;
@@ -93,9 +96,9 @@ describe("GRM over HTTP", () => {
   const server = new App({ config: config.app, logger, modules: [auth, grm] }).express.listen(0);
   let base = "";
   const tokens: Record<string, string> = {};
-  users.add({ email: "owner@lake.test", ndid: "lake", isAdmin: true, scopes: ["guestRequestManagement"] });
-  users.add({ email: "desk@lake.test", ndid: "lake", isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["guestRequestManagement"] }] });
-  users.add({ email: "web@lake.test", ndid: "lake", isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["cms"] }] });
+  users.add({ email: "owner@lake.test", ndid: NDID, isAdmin: true, scopes: ["guestRequestManagement"] });
+  users.add({ email: "desk@lake.test", ndid: NDID, isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["guestRequestManagement"] }] });
+  users.add({ email: "web@lake.test", ndid: NDID, isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["cms"] }] });
 
   const send = async (method: string, path: string, opts: { body?: unknown; pass?: string; who?: string } = {}) => {
     const headers: Record<string, string> = { "content-type": "application/json" };
@@ -105,7 +108,7 @@ describe("GRM over HTTP", () => {
     return { status: res.status, body: await json(res), headers: res.headers };
   };
   const login = (reference: string, phone = "+91 98765 43210") =>
-    send("POST", "/public/grm/login", { body: { ndid: "lake", hid: "11111111", reference, name: "Asha", phone } });
+    send("POST", "/public/grm/login", { body: { ndid: NDID, hid: "11111111", reference, name: "Asha", phone } });
 
   before(async () => {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -138,7 +141,7 @@ describe("GRM over HTTP", () => {
       assert.equal((await login("B555555555")).body.error.code, "NOT_STAYING");
       assert.equal((await login("B000000001")).status, 404);
       assert.equal((await login("999")).body.error.code, "ROOM_NOT_FOUND");
-      const other = await send("POST", "/public/grm/login", { body: { ndid: "lake", hid: "22222222", reference: "101", name: "A", phone: "9876543210" } });
+      const other = await send("POST", "/public/grm/login", { body: { ndid: NDID, hid: "22222222", reference: "101", name: "A", phone: "9876543210" } });
       assert.equal(other.body.error.code, "PROPERTY_NOT_FOUND");
       assert.equal((await login("101", "call me")).status, 400);
     });
