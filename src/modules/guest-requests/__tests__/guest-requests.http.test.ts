@@ -96,7 +96,9 @@ describe("GRM over HTTP", () => {
   const server = new App({ config: config.app, logger, modules: [auth, grm] }).express.listen(0);
   let base = "";
   const tokens: Record<string, string> = {};
-  users.add({ email: "owner@lake.test", ndid: NDID, isAdmin: true, scopes: ["guestRequestManagement"] });
+  // an owner whose account predates the GRM key: still has GRM on their own properties
+  users.add({ email: "owner@lake.test", ndid: NDID, isAdmin: true, scopes: ["cms"] });
+  users.add({ email: "grmkey@lake.test", ndid: NDID, isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["grm"] }] });
   users.add({ email: "desk@lake.test", ndid: NDID, isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["guestRequestManagement"] }] });
   users.add({ email: "web@lake.test", ndid: NDID, isAdmin: false, role: "user", scopes: [], locations: [{ hid: "11111111", scopes: ["cms"] }] });
 
@@ -113,7 +115,7 @@ describe("GRM over HTTP", () => {
   before(async () => {
     await new Promise((resolve) => server.once("listening", resolve));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
-    for (const who of ["owner", "desk", "web"]) tokens[who] = await legacy.sign(`${who}@lake.test`);
+    for (const who of ["owner", "desk", "web", "grmkey"]) tokens[who] = await legacy.sign(`${who}@lake.test`);
   });
   after(() => server.close());
 
@@ -203,6 +205,8 @@ describe("GRM over HTTP", () => {
       assert.equal((await send("GET", "/grm/requests?hid=11111111")).status, 401);
       assert.equal((await send("GET", "/grm/requests?hid=11111111", { who: "web" })).status, 403);
       assert.equal((await send("GET", "/grm/requests?hid=22222222", { who: "desk" })).status, 403);
+      assert.equal((await send("GET", "/grm/requests?hid=11111111", { who: "grmkey" })).status, 200);
+      assert.equal((await send("GET", "/grm/emergencies?hid=11111111", { who: "owner" })).status, 200);
       const list = await send("GET", "/grm/requests?hid=11111111&limit=5", { who: "desk" });
       assert.equal(list.status, 200);
       assert.equal(list.body.data.length, 5);
