@@ -8,6 +8,7 @@ import type { LeadsConfig } from "../config/leads.config.js";
 import { ContactsService } from "../services/contacts.service.js";
 import { EnquiriesService, type NewEnquiryInput } from "../services/enquiries.service.js";
 import { LeadToolsService } from "../services/lead-tools.service.js";
+import { FormAnswers, LeadWebhooksService } from "../services/lead-webhooks.service.js";
 import { JobApplicationMailer } from "../services/job-application.mailer.js";
 import { PublicCareersService, type PublicApplicationInput } from "../services/public-careers.service.js";
 import { PublicLeadsService, type PublicLeadInput } from "../services/public-leads.service.js";
@@ -62,6 +63,14 @@ class MemoryStore implements LeadsStore {
   async updateContactByGuestId(guestId: string, set: Doc) {
     const c = this.contacts.find((x) => x.guest_id === guestId);
     if (c) Object.assign(c, set);
+  }
+  links: Doc[] = [{ leadKey: "gak_abc", ndid: "n1", hid: "h2" }];
+  async enquiryExists(ndid: string, who: { phone: string | null; email: string | null }) {
+    return this.contactUs.some((d) => d.ndid === ndid && ((who.phone && d.Contact === who.phone) || (who.email && d.Email === who.email)));
+  }
+  async googleLeadLink(leadKey: string) {
+    const link = this.links.find((l) => l.leadKey === leadKey);
+    return link ? { ndid: String(link.ndid), hid: (link.hid as string) ?? null } : null;
   }
   async insertContact(doc: Doc) {
     const _id = this.nextId();
@@ -179,6 +188,7 @@ function setup() {
     publicLeads: new PublicLeadsService(store, enquiries, notifier, logger, now),
     tools: new LeadToolsService(store, config, logger, now),
     contacts: new ContactsService(store, now),
+    webhooks: new LeadWebhooksService(store, enquiries),
   };
 }
 
@@ -477,5 +487,117 @@ describe("public: careers forms", () => {
     assert.match(mail.html!, /<a href="https:\/\/drive.test\/cv">/);
     assert.doesNotMatch(mail.html!, /href="javascript/);
     assert.match(mail.html!, /Meera &lt;b&gt;/);
+  });
+});
+
+describe("public: lead webhooks (Google Ads, WordPress, Webflow)", () => {
+  const google = (fields: Doc = {}): Doc => ({
+    google_key: "n1",
+    lead_id: "L-1",
+    campaign_id: 99,
+    form_id: 7,
+    is_test: true,
+    advertiser_timestamp_micros: 1_765_880_000_000_000,
+    user_column_data: [
+      { column_id: "FULL_NAME", string_value: "Meera Rao" },
+      { column_id: "EMAIL", string_value: "meera@guest.test" },
+      { column_id: "PHONE_NUMBER", string_value: "+91 98765 43211" },
+      { column_id: "CITY", string_value: "Pune" },
+    ],
+    ...fields,
+  });
+
+  it("Google: by ndid on the first property, or a gak_ key on its property; handed to gian as google_ads", async () => {
+    const { store, notifier, webhooks } = setup();
+    await webhooks.google(google(), request);
+    const saved = store.contactUs[0]!;
+    assert.equal(saved.ndid, "n1");
+    assert.equal(saved.hId, "h1");
+    assert.equal(saved.created_from, "google_ads");
+    assert.equal(saved.Name, "Meera Rao");
+    assert.equal(saved.Contact, "+919876543211");
+    assert.equal(saved.leadId, "L-1");
+    assert.equal(saved.isTest, true);
+    assert.deepEqual((saved.customFields as Doc).CITY, "Pune");
+    assert.ok(saved.receivedAt instanceof Date);
+    assert.equal(notifier.sent[0]!.source, "google_ads");
+
+    await webhooks.google(google({ google_key: "gak_abc", user_column_data: [{ column_id: "FIRST_NAME", string_value: "Ana" }, { column_id: "LAST_NAME", string_value: "Das" }] }), request);
+    assert.equal(store.contactUs[1]!.hId, "h2");
+    assert.equal(store.contactUs[1]!.Name, "Ana Das");
+    await assert.rejects(webhooks.google(google({ google_key: "gak_none" }), request), { code: "LEAD_ACCOUNT_NOT_FOUND" });
+    await assert.rejects(webhooks.google(google({ google_key: "nobody" }), request), { code: "LEAD_ACCOUNT_NOT_FOUND" });
+  });
+
+  it("WordPress: Elementor JSON, Elementor form post and plain labels all read; a repeat is Duplicate", async () => {
+    const { store, webhooks } = setup();
+    await webhooks.wordpress(
+      "n1",
+      null,
+      {
+        form: { name: "Contact us" },
+        fields: {
+          name: { title: "Full Name", value: "Ravi" },
+          email: { title: "Email", value: "ravi@guest.test" },
+          phone: { title: "Contact number", value: "9876543210" },
+          dates: { title: "Travel dates", value: "20 Dec" },
+        },
+      },
+      request,
+    );
+    const first = store.contactUs[0]!;
+    assert.equal(first.Name, "Ravi");
+    assert.equal(first.Contact, "+919876543210");
+    assert.equal(first.source_url, "Contact us");
+    assert.deepEqual(first.other_details, { travel_dates: "20 Dec" });
+    assert.equal(first.status, "Open");
+    assert.equal(first.created_from, "webform");
+
+    await webhooks.wordpress(
+      "n1",
+      "h2",
+      { "fields[a][title]": "Name", "fields[a][value]": "Ravi", "fields[b][title]": "Phone", "fields[b][value]": "98765 43210", "form[name]": "Popup" },
+      request,
+    );
+    assert.equal(store.contactUs[1]!.hId, "h2");
+    assert.equal(store.contactUs[1]!.status, "Duplicate");
+    assert.equal(store.contactUs[1]!.source_url, "Popup");
+
+    await webhooks.wordpress("n1", null, { "Your Name": "Zoya", "Your Email": "z@guest.test", Message: "hi" }, request);
+    assert.equal(store.contactUs[2]!.Name, "Zoya");
+    assert.equal(store.contactUs[2]!.Email, "z@guest.test");
+    assert.equal(store.contactUs[2]!.status, "Open");
+    await assert.rejects(webhooks.wordpress("nobody", null, {}, request), { code: "LEAD_ACCOUNT_NOT_FOUND" });
+  });
+
+  it("Webflow: numbered labels, mailto emails, page link, ?hid=", async () => {
+    const { store, webhooks } = setup();
+    await webhooks.webflow(
+      "n1",
+      "h2",
+      {
+        triggerType: "form_submission",
+        payload: {
+          name: "Contact Form",
+          pageUrl: "https://hotel.test/",
+          data: { "Name 2": "Lina", "Email 3": "[l@guest.test](mailto:l@guest.test)", "Phone Number 2": "9876500000", "Wellness Offers 2": "Spa" },
+        },
+      },
+      request,
+    );
+    const saved = store.contactUs[0]!;
+    assert.equal(saved.hId, "h2");
+    assert.equal(saved.Name, "Lina");
+    assert.equal(saved.Email, "l@guest.test");
+    assert.equal(saved.Contact, "+919876500000");
+    assert.equal(saved.source_url, "https://hotel.test/");
+    assert.deepEqual(saved.other_details, { wellness_offers_2: "Spa" });
+  });
+
+  it("form answers: the first matching label wins; others are kept", () => {
+    const p = new FormAnswers({ "Mobile Number": "1", "First choice": "x" }).person();
+    assert.equal(p.phone, "1");
+    assert.equal(p.name, "");
+    assert.deepEqual(p.others, { first_choice: "x" });
   });
 });

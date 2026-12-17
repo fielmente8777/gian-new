@@ -25,6 +25,7 @@ Guest site: open CORS. Send the pass from login as the `X-Guest-Pass` header.
 | GET    | `/public/grm/requests`    | `/api/myrequest` (called localhost) |
 | POST   | `/public/grm/emergencies` | `/api/emergencylocationshared`   |
 | POST   | `/public/grm/feedback` `{rating 1–5, comment, suggestion}` | (new; the old site sent nothing) |
+| GET    | `/public/grm/services` | (new) `{services: [keys], wifi: {name,password} | null}`: what this hotel offers |
 
 Dashboard: hotel sign-in and the `guestRequestManagement` permission on the property.
 
@@ -34,6 +35,12 @@ Dashboard: hotel sign-in and the `guestRequestManagement` permission on the prop
 | PATCH  | `/grm/requests/:requestId` `{hid,status}` | `PUT /api/request` |
 | GET    | `/grm/emergencies?hid&limit`  | `POST /api/getallemergencyrequest` |
 | GET    | `/grm/feedback?hid&page&limit` | (new) guests' ratings, `meta.average` |
+| GET    | `/grm/setup?hid` | (new) every service with its switch, Wi-Fi details |
+| PUT    | `/grm/setup` `{hid, services?: {key: bool}, wifi?: {name,password}}` | (new) only the services sent change |
+
+Guest services (`domain/service-catalog.ts`, `services/grm-setup.service.ts`, collection `grm_settings`, owned
+here): which services the guest site shows. Nothing saved = all on. `emergency` is always on. Wi-Fi details
+are only given to a logged-in guest, and only when Wi-Fi is on.
 
 Admin console: `GET /admin/clients/:ndid/grm/:hid/feedback` (clients.view).
 

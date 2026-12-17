@@ -59,6 +59,20 @@ export class LeadsRepository implements LeadsStore {
     return String((await this.col("ContactUs").insertOne({ ...doc })).insertedId);
   }
 
+  async enquiryExists(ndid: string, who: { phone: string | null; email: string | null }): Promise<boolean> {
+    const same: Doc[] = [];
+    if (who.phone) same.push({ Contact: who.phone });
+    if (who.email) same.push({ Email: who.email });
+    if (!same.length) return false;
+    return (await this.col("ContactUs").countDocuments({ ndid, $or: same }, { limit: 1 })) > 0;
+  }
+
+  async googleLeadLink(leadKey: string): Promise<{ ndid: string; hid: string | null } | null> {
+    const link = await this.col("google_ads_links").findOne({ leadKey }, { projection: { ndid: 1, hid: 1 } });
+    const ndid = text(link?.ndid);
+    return ndid ? { ndid, hid: text(link?.hid) } : null;
+  }
+
   async enquiryHids(ndid: string, ids: string[]): Promise<{ id: string; hid: string | null }[]> {
     const docs = await this.col("ContactUs").find({ ndid, _id: { $in: objectIds(ids) } }, { projection: { hId: 1 } }).toArray();
     return docs.map((doc) => ({ id: String(doc._id), hid: text(doc.hId) }));

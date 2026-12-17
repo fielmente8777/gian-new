@@ -225,3 +225,26 @@ export class PublicLeadChangesDto extends BaseDto {
 export class GuestIdParamsDto extends BaseDto {
   static override readonly schema = z.object({ guestId: z.string().trim().min(8).max(64) });
 }
+
+// ---- lead webhooks: Google Ads lead forms, WordPress and Webflow forms ----
+export class GoogleLeadDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      google_key: z.string().trim().min(1, "Set the webhook key in Google Ads").max(80).meta({ description: "the Eazotel account id (ndid), or a gak_… key of a linked Google Ads account" }),
+      lead_id: z.union([z.string(), z.number()]).optional(),
+      user_column_data: z.array(z.object({ column_id: z.string().optional(), string_value: z.unknown().optional(), value: z.unknown().optional() }).loose()).max(100).optional(),
+    })
+    .loose();
+}
+
+export class WebhookAccountParamsDto extends BaseDto {
+  static override readonly schema = z.object({ ndid: z.string().trim().min(1).max(64) });
+}
+
+export class WebhookHidQueryDto extends BaseDto {
+  static override readonly schema = z.object({ hid: z.string().trim().max(32).optional() });
+}
+
+export class WebhookFormDto extends BaseDto {
+  static override readonly schema = z.record(z.string(), z.unknown()).meta({ description: "the form as the platform sends it (JSON or a form post)" });
+}

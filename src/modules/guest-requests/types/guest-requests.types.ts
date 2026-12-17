@@ -112,6 +112,17 @@ export interface GrmPropertySummary {
   lastEmergencyAt: Date | null;
 }
 
+/** grm_settings (owned by gian-new): what one property's guest site offers. */
+export interface GrmSetupDoc {
+  ndid: string;
+  hid: string;
+  /** service key -> offered; a key not saved is offered (every service is on until switched off) */
+  services: Record<string, boolean>;
+  wifi: { name: string; password: string };
+  updatedAt: Date;
+  updatedBy: string | null;
+}
+
 export interface GuestRequestsStore {
   hotelName(ndid: string, hid: string): Promise<string | null>;
   findRoom(ndid: string, hid: string, room: string): Promise<FoundRoom | null>;
@@ -133,6 +144,8 @@ export interface GuestRequestsStore {
   lastEmergency(ndid: string, hid: string, phone: string): Promise<Date | null>;
   /** every property with GRM requests or alerts, busiest first */
   summary(): Promise<GrmPropertySummary[]>;
+  setup(ndid: string, hid: string): Promise<GrmSetupDoc | null>;
+  saveSetup(doc: GrmSetupDoc): Promise<void>;
 }
 
 /** What other modules (the admin console) use: the staff side of GRM. */
