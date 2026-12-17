@@ -59,7 +59,31 @@ export interface FrontDeskStore {
   removeBlock(key: PropertyKey, block: StoredBlock, stock: Record<string, number>): Promise<boolean>;
   /** moves a booking from one room number to another (same dates) */
   moveBookingRoom(key: PropertyKey, bookingId: string, fromRoom: string | null, toRoom: string): Promise<boolean>;
+  /**
+   * New nights (and rooms) for a stay, only if it still has the dates and rooms it was read with
+   * (false = it changed meanwhile). `set` holds nexon field paths; `change` is added to stayChanges.
+   */
+  changeStay(key: PropertyKey, bookingId: string, expect: { checkIn: string; checkOut: string; roomNumbers: string[] }, set: Record<string, unknown>, change: StayChange): Promise<boolean>;
+  /** rooms of a type taken on `take` nights and given back on `give` nights (never below 0 or above the room count) */
+  shiftStock(key: PropertyKey, slot: string, take: string[], give: string[], qty: number): Promise<void>;
 }
+
+/** One change of a stay's nights, kept on the booking (stayChanges). */
+export interface StayChange {
+  at: Date;
+  by: string | null;
+  from: { checkIn: string; checkOut: string; roomNumbers: string[]; total: number | null };
+  to: { checkIn: string; checkOut: string; roomNumbers: string[]; total: number | null };
+}
+
+/** What a stay costs at today's prices, in whole rupees (the booking engine's rules). */
+export type StayPricing = (
+  ndid: string,
+  hid: string,
+  checkIn: string,
+  checkOut: string,
+  booked: { slot: string; qty: number }[],
+) => Promise<{ principal: number; tax: number; total: number }>;
 
 /** a block exactly as nexon stores it */
 export interface StoredBlock {
@@ -90,10 +114,12 @@ export interface BookingRow {
   Kids?: unknown;
   Bookings?: unknown;
   payment?: { Status?: unknown } | null;
-  price?: { Total?: unknown; amountPay?: unknown } | null;
+  price?: { Principal?: unknown; Tax?: unknown; Total?: unknown; amountPay?: unknown } | null;
   isCheckedIn?: unknown;
   checked_in?: unknown;
   isCheckedOut?: unknown;
   checked_out?: unknown;
   createdVia?: unknown;
+  /** set on bookings made by the new engine */
+  engine?: unknown;
 }

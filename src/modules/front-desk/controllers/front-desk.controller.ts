@@ -2,7 +2,7 @@ import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
-import type { AddBlockBody, BookingParams, FrontDeskQuery, MoveBlockBody, MoveStayBody, RemoveBlockBody } from "../dtos/front-desk.dto.js";
+import type { AddBlockBody, BookingParams, ChangeStayBody, FrontDeskQuery, MoveBlockBody, MoveStayBody, RemoveBlockBody } from "../dtos/front-desk.dto.js";
 import type { FrontDeskService } from "../services/front-desk.service.js";
 
 /** /api/v1/front-desk. HTTP only. */
@@ -30,6 +30,12 @@ export class FrontDeskController extends BaseController {
     const { hid, block } = req.body as RemoveBlockBody;
     await this.desk.removeBlock(AuthContext.of(req), hid, block);
     this.noContent(res);
+  }
+
+  async changeStay(req: Request, res: Response): Promise<void> {
+    const { bookingId } = req.validated?.params as BookingParams;
+    const { hid, checkIn, checkOut, fromRoom, toRoom } = req.body as ChangeStayBody;
+    this.ok(res, await this.desk.changeStay(AuthContext.of(req), hid, bookingId, { checkIn, checkOut, fromRoom, toRoom }));
   }
 
   async moveStay(req: Request, res: Response): Promise<void> {

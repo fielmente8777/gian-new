@@ -120,6 +120,66 @@ describe("front desk against MongoDB (nexon's Rooms and Bookings)", { skip }, ()
     await assert.rejects(service.view(ctx(false, []), HID, "2026-12-01"), { code: "PROPERTY_ACCESS_DENIED" });
   });
 
+  describe("changing a stay's nights (moved, extended, shortened)", () => {
+    // the booking engine's prices: 4,000 a night for Deluxe + 12% tax
+    const priced: { slot: string; qty: number }[][] = [];
+    const pricing = async (_n: string, _h: string, checkIn: string, checkOut: string, booked: { slot: string; qty: number }[]) => {
+      priced.push(booked);
+      const nights = Math.round((Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000);
+      const principal = booked.reduce((s, b) => s + b.qty * nights * 4000, 0);
+      return { principal, tax: principal * 0.12, total: principal * 1.12 };
+    };
+    const desk = new FrontDeskService(new FrontDeskRepository(), pricing, () => new Date("2026-12-11T06:00:00Z"));
+
+    it("extends the check-out: re-priced, paid amount kept, status follows it, stock taken for the new nights only", async () => {
+      // B1: 10th-12th, paid 9,000 in full; one more night
+      const after = await desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-10", checkOut: "2026-12-13" });
+      assert.equal(after.checkOut, "2026-12-13");
+      const b1 = (await bookings().findOne({ bookingId: "B1" }))!;
+      assert.deepEqual(b1.price, { Total: 13440, amountPay: 9000, Principal: 12000, Tax: 1440 });
+      assert.equal(b1.payment.Status, "ADVANCED");
+      assert.equal(b1.stayChanges.length, 1);
+      assert.deepEqual(b1.stayChanges[0].from, { checkIn: "2026-12-10", checkOut: "2026-12-12", roomNumbers: ["101"], total: 9000 });
+      assert.equal(b1.stayChanges[0].by, "x@lake.test");
+      // only the 12th is new: no entry yet -> 2 rooms - 1
+      assert.deepEqual((await deluxe())!.inventoryStatus, { "2026-12-08": 1, "2026-12-12": 1 });
+    });
+
+    it("moves a stay to other nights and room; the nights it leaves get their room back", async () => {
+      await rooms().updateOne({ roomType: "1" }, { $set: { "inventoryStatus.2026-12-10": 1, "inventoryStatus.2026-12-11": "1" } });
+      await desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-11", checkOut: "2026-12-13", fromRoom: "101", toRoom: "102" });
+      const b1 = (await bookings().findOne({ bookingId: "B1" }))!;
+      assert.deepEqual([b1.checkIn, b1.checkOut, b1.roomNumbers], ["2026-12-11", "2026-12-13", ["102"]]);
+      assert.deepEqual((await deluxe())!.inventoryStatus, { "2026-12-08": 1, "2026-12-10": 2, "2026-12-11": "1", "2026-12-12": 1 });
+    });
+
+    it("a stay with nothing paid keeps its status; a shorter paid stay is a refund", async () => {
+      await desk.changeStay(owner, HID, "B2", { checkIn: "2026-12-14", checkOut: "2026-12-16" });
+      assert.equal((await bookings().findOne({ bookingId: "B2" }))!.payment.Status, "ADVANCED");
+      await bookings().updateOne({ bookingId: "B1" }, { $set: { checkOut: "2026-12-13", "price.amountPay": 20000 } });
+      await desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-10", checkOut: "2026-12-12" });
+      assert.equal((await bookings().findOne({ bookingId: "B1" }))!.payment.Status, "REFUND");
+    });
+
+    it("refuses taken rooms, an in-house arrival change, cancelled stays and bad dates", async () => {
+      await rooms().updateOne({ roomType: "1" }, { $set: { inMaintanance: [{ roomNumber: "101", Message: "Leak", start: "2026-12-12", end: "2026-12-12" }] } });
+      await assert.rejects(desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-10", checkOut: "2026-12-13" }), { code: "ROOM_NOT_FREE" });
+      await bookings().updateOne({ bookingId: "B1" }, { $set: { isCheckedIn: true } });
+      await assert.rejects(desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-09", checkOut: "2026-12-12" }), { code: "BOOKING_IN_HOUSE" });
+      await assert.rejects(desk.changeStay(owner, HID, "B3", { checkIn: "2026-12-14", checkOut: "2026-12-17" }), { code: "BOOKING_NOT_MOVABLE" });
+      await assert.rejects(desk.changeStay(owner, HID, "B1", { checkIn: "2026-12-12", checkOut: "2026-12-12" }), { code: "STAY_DATES_INVALID" });
+      await assert.rejects(desk.changeStay(ctx(false, [{ hid: HID, perms: ["cms"] }]), HID, "B1", { checkIn: "2026-12-10", checkOut: "2026-12-11" }), { code: "PERMISSION_DENIED" });
+    });
+
+    it("an in-house guest's check-out can still be extended; without prices the total stays", async () => {
+      await bookings().updateOne({ bookingId: "B1" }, { $set: { isCheckedIn: true } });
+      const plain = new FrontDeskService(new FrontDeskRepository());
+      await plain.changeStay(owner, HID, "B1", { checkIn: "2026-12-10", checkOut: "2026-12-14" });
+      const b1 = (await bookings().findOne({ bookingId: "B1" }))!;
+      assert.deepEqual([b1.checkOut, b1.price.Total, b1.payment.Status], ["2026-12-14", 9000, "SUCCESS"]);
+    });
+  });
+
   it("never touches another account", async () => {
     await service.addBlock(owner, HID, "101", "2026-12-24", "2026-12-24", "x");
     assert.deepEqual((await rooms().findOne({ ndid: "other" }))!.inMaintanance, []);

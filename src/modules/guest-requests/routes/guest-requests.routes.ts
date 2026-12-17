@@ -5,6 +5,8 @@ import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { GuestRequestsController } from "../controllers/guest-requests.controller.js";
 import {
   EmergenciesQueryDto,
+  FeedbackDto,
+  FeedbackQueryDto,
   GuestLoginDto,
   NewEmergencyDto,
   NewGuestRequestDto,
@@ -14,7 +16,7 @@ import {
 } from "../dtos/guest-requests.dto.js";
 
 const PASS = [{ name: "X-Guest-Pass", description: "the `pass` from POST /public/grm/login", required: true }];
-const SIGNED_OUT = { 401: "GUEST_SIGNED_OUT" };
+const SIGNED_OUT = { 401: "GUEST_SIGNED_OUT | GUEST_STAY_ENDED" };
 const STAFF = { 403: "PROPERTY_ACCESS_DENIED | PERMISSION_DENIED" };
 
 /**
@@ -32,18 +34,35 @@ export class GuestRequestsRoutes extends BaseRoutes {
     this.post(
       "/public/grm/login",
       {
-        summary: "Guest login with a room number or booking id",
+        summary: "Guest login for a stay: the booking id, or the room number with the booking's phone",
         description:
-          "Replaces HMSBackend /api/reservationid. The room must be one of this property's room numbers (rooms page), or the booking must be " +
-          "this property's and checked in today (from the day before check-in to the check-out day). Gives a `pass` to send as X-Guest-Pass: " +
-          "a day from a room number, to the end of check-out day from a booking.",
+          "Replaces HMSBackend /api/reservationid. Tied to a booking of this property: with the booking id, or with the room number of a stay in that room now " +
+          "and the phone number on that booking. Open from the check-in day (or once the hotel checks the guest in) until the hotel's check-out time " +
+          "(booking engine settings, 11:00 if not set) on the check-out day, India time. Gives a `pass` to send as X-Guest-Pass and `stay.endsAt`. " +
+          "Every guest call reads the booking again, so an extended stay goes on and a checked-out guest is signed out (GUEST_STAY_ENDED).",
         body: GuestLoginDto,
-        errors: { 403: "NOT_STAYING", 404: "PROPERTY_NOT_FOUND | ROOM_NOT_FOUND | BOOKING_NOT_FOUND" },
+        errors: {
+          403: "NOT_STAYING | STAY_ENDED | GUEST_NOT_ON_BOOKING",
+          404: "PROPERTY_NOT_FOUND | ROOM_NOT_FOUND | BOOKING_NOT_FOUND | NO_STAY_IN_ROOM",
+        },
       },
       loginLimit,
       c.login,
     );
-    this.get("/public/grm/me", { summary: "The logged-in guest", headers: PASS, errors: SIGNED_OUT }, guestLimit, c.me);
+    this.get("/public/grm/me", { summary: "The logged-in guest and their stay (`stay.endsAt`: when the site signs them out)", headers: PASS, errors: SIGNED_OUT }, guestLimit, c.me);
+    this.post(
+      "/public/grm/feedback",
+      {
+        summary: "The guest's feedback on the stay (1-5 and words)",
+        description: "During the stay and up to 3 days after check-out, with the same pass. One per booking: sending again replaces it. The hotel sees it on the dashboard.",
+        headers: PASS,
+        body: FeedbackDto,
+        response: { status: 201 },
+        errors: { 401: "GUEST_SIGNED_OUT", 422: "NO_BOOKING" },
+      },
+      guestLimit,
+      c.feedback,
+    );
     this.post(
       "/public/grm/requests",
       {
@@ -111,6 +130,17 @@ export class GuestRequestsRoutes extends BaseRoutes {
       },
       staff,
       c.emergencies,
+    );
+    this.get(
+      "/grm/feedback",
+      {
+        summary: "Guests' feedback at the end of their stays, newest first",
+        description: "`meta` has page, limit, total and the average rating (1-5).",
+        query: FeedbackQueryDto,
+        errors: STAFF,
+      },
+      staff,
+      c.feedbackList,
     );
   }
 }

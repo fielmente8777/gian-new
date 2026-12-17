@@ -13,7 +13,8 @@ import { KeysChangeBodyDto, KeysCodeBodyDto, KeysRevealBodyDto, SettingsBodyDto,
 export class EngineSettingsRoutes extends BaseRoutes {
   constructor(c: EngineSettingsController, auth: AuthenticateMiddleware) {
     super("/booking-engine", { tag: "Booking engine settings" });
-    const bookingEngine = auth.require("bookingEngine", { hid: (req: Request) => String((req.body as { hid?: unknown })?.hid ?? "") });
+    // the account owner always (some owners' scopes lack the key)
+    const bookingEngine = auth.require("bookingEngine", { hid: (req: Request) => String((req.body as { hid?: unknown })?.hid ?? ""), owner: true });
     this.get(
       "/settings",
       {

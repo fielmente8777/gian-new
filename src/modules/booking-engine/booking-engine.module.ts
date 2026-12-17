@@ -20,6 +20,9 @@ import { EngineStoreRepository, type EngineStore } from "./repositories/engine-s
 import { PaymentRepository, type PaymentStore } from "./repositories/payment.repository.js";
 import { HotelRepository, type HotelStore } from "./repositories/hotel.repository.js";
 import { EngineRoutes } from "./routes/engine.routes.js";
+import { CurrencyRoutes } from "./routes/currency.routes.js";
+import { CurrencyController } from "./controllers/currency.controller.js";
+import { CurrencyRatesService, type RateSource } from "./services/currency-rates.service.js";
 import { BookingInvoiceService } from "./services/booking-invoice.service.js";
 import { BookingService } from "./services/booking.service.js";
 import { EngineNotifier } from "./services/engine-notifier.js";
@@ -55,6 +58,8 @@ export interface BookingEngineModuleDeps {
     desk?: DeskStore;
     ledger?: PaymentsLedger;
     now?: () => Date;
+    /** where exchange rates come from (tests: a fake) */
+    rates?: RateSource;
   };
 }
 
@@ -76,6 +81,8 @@ export class BookingEngineModule implements AppModule {
   private readonly listingStore: ListingStore;
   /** the booking engine for other modules (the AI booking agent), same services as the public API */
   readonly port: BookingEnginePort;
+  /** what a stay costs at today's prices in whole rupees, for the Front desk re-pricing a moved or extended stay */
+  readonly stayPrice: (ndid: string, hid: string, checkIn: string, checkOut: string, booked: { slot: string; qty: number }[]) => Promise<{ principal: number; tax: number; total: number }>;
 
   constructor({ logger, mailer, supportEmail, roomDisplays, publicUrl, auth, testAccounts, overrides = {} }: BookingEngineModuleDeps) {
     const now = overrides.now ?? (() => new Date());
@@ -115,9 +122,11 @@ export class BookingEngineModule implements AppModule {
         return { filename, pdf };
       },
     };
+    this.stayPrice = (ndid, hid, checkIn, checkOut, booked) => stays.stayPrice(ndid, hid, checkIn, checkOut, booked);
     this.settings = new EngineSettingsService({ hotels, store: this.settingsStore, now });
     this.router = Router();
     this.router.use(new EngineRoutes(new EngineController(catalog, stays, bookings, guests)).router);
+    this.router.use(new CurrencyRoutes(new CurrencyController(new CurrencyRatesService(overrides.rates, now))).router);
     const keys = new PaymentKeysService({
       hotels,
       settings: this.settings,
@@ -135,6 +144,7 @@ export class BookingEngineModule implements AppModule {
         ledger: overrides.ledger ?? new RazorpayLedger(),
         now,
         audit: (event) => logger.info(event, "booking desk"),
+        nextRef: () => bookingStore.nextRef(now()),
       });
       this.router.use(new BookingDeskRoutes(new BookingDeskController(desk), auth).router);
     }

@@ -10,6 +10,11 @@ import "../types/auth.types.js";
 export interface RequireOptions {
   /** Property the permission is checked on, e.g. `(req) => req.params.hid`. */
   hid?: (req: Request) => string | undefined;
+  /**
+   * The account's owner (account admin) passes without the permission key, on any property they
+   * can open. For pages nexon never checked keys on: some owners' scopes lack the key.
+   */
+  owner?: boolean;
 }
 
 /**
@@ -24,7 +29,9 @@ export class AuthenticateMiddleware {
   require(permission?: string, options: RequireOptions = {}): RequestHandler {
     const handler: RequestHandler = async (req, _res, next) => {
       const context = await this.authenticate(req);
-      if (permission && !context.can(permission, options.hid?.(req))) throw new PermissionDeniedError(permission);
+      const hid = options.hid?.(req);
+      const ownerPasses = options.owner === true && context.isAdmin && (hid === undefined || context.canOpenProperty(hid));
+      if (permission && !ownerPasses && !context.can(permission, hid)) throw new PermissionDeniedError(permission);
       req.auth = context;
       next();
     };

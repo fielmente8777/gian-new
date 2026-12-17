@@ -45,7 +45,7 @@ describe("GRM repository on nexon data", { skip }, () => {
       { ndid: "b", hId: "1", roomType: "1", roomName: "Other", roomNumbers: ["301"] },
     ]);
     await col("Bookings").insertMany([
-      { ndid: "a", hId: "1", bookingId: "B123456789", checkIn: "2026-12-17", checkOut: "2026-12-19", roomNumbers: ["101"], payment: { Status: "SUCCESS" }, Bookings: [{ RoomName: "Deluxe", RoomType: "1", Qty: 0 }, { RoomName: "Garden Suite", RoomType: "2", Qty: 1 }] },
+      { ndid: "a", hId: "1", bookingId: "B123456789", checkIn: "2026-12-17", checkOut: "2026-12-19", roomNumbers: ["101"], guestInfo: { guestName: "Asha", Phone: "+91 98765 43210" }, payment: { Status: "SUCCESS" }, Bookings: [{ RoomName: "Deluxe", RoomType: "1", Qty: 0 }, { RoomName: "Garden Suite", RoomType: "2", Qty: 1 }] },
       { ndid: "a", hId: "1", bookingId: "B111111111", checkIn: "2026-12-17", checkOut: "2026-12-19", payment: { Status: "Cancelled" }, Bookings: [] },
       { ndid: "a", hId: "1", bookingId: "B222222222", checkIn: "2026-12-17", checkOut: "2026-12-19", payment: { Status: "PENDING" }, engine: { status: "cancelled" } },
     ]);
@@ -70,11 +70,45 @@ describe("GRM repository on nexon data", { skip }, () => {
 
   it("reads a booking's stay, room and cancellation", async () => {
     assert.deepEqual(await repo.findBooking("a", "1", "B123456789"), {
-      bookingId: "B123456789", checkIn: "2026-12-17", checkOut: "2026-12-19", cancelled: false, roomNumbers: ["101"], roomType: "Garden Suite",
+      bookingId: "B123456789", checkIn: "2026-12-17", checkOut: "2026-12-19", cancelled: false, checkedIn: false, checkedOut: false,
+      roomNumbers: ["101"], roomType: "Garden Suite", guestName: "Asha", phone: "+91 98765 43210",
     });
     assert.equal((await repo.findBooking("a", "1", "B111111111"))?.cancelled, true);
     assert.equal((await repo.findBooking("a", "1", "B222222222"))?.cancelled, true);
     assert.equal(await repo.findBooking("a", "2", "B123456789"), null);
+  });
+
+  it("finds the stays in a room on a day, without cancelled ones, room numbers stored as numbers too", async () => {
+    await col("Bookings").insertMany([
+      { ndid: "a", hId: "1", bookingId: "B333333333", checkIn: "2026-12-20", checkOut: "2026-12-22", roomNumbers: [205], isCheckedIn: true, payment: { Status: "SUCCESS" } },
+      { ndid: "a", hId: "1", bookingId: "B444444444", checkIn: "2026-12-20", checkOut: "2026-12-22", roomNumbers: ["205"], payment: { Status: "Cancelled" } },
+    ]);
+    const stays = await repo.staysInRoom("a", "1", "205", "2026-12-21");
+    assert.deepEqual(stays.map((b) => [b.bookingId, b.checkedIn]), [["B333333333", true]]);
+    assert.equal((await repo.staysInRoom("a", "1", "205", "2026-12-23")).length, 0);
+    assert.deepEqual((await repo.staysInRoom("a", "1", "101", "2026-12-19")).map((b) => b.bookingId), ["B123456789"]);
+  });
+
+  it("reads the hotel's checkout time from the engine settings", async () => {
+    await col("booking_engine_settings").insertOne({ ndid: "a", hid: "1", settings: { checkOutTime: "12:00" } });
+    assert.equal(await repo.checkOutTime("a", "1"), "12:00");
+    assert.equal(await repo.checkOutTime("a", "2"), null);
+  });
+
+  it("keeps one feedback per booking and averages the ratings", async () => {
+    const fb = (bookingId: string, rating: number, at: string) => ({
+      ndid: "a", hid: "1", bookingId, roomNumber: "101", guestName: "Asha", guestPhoneNumber: "900", rating, comment: "", suggestion: "",
+      createdAt: new Date(at), updatedAt: new Date(at),
+    });
+    await repo.saveFeedback(fb("B1", 2, "2026-12-17T04:00:00Z"));
+    await repo.saveFeedback(fb("B1", 5, "2026-12-17T05:00:00Z"));
+    await repo.saveFeedback(fb("B2", 4, "2026-12-17T06:00:00Z"));
+    await repo.saveFeedback({ ...fb("B3", 1, "2026-12-17T07:00:00Z"), hid: "2" });
+    const list = await repo.feedback("a", "1", 0, 10);
+    assert.equal(list.total, 2);
+    assert.equal(list.average, 4.5);
+    assert.deepEqual(list.items.map((f) => [f.bookingId, f.rating]), [["B2", 4], ["B1", 5]]);
+    assert.equal(list.items[1]?.createdAt.toISOString(), "2026-12-17T04:00:00.000Z");
   });
 
   it("lists, counts and updates requests of one property only", async () => {

@@ -113,3 +113,54 @@ export class PaymentsQueryDto extends BaseDto {
 export class PaymentParamsDto extends BaseDto {
   static override readonly schema = z.object({ id: z.string().regex(/^(pay|order)_[A-Za-z0-9]{6,40}$/, "Use a Razorpay payment (pay_…) or order (order_…) id") });
 }
+
+const money = z.number().min(0).max(100_000_000);
+const text = (max: number) => z.string().trim().max(max).default("");
+
+/** A booking the hotel records itself (Reservation desk "New booking", a lead's "Convert to booking"). */
+export class CreateBookingBodyDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      hid,
+      guest: z
+        .object({
+          name: z.string().trim().min(1, "Give the guest's name").max(120),
+          phone: text(30),
+          email: z.union([z.literal(""), z.string().trim().email("Use a valid email").max(160)]).default(""),
+          address: text(400),
+          city: text(80),
+          country: text(80),
+        })
+        .strict(),
+      checkIn: date,
+      checkOut: date.meta({ description: "the morning the guest leaves" }),
+      adults: z.number().int().min(1).max(100),
+      children: z.number().int().min(0).max(100).default(0),
+      room: z
+        .object({ slot, qty: z.number().int().min(1).max(50) })
+        .strict()
+        .nullable()
+        .default(null)
+        .meta({ description: "the booked room type; null = no room yet (hotels without rooms set up)" }),
+      price: z
+        .object({ principal: money, tax: money, total: money.nullable(), discount: money.default(0) })
+        .strict()
+        .meta({ description: "whole rupees; total null = not priced yet" }),
+      payment: z
+        .object({
+          status: z.enum(["PENDING", "PAY_AT_HOTEL", "ADVANCED", "SUCCESS"]),
+          mode: text(40),
+          amountPaid: money.default(0).meta({ description: "received so far (whole rupees)" }),
+        })
+        .strict(),
+      specialRequest: text(2000),
+      createdVia: z.enum(["lead", "reservation_desk"]),
+      createdByName: text(120),
+      leadId: z.string().regex(/^[a-f0-9]{24}$/i).optional().meta({ description: "the lead it is for (ContactUs _id)" }),
+      guestId: z.string().trim().max(80).optional().meta({ description: "or nexon's guest_id of that lead" }),
+    })
+    .strict()
+    .refine((b) => b.checkIn < b.checkOut, "The check-out must be after the check-in")
+    .refine((b) => b.payment.status !== "ADVANCED" || b.payment.amountPaid > 0, "Enter the advance received");
+}
+export type CreateBookingBody = z.infer<typeof CreateBookingBodyDto.schema>;
