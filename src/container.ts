@@ -3,7 +3,7 @@ import { AppUsageClient } from "./integrations/google-analytics/app-usage.client
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AiCreditsModule, InsufficientCreditsError } from "./modules/ai-credits/index.js";
-import { AuthModule, PasswordService } from "./modules/auth/index.js";
+import { AuthModule, PasswordService, ServiceTokenMiddleware } from "./modules/auth/index.js";
 import { BillingModule } from "./modules/billing/index.js";
 import { HealthModule } from "./modules/health/index.js";
 import { ClientArchiveModule } from "./modules/client-archive/index.js";
@@ -312,6 +312,7 @@ export class Container {
       config: config.googleAnalytics,
       logger: this.logger,
       auth: auth.authenticate,
+      service: new ServiceTokenMiddleware(config.gianInternal.GIAN_INTERNAL_TOKEN),
       publicUrl: config.app.PUBLIC_URL,
       corsOrigins: config.app.CORS_ORIGINS,
       hotel: async (ndid) => {

@@ -307,3 +307,39 @@ describe("MetaConnectService (sign-in here)", () => {
     assert.match(await service.callback({ code: "c", state: `${state}x` }), /^https:\/\/dashboard\.test\/\?meta=expired$/);
   });
 });
+
+describe("OTPless connect (was nexon /otp/connect)", () => {
+  const make = async () => {
+    const { IntegrationsService } = await import("../services/integrations.service.js");
+    const records = new InMemoryIntegrationRecords();
+    const service = new IntegrationsService(
+      {} as never,
+      {} as never,
+      records,
+      async () => ["h1", "h2"],
+      null,
+      null,
+      { whatsappDisconnect: false, exotelKeys: false, metaSignIn: false, metaUnsubscribe: false },
+    );
+    return { service, records };
+  };
+  const auth = (isAdmin: boolean) => ({ ndid: "hotel", email: "o@h.test", isAdmin, canOpenProperty: () => true }) as never;
+
+  it("saves the keys for the account and answers no secret", async () => {
+    const { service, records } = await make();
+    const out = await service.hotelConnectOtpLess(auth(true), { clientId: "cid", clientSecret: "sec" }, "h2");
+    assert.deepEqual(out, { app: "otpless", connected: true, hid: "h2" });
+    assert.deepEqual(records.otpLess.get("hotel"), { clientId: "cid", clientSecret: "sec" });
+    assert.equal(JSON.stringify(out).includes("sec"), false);
+  });
+
+  it("is for the owner or an admin only", async () => {
+    const { service } = await make();
+    await assert.rejects(service.hotelConnectOtpLess(auth(false), { clientId: "c", clientSecret: "s" }), /owner or an admin/);
+  });
+
+  it("refuses a property outside the account", async () => {
+    const { service } = await make();
+    await assert.rejects(service.hotelConnectOtpLess(auth(true), { clientId: "c", clientSecret: "s" }, "x9"), /not found/);
+  });
+});

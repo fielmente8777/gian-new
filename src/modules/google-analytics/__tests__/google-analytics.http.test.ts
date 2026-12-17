@@ -10,7 +10,10 @@ import type { GoogleReports, ReportRow, ReportSpec } from "../../../integrations
 import { EventBus } from "../../../shared/events/event-bus.js";
 import { AuthModule } from "../../auth/index.js";
 import { FakeGoogle, InMemoryCredentials, InMemoryRefreshTokens, InMemoryUsers, testConfig } from "../../auth/__tests__/fakes.js";
+import { ServiceTokenMiddleware } from "../../auth/index.js";
 import { LegacyTokenService } from "../../auth/services/legacy-token.service.js";
+
+const SERVICE_SECRET = "s".repeat(40);
 import { GoogleAnalyticsModule } from "../google-analytics.module.js";
 import { eventKind } from "../services/analytics-reports.js";
 import { ReportCache } from "../services/report-cache.js";
@@ -136,6 +139,7 @@ describe("/api/v1/google (Google Analytics and Search Console)", () => {
       config: { GOOGLE_ANALYTICS_DASHBOARD_URL: "https://dashboard.example" } as never,
       logger,
       auth: auth.authenticate,
+      service: new ServiceTokenMiddleware(SERVICE_SECRET),
       publicUrl: "http://api.test",
       corsOrigins: config.app.CORS_ORIGINS,
       hotel: async (ndid) =>
@@ -196,6 +200,22 @@ describe("/api/v1/google (Google Analytics and Search Console)", () => {
     await listen(true);
   });
   after(stop);
+
+  it("gian reads a property's numbers with the shared secret, only inside the account it names", async () => {
+    const internal = (path: string, headers: Record<string, string>) =>
+      fetch(`${base.replace("/api/v1/google", "/api/v1/internal/google")}${path}`, { headers: { connection: "close", ...headers } });
+    const good = { "x-internal-token": SERVICE_SECRET, "x-account-ndid": "lake" };
+    const res = await internal("/analytics/overview?hid=11111111&startDate=2026-12-01&endDate=2026-12-10", good);
+    assert.equal(res.status, 200);
+    assert.equal((await json(res)).data.activePropertyId, "100");
+    assert.equal((await internal("/analytics/geo?hid=11111111", good)).status, 200);
+    // wrong secret, no account, or a hid of another account
+    assert.equal((await internal("/analytics/overview?hid=11111111", { ...good, "x-internal-token": "nope" })).status, 401);
+    assert.equal((await internal("/analytics/overview?hid=11111111", { "x-internal-token": SERVICE_SECRET })).status, 401);
+    assert.equal((await internal("/analytics/overview?hid=22222222", good)).status, 403);
+    // a user's login does not open these
+    assert.equal((await internal("/analytics/overview?hid=11111111", { authorization: `Bearer ${await legacy.sign("owner@lake.test")}` })).status, 401);
+  });
 
   it("a signed-in person sees their own property's numbers", async () => {
     const res = await call("GET", "/analytics/overview?hid=11111111&startDate=2026-12-01&endDate=2026-12-10");

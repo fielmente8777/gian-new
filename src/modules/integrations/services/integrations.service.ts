@@ -14,6 +14,7 @@ import type {
   IntegrationCapabilities,
   IntegrationRecordsStore,
   IntegrationsPort,
+  OtpLessKeys,
   PropertyIntegrations,
   PropertyRef,
 } from "../types/integrations.types.js";
@@ -55,6 +56,14 @@ export class IntegrationsService implements IntegrationsPort {
     if (!auth.isAdmin) throw new IntegrationsOwnerOnlyError();
     const property = await this.property(auth, hid);
     return this.disconnects.disconnect(property, app, { source: "dashboard", email: auth.email });
+  }
+
+  /** Saves the property's OTPless keys (what nexon's POST /otp/connect did). Never answers the secret back. */
+  async hotelConnectOtpLess(auth: AuthContext, keys: OtpLessKeys, hid?: string): Promise<{ app: "otpless"; connected: true; hid: string }> {
+    if (!auth.isAdmin) throw new IntegrationsOwnerOnlyError();
+    const property = await this.property(auth, hid);
+    await this.records.saveOtpLessKeys(property, keys);
+    return { app: "otpless", connected: true, hid: property.hid };
   }
 
   async hotelMetaStart(auth: AuthContext, hid?: string): Promise<{ url: string }> {

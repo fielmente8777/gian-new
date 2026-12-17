@@ -61,6 +61,12 @@ Meta's OAuth redirect and webhook point at gian. This module has both, dormant:
 `PUT /api/v1/admin/clients/:ndid/integrations/exotel` encrypts with gian's exact AES-256-CBC format.
 `EXOTEL_ENCRYPTION_SECRET` must equal gian's `ENCRYPTION_SECRET`, or gian can't place calls.
 
+## OTPless keys
+
+`POST /api/v1/integrations/otpless { hid?, clientId, clientSecret }` (owner/admin) replaces nexon's `POST /otp/connect`.
+Keys stay in nexon's `OTPLess` record (`{ ndid, client_id, client_secret, status }`, one per account) and the property's
+`integrations.optless` flag (nexon's spelling) is turned on. The secret is never sent back.
+
 ## Owns
 
 No collection. Writes only the fields gian's and nexon's own connect/disconnect code writes.

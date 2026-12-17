@@ -142,6 +142,11 @@ export interface IntegrationRecordsStore {
   /** turns gian's Exotel flag on for the property (creating its row, as gian's connect does) */
   setExotelOn(property: PropertyRef): Promise<void>;
   saveExotelKeys(ndid: string, encrypted: Record<"apiKey" | "authToken" | "accountSID" | "subDomain" | "virtualNumber", string>): Promise<void>;
+  /**
+   * OTPless keys, in nexon's `OTPLess` shape ({ ndid, client_id, client_secret, status }), one per account,
+   * and the property's `integrations.optless` flag on (nexon's spelling).
+   */
+  saveOtpLessKeys(property: PropertyRef, keys: OtpLessKeys): Promise<void>;
   disconnectGmail(property: PropertyRef): Promise<boolean>;
   deleteGoogleAnalytics(hid: string): Promise<boolean>;
   // WhatsApp, the same claim and cleanup gian's whatsappDisconnect makes
@@ -150,6 +155,12 @@ export interface IntegrationRecordsStore {
   markWhatsAppDisconnected(account: WhatsAppAccountRow, info: { source: string; by: string | null }): Promise<void>;
   /** another connected account of ours uses this number / WABA */
   whatsAppShared(accountId: string, field: "phone" | "waba", value: string): Promise<boolean>;
+}
+
+/** The client id and secret from the hotel's OTPless dashboard. */
+export interface OtpLessKeys {
+  clientId: string;
+  clientSecret: string;
 }
 
 /** Who asked for a disconnect: kept on the records gian keeps. */
