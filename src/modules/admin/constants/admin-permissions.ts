@@ -8,6 +8,8 @@ export const ADMIN_BASE_PERMISSIONS = [
   "clients.edit",
   "subscriptions.view",
   "credits.view",
+  // how the mobile app is used: counts only, no person or hotel
+  "app_usage.view",
   // the Trade Directory: import and edit partners, approve client access, see and stop outreach
   // (every admin, not only super admins: owner's decision 2026-11-26)
   "trade_directory.manage",
@@ -36,6 +38,8 @@ export const ADMIN_ADVANCED_PERMISSIONS = [
   "clients.integrations",
   // gian's paid "Check mailboxes" (Amazon, US$0.01 an address): on / off and daily limits
   "email_checks.manage",
+  // the mobile app's pictures and icons: every phone shows a change at once
+  "app_assets.manage",
 ] as const;
 
 export const ADMIN_SUPER_PERMISSIONS = ["team.manage", "audit.view", "clients.delete"] as const;
