@@ -14,6 +14,7 @@ import { EnquiriesService } from "./services/enquiries.service.js";
 import { GianLeadNotifier } from "./services/gian-lead-notifier.js";
 import { JobApplicationMailer } from "./services/job-application.mailer.js";
 import { LeadToolsService } from "./services/lead-tools.service.js";
+import { LeadWebhooksService } from "./services/lead-webhooks.service.js";
 import { PublicCareersService } from "./services/public-careers.service.js";
 import { PublicLeadsService } from "./services/public-leads.service.js";
 import type { ApplicationNotifier, LeadNotifier, LeadsStore } from "./types/leads.types.js";
@@ -46,6 +47,7 @@ export class LeadsModule implements AppModule {
       new ContactsService(store, overrides.now),
       new PublicLeadsService(store, enquiries, notifier, logger, overrides.now),
       new PublicCareersService(store, overrides.applicationNotifier ?? new JobApplicationMailer(mailer), logger, overrides.now),
+      new LeadWebhooksService(store, enquiries),
     );
     // a person saving things by hand; plenty, but stops a runaway script
     const writeLimit = RateLimiter.create({ windowMs: 60_000, limit: 60 });

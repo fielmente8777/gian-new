@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
+import { GRM_SERVICES } from "../domain/service-catalog.js";
 import { REQUEST_STATUSES } from "../types/guest-requests.types.js";
 
 const id = (description: string, max = 32) => z.string().trim().min(1).max(max).meta({ description });
@@ -80,4 +81,24 @@ export class FeedbackQueryDto extends BaseDto {
     page: z.coerce.number().int().min(1).max(10_000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),
   });
+}
+
+export class SetupQueryDto extends BaseDto {
+  static override readonly schema = z.object({ hid });
+}
+
+const switchable = GRM_SERVICES.filter((s) => !s.fixed).map((s) => s.key) as [string, ...string[]];
+
+export class SetupChangesDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      hid,
+      services: z.partialRecord(z.enum(switchable), z.boolean()).optional().meta({ description: "service key -> offered; keys not sent stay as they are" }),
+      wifi: z
+        .object({ name: z.string().trim().max(64).default(""), password: z.string().trim().max(64).default("") })
+        .strict()
+        .optional()
+        .meta({ description: "shown to logged-in guests when Wi-Fi is offered" }),
+    })
+    .strict();
 }

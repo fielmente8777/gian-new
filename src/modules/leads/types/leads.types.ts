@@ -38,6 +38,10 @@ export interface LeadsStore {
   enquiryByGuestId(guestId: string): Promise<Doc | null>;
   updateEnquiryByGuestId(guestId: string, set: Doc): Promise<boolean>;
   updateContactByGuestId(guestId: string, set: Doc): Promise<void>;
+  /** the account already has a lead with this phone or email (form webhooks mark repeats "Duplicate") */
+  enquiryExists(ndid: string, who: { phone: string | null; email: string | null }): Promise<boolean>;
+  /** google_ads_links: the property a Google Ads lead key ("gak_…") belongs to */
+  googleLeadLink(leadKey: string): Promise<{ ndid: string; hid: string | null } | null>;
 
   insertContact(doc: Doc): Promise<string>;
   updateContact(ndid: string, id: string, set: Doc): Promise<boolean>;

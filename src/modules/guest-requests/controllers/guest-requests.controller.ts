@@ -4,6 +4,7 @@ import { ForbiddenError } from "../../../shared/errors/http-errors.js";
 import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
 import type { GuestLogin, GuestRequestsService, NewEmergency, NewFeedback, NewRequest } from "../services/guest-requests.service.js";
+import type { GrmSetupChanges, GrmSetupService } from "../services/grm-setup.service.js";
 import type { RequestStatus } from "../types/guest-requests.types.js";
 
 /** team permission keys for GRM (team-access "Guest requests (GRM)" grants both) */
@@ -17,7 +18,10 @@ export const GUEST_PASS_HEADER = "x-guest-pass";
  * GRM access to the property). HTTP only.
  */
 export class GuestRequestsController extends BaseController {
-  constructor(private readonly grm: GuestRequestsService) {
+  constructor(
+    private readonly grm: GuestRequestsService,
+    private readonly setup: GrmSetupService,
+  ) {
     super();
   }
 
@@ -64,6 +68,12 @@ export class GuestRequestsController extends BaseController {
     this.created(res, await this.grm.emergency(await this.guest(req), req.body as NewEmergency));
   }
 
+  /** what this hotel's site offers the logged-in guest */
+  async guestServices(req: Request, res: Response): Promise<void> {
+    const g = await this.guest(req);
+    this.ok(res, await this.setup.forGuest(g.ndid, g.hid));
+  }
+
   async feedback(req: Request, res: Response): Promise<void> {
     const doc = await this.grm.feedback(req.get(GUEST_PASS_HEADER), req.body as NewFeedback);
     this.created(res, { rating: doc.rating, bookingId: doc.bookingId });
@@ -96,5 +106,17 @@ export class GuestRequestsController extends BaseController {
     const ctx = GuestRequestsController.staff(req, hid);
     const { items, ...meta } = await this.grm.feedbackList(ctx.ndid, hid, { page, limit });
     this.ok(res, items, meta);
+  }
+
+  async setupView(req: Request, res: Response): Promise<void> {
+    const { hid } = req.validated?.query as { hid: string };
+    const ctx = GuestRequestsController.staff(req, hid);
+    this.ok(res, await this.setup.view(ctx.ndid, hid));
+  }
+
+  async saveSetup(req: Request, res: Response): Promise<void> {
+    const { hid, ...changes } = req.body as { hid: string } & GrmSetupChanges;
+    const ctx = GuestRequestsController.staff(req, hid);
+    this.ok(res, await this.setup.save(ctx.ndid, hid, changes, ctx.email || ctx.userId));
   }
 }

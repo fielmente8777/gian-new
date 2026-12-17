@@ -7,6 +7,7 @@ import type {
   FoundRoom,
   GrmPropertySummary,
   GuestRequestDoc,
+  GrmSetupDoc,
   GuestRequestsStore,
   RequestFilter,
   RequestStatus,
@@ -198,7 +199,16 @@ export class GuestRequestsRepository implements GuestRequestsStore {
   }
 
   /** made on start: the lists the dashboard and the guest site read */
+  async setup(ndid: string, hid: string): Promise<GrmSetupDoc | null> {
+    return (await this.col("grm_settings").findOne({ ndid, hid }, HIDE)) as GrmSetupDoc | null;
+  }
+
+  async saveSetup(doc: GrmSetupDoc): Promise<void> {
+    await this.col("grm_settings").updateOne({ ndid: doc.ndid, hid: doc.hid }, { $set: doc }, { upsert: true });
+  }
+
   async ensureIndexes(): Promise<void> {
+    await this.col("grm_settings").createIndex({ ndid: 1, hid: 1 }, { unique: true });
     await this.col("requests").createIndex({ ndid: 1, hid: 1, createdAt: -1 });
     await this.col("requests").createIndex({ ndid: 1, hid: 1, guestPhoneNumber: 1 });
     await this.col("locationshareds").createIndex({ ndid: 1, hid: 1, createdAt: -1 });

@@ -15,6 +15,7 @@ import type {
   EmergencyDoc,
   FeedbackDoc,
   FoundBooking,
+  GrmSetupDoc,
   GuestRequestDoc,
   GuestRequestsStore,
   RequestFilter,
@@ -101,6 +102,13 @@ class MemoryGrm implements GuestRequestsStore {
   }
   async summary() {
     return [];
+  }
+  setups: GrmSetupDoc[] = [];
+  async setup(ndid: string, hid: string) {
+    return this.setups.find((d) => d.ndid === ndid && d.hid === hid) ?? null;
+  }
+  async saveSetup(doc: GrmSetupDoc) {
+    this.setups = [...this.setups.filter((d) => !(d.ndid === doc.ndid && d.hid === doc.hid)), { ...doc }];
   }
   async lastEmergency(ndid: string, hid: string, phone: string) {
     return this.alerts.filter((a) => a.ndid === ndid && a.hid === hid && a.guestPhoneNumber === phone).at(-1)?.createdAt ?? null;
@@ -331,6 +339,45 @@ describe("GRM over HTTP", () => {
       const list = await send("GET", "/grm/emergencies?hid=11111111", { who: "desk" });
       assert.equal(list.body.data.length, 2);
       assert.equal(list.body.data[0].request, "Smoke in corridor");
+    });
+  });
+
+  describe("configuration: which services the guest site offers", () => {
+    it("everything is on until the hotel changes it; emergency stays on; Wi-Fi only for logged-in guests", async () => {
+      const pass = (await login("B123456789")).body.data.pass;
+      const before = await send("GET", "/public/grm/services", { pass });
+      assert.equal(before.status, 200);
+      assert.ok(before.body.data.services.includes("towels"));
+      assert.equal(before.body.data.wifi, null);
+      assert.equal((await send("GET", "/public/grm/services")).status, 401);
+
+      const view = await send("GET", "/grm/setup?hid=11111111", { who: "owner" });
+      assert.equal(view.status, 200);
+      assert.ok(view.body.data.services.every((s: { on: boolean }) => s.on));
+      assert.equal(view.body.data.services.find((s: { key: string }) => s.key === "emergency").fixed, true);
+
+      const saved = await send("PUT", "/grm/setup", { who: "desk", body: { hid: "11111111", services: { towels: false, plumbing: false }, wifi: { name: "Lake-Guest", password: "lake2026" } } });
+      assert.equal(saved.status, 200);
+      assert.equal(saved.body.data.services.find((s: { key: string }) => s.key === "towels").on, false);
+      assert.equal(saved.body.data.wifi.name, "Lake-Guest");
+
+      const after = await send("GET", "/public/grm/services", { pass });
+      assert.ok(!after.body.data.services.includes("towels"));
+      assert.ok(!after.body.data.services.includes("plumbing"));
+      assert.ok(after.body.data.services.includes("emergency"));
+      assert.deepEqual(after.body.data.wifi, { name: "Lake-Guest", password: "lake2026" });
+
+      // only the services sent change; emergency can't be switched off
+      await send("PUT", "/grm/setup", { who: "owner", body: { hid: "11111111", services: { wifi: false } } });
+      const later = await send("GET", "/public/grm/services", { pass });
+      assert.ok(!later.body.data.services.includes("towels"));
+      assert.equal(later.body.data.wifi, null);
+      assert.equal((await send("PUT", "/grm/setup", { who: "owner", body: { hid: "11111111", services: { emergency: false } } })).status, 400);
+    });
+
+    it("needs GRM access to the property", async () => {
+      assert.equal((await send("GET", "/grm/setup?hid=11111111", { who: "web" })).body.error.code, "PERMISSION_DENIED");
+      assert.equal((await send("PUT", "/grm/setup", { who: "web", body: { hid: "11111111", services: { towels: true } } })).status, 403);
     });
   });
 });

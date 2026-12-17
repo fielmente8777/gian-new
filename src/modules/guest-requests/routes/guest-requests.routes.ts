@@ -12,6 +12,8 @@ import {
   NewGuestRequestDto,
   RequestIdParamsDto,
   SetStatusDto,
+  SetupChangesDto,
+  SetupQueryDto,
   StaffRequestsQueryDto,
 } from "../dtos/guest-requests.dto.js";
 
@@ -50,6 +52,17 @@ export class GuestRequestsRoutes extends BaseRoutes {
       c.login,
     );
     this.get("/public/grm/me", { summary: "The logged-in guest and their stay (`stay.endsAt`: when the site signs them out)", headers: PASS, errors: SIGNED_OUT }, guestLimit, c.me);
+    this.get(
+      "/public/grm/services",
+      {
+        summary: "What this hotel's guest site offers: the service keys to show, in order, and its Wi-Fi details",
+        description: "Set by the hotel in the dashboard (GRM → Configuration). Nothing set: every service. `wifi` is null unless Wi-Fi is offered and filled in.",
+        headers: PASS,
+        errors: SIGNED_OUT,
+      },
+      guestLimit,
+      c.guestServices,
+    );
     this.post(
       "/public/grm/feedback",
       {
@@ -141,6 +154,27 @@ export class GuestRequestsRoutes extends BaseRoutes {
       },
       staff,
       c.feedbackList,
+    );
+     this.get(
+      "/grm/setup",
+      {
+        summary: "The guest site's configuration: every service with its on/off switch, and the Wi-Fi details",
+        query: SetupQueryDto,
+        errors: STAFF,
+      },
+      staff,
+      c.setupView,
+    );
+    this.put(
+      "/grm/setup",
+      {
+        summary: "Change which services the guest site offers, and its Wi-Fi details",
+        description: "Only the services sent change. Emergency is always on.",
+        body: SetupChangesDto,
+        errors: STAFF,
+      },
+      staff,
+      c.saveSetup,
     );
   }
 }
