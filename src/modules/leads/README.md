@@ -26,6 +26,16 @@ Public routes (no sign-in, any website may call them, rate-limited per visitor a
 | `POST /api/v1/public/leads` | `/eazotel/addcontacts` (site contact forms, lead forms, the widget) |
 | `PATCH /api/v1/public/leads/:guestId` | `/eazotel/edit-lead` (the widget after each answer) |
 | `POST /api/v1/public/careers` | `/career/create` (site careers forms; saved in `Careers`, the hotel is emailed, same person + same job refused with 409 `APPLICATION_EXISTS`) |
+| `POST /api/v1/public/lead-webhooks/google` | gian `/api/v1/lead-webhook/create` (Google Ads lead forms; key = ndid or a `gak_…` key from `google_ads_links`) |
+| `POST /api/v1/public/lead-webhooks/wordpress/:ndid?hid=` | gian `/lead-webhook/wordpress/:ndid/create` (Elementor JSON or form post, or plain label: value pairs) |
+| `POST /api/v1/public/lead-webhooks/webflow/:ndid?hid=` | gian `/lead-webhook/webflow/:ndid/create` (Webflow form submissions) |
+
+Lead webhooks (`services/lead-webhooks.service.ts`): saved through `EnquiriesService.record` like a site
+lead and handed to gian's auto-reply endpoint (gian picks the Google alert settings and the Google
+auto-reply for `google_ads`). WordPress / Webflow leads whose phone or email the account already has are
+`status: "Duplicate"` (gian checked every account; this checks the one account). gian's old webhooks stay
+on until the dashboard's Lead webhooks card stops showing them (`SHOW_OLD_ENDPOINTS`). Webflow signatures
+are not checked (gian had that check switched off too).
 
 A public lead names its account by `ndid` (+ `hid`, else the first property) or by the website's
 `domain`, as sites always sent. It is handed to gian once: when it is made with a name and a

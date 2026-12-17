@@ -11,6 +11,7 @@ import { GuestRequestsController } from "./controllers/guest-requests.controller
 import { GuestPass } from "./domain/guest-pass.js";
 import { GuestRequestsRepository } from "./repositories/guest-requests.repository.js";
 import { GuestRequestsRoutes } from "./routes/guest-requests.routes.js";
+import { GrmSetupService } from "./services/grm-setup.service.js";
 import { GuestRequestsService } from "./services/guest-requests.service.js";
 import type { GuestRequestsPort, GuestRequestsStore } from "./types/guest-requests.types.js";
 
@@ -45,7 +46,7 @@ export class GuestRequestsModule implements AppModule {
     // per address: a hotel's guests often share its Wi-Fi address, so generous, but stops guessing room numbers
     const loginLimit = RateLimiter.create({ windowMs: 60_000, limit: 30 });
     const guestLimit = RateLimiter.create({ windowMs: 60_000, limit: 120 });
-    this.router = new GuestRequestsRoutes(new GuestRequestsController(service), auth, loginLimit, guestLimit).router;
+    this.router = new GuestRequestsRoutes(new GuestRequestsController(service, new GrmSetupService(this.store, overrides.now)), auth, loginLimit, guestLimit).router;
   }
 
   async init(): Promise<void> {

@@ -10,6 +10,7 @@ import {
   docSchema,
   EazbotDto,
   FormIdParamsDto,
+  GoogleLeadDto,
   GuestIdParamsDto,
   HidQueryDto,
   IdParamsDto,
@@ -23,6 +24,9 @@ import {
   PublicLeadChangesDto,
   PublicLeadDto,
   ServiceRequestDto,
+  WebhookAccountParamsDto,
+  WebhookFormDto,
+  WebhookHidQueryDto,
 } from "../dtos/leads.dto.js";
 
 const READ = { 403: "PROPERTY_ACCESS_DENIED" };
@@ -297,6 +301,57 @@ export class LeadsRoutes extends BaseRoutes {
       },
       publicWriteLimit,
       c.publicApply,
+    );
+ 
+    // ---- public: lead webhooks of other platforms (no sign-in; the key or link names the account) ----
+    const saved = { schema: z.object({ id: z.string() }) };
+    this.post(
+      "/public/lead-webhooks/google",
+      {
+        summary: "Google Ads lead form webhook",
+        description:
+          "Replaces gian /api/v1/lead-webhook/create. In Google Ads → the lead form → Webhook: this link, and as Key the " +
+          "Eazotel account id (ndid) or the gak_… key of a linked Google Ads account. Saved as a google_ads lead and handed " +
+          "to gian for the auto-reply and the hotel's alerts.",
+        body: GoogleLeadDto,
+        response: saved,
+        errors: { 404: "LEAD_ACCOUNT_NOT_FOUND" },
+      },
+      publicWriteLimit,
+      c.googleLead,
+    );
+    this.post(
+      "/public/lead-webhooks/wordpress/:ndid",
+      {
+        summary: "WordPress form webhook (Elementor Pro, Contact Form 7, WPForms webhook add-ons)",
+        description:
+          "Replaces gian /api/v1/lead-webhook/wordpress/:ndid/create. JSON or a form post; Elementor's advanced data " +
+          "(fields[id][title|value]) or plain label: value pairs. Name, email and phone are found by their labels; every " +
+          "other answer is kept in other_details. A phone or email the account has had before marks it Duplicate.",
+        params: WebhookAccountParamsDto,
+        query: WebhookHidQueryDto,
+        body: WebhookFormDto,
+        response: saved,
+        errors: { 404: "LEAD_ACCOUNT_NOT_FOUND" },
+      },
+      publicWriteLimit,
+      c.wordpressLead,
+    );
+    this.post(
+      "/public/lead-webhooks/webflow/:ndid",
+      {
+        summary: "Webflow form submission webhook",
+        description:
+          "Replaces gian /api/v1/lead-webhook/webflow/:ndid/create. Webflow → Site settings → Apps & integrations → " +
+          "Webhooks → Form submission, with this link. ?hid= picks the property (else the first).",
+        params: WebhookAccountParamsDto,
+        query: WebhookHidQueryDto,
+        body: WebhookFormDto,
+        response: saved,
+        errors: { 404: "LEAD_ACCOUNT_NOT_FOUND" },
+      },
+      publicWriteLimit,
+      c.webflowLead,
     );
   }
 }

@@ -6,8 +6,9 @@ import type { ContactsService, ContactInput } from "../services/contacts.service
 import type { EnquiriesService, NewEnquiryInput } from "../services/enquiries.service.js";
 import type { EazbotInput, LeadFormChanges, LeadToolsService } from "../services/lead-tools.service.js";
 import type { PublicApplicationInput, PublicCareersService } from "../services/public-careers.service.js";
+import type { LeadWebhooksService } from "../services/lead-webhooks.service.js";
 import type { PublicLeadChanges, PublicLeadInput, PublicLeadsService } from "../services/public-leads.service.js";
-import type { RequestInfo } from "../types/leads.types.js";
+import type { Doc, RequestInfo } from "../types/leads.types.js";
 
 /** /api/v1/leads/*, /lead-forms, /eazbot, /contacts, /careers. HTTP only. */
 export class LeadsController extends BaseController {
@@ -17,6 +18,7 @@ export class LeadsController extends BaseController {
     private readonly contacts: ContactsService,
     private readonly publicLeads: PublicLeadsService,
     private readonly publicCareers: PublicCareersService,
+    private readonly webhooks: LeadWebhooksService,
   ) {
     super();
   }
@@ -126,5 +128,22 @@ export class LeadsController extends BaseController {
 
   async publicApply(req: Request, res: Response): Promise<void> {
     this.created(res, await this.publicCareers.apply(req.body as PublicApplicationInput, LeadsController.requestInfo(req)));
+  }
+
+  // lead webhooks (other platforms post here; no sign-in, the link or key names the account)
+  async googleLead(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.webhooks.google(req.body as Doc, LeadsController.requestInfo(req)));
+  }
+
+  async wordpressLead(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as { ndid: string };
+    const { hid } = (req.validated?.query ?? {}) as { hid?: string };
+    this.ok(res, await this.webhooks.wordpress(ndid, hid ?? null, req.body as Doc, LeadsController.requestInfo(req)));
+  }
+
+  async webflowLead(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as { ndid: string };
+    const { hid } = (req.validated?.query ?? {}) as { hid?: string };
+    this.ok(res, await this.webhooks.webflow(ndid, hid ?? null, req.body as Doc, LeadsController.requestInfo(req)));
   }
 }
