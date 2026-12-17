@@ -370,6 +370,7 @@ export class Container {
       viewers: viewers.port,
       bookingEngine: bookingEngine.settings,
       engineListing: bookingEngine.listing,
+      guestRequests: guestRequests.port,
     });
     superAdmins = () => admin.superAdminEmails();
 

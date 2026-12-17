@@ -6,6 +6,7 @@ import type {
   EmergencyDoc,
   GuestClaims,
   GuestRequestDoc,
+  GuestRequestsPort,
   GuestRequestsStore,
   RequestedItem,
   RequestStatus,
@@ -47,7 +48,7 @@ export interface NewEmergency {
  * over the same collections, and fixes its holes: a guest logs in to their own hotel's room or
  * booking and gets a signed pass; staff routes need a hotel sign-in. See README.md.
  */
-export class GuestRequestsService {
+export class GuestRequestsService implements GuestRequestsPort {
   constructor(
     private readonly store: GuestRequestsStore,
     private readonly passes: GuestPass,
@@ -178,5 +179,10 @@ export class GuestRequestsService {
 
   emergencies(ndid: string, hid: string, limit: number): Promise<EmergencyDoc[]> {
     return this.store.emergencies(ndid, hid, limit);
+  }
+
+  /** every property using GRM, busiest first (admin console) */
+  summary() {
+    return this.store.summary();
   }
 }

@@ -4,6 +4,7 @@ import type {
   EmergencyDoc,
   FoundBooking,
   FoundRoom,
+  GrmPropertySummary,
   GuestRequestDoc,
   GuestRequestsStore,
   RequestFilter,
@@ -106,6 +107,48 @@ export class GuestRequestsRepository implements GuestRequestsStore {
   async lastEmergency(ndid: string, hid: string, phone: string): Promise<Date | null> {
     const doc = await this.col("locationshareds").findOne({ ndid, hid, guestPhoneNumber: phone }, { sort: { createdAt: -1 }, projection: { createdAt: 1 } });
     return doc?.createdAt instanceof Date ? doc.createdAt : null;
+  }
+
+  async summary(): Promise<GrmPropertySummary[]> {
+    const [requests, alerts] = await Promise.all([
+      this.col("requests")
+        .aggregate([
+          {
+            $group: {
+              _id: { ndid: "$ndid", hid: "$hid" },
+              requests: { $sum: 1 },
+              pending: { $sum: { $cond: [{ $eq: ["$status", "Pending"] }, 1, 0] } },
+              inProgress: { $sum: { $cond: [{ $eq: ["$status", "In Progress"] }, 1, 0] } },
+              completed: { $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] } },
+              cancelled: { $sum: { $cond: [{ $eq: ["$status", "Cancelled"] }, 1, 0] } },
+              lastRequestAt: { $max: "$createdAt" },
+            },
+          },
+        ])
+        .toArray(),
+      this.col("locationshareds")
+        .aggregate([{ $group: { _id: { ndid: "$ndid", hid: "$hid" }, emergencies: { $sum: 1 }, lastEmergencyAt: { $max: "$createdAt" } } }])
+        .toArray(),
+    ]);
+    const byProperty = new Map<string, GrmPropertySummary>();
+    const entry = (id: { ndid?: unknown; hid?: unknown }) => {
+      const ndid = String(id.ndid ?? ""), hid = String(id.hid ?? "");
+      const key = `${ndid}|${hid}`;
+      let row = byProperty.get(key);
+      if (!row) {
+        row = { ndid, hid, requests: 0, pending: 0, inProgress: 0, completed: 0, cancelled: 0, lastRequestAt: null, emergencies: 0, lastEmergencyAt: null };
+        byProperty.set(key, row);
+      }
+      return row;
+    };
+    for (const r of requests) {
+      Object.assign(entry(r._id), {
+        requests: r.requests, pending: r.pending, inProgress: r.inProgress, completed: r.completed, cancelled: r.cancelled,
+        lastRequestAt: r.lastRequestAt instanceof Date ? r.lastRequestAt : null,
+      });
+    }
+    for (const a of alerts) Object.assign(entry(a._id), { emergencies: a.emergencies, lastEmergencyAt: a.lastEmergencyAt instanceof Date ? a.lastEmergencyAt : null });
+    return [...byProperty.values()].filter((r) => r.ndid && r.hid).sort((a, b) => b.pending + b.inProgress - (a.pending + a.inProgress) || b.requests - a.requests);
   }
 
   /** made on start: the lists the dashboard and the guest site read */

@@ -102,4 +102,18 @@ describe("GRM repository on nexon data", { skip }, () => {
     assert.equal((await repo.lastEmergency("a", "1", "900"))?.toISOString(), "2026-12-17T04:10:00.000Z");
     assert.equal(await repo.lastEmergency("a", "1", "123"), null);
   });
+
+  it("sums up every property for the admin console, busiest first", async () => {
+    const rows = await repo.summary();
+    const one = rows.find((r) => r.ndid === "a" && r.hid === "1");
+    assert.deepEqual(
+      { requests: one?.requests, pending: one?.pending, inProgress: one?.inProgress, completed: one?.completed, emergencies: one?.emergencies },
+      { requests: 3, pending: 1, inProgress: 1, completed: 1, emergencies: 2 },
+    );
+    assert.equal(one?.lastEmergencyAt?.toISOString(), "2026-12-17T04:10:00.000Z");
+    const two = rows.find((r) => r.hid === "2");
+    assert.equal(two?.requests, 1);
+    assert.equal(two?.emergencies, 1);
+    assert.equal(rows[0]?.hid, "1");
+  });
 });
