@@ -64,6 +64,7 @@ import { AdminAppAssetsController } from "./controllers/admin-app-assets.control
 import { AdminAppUsageController } from "./controllers/admin-app-usage.controller.js";
 import { AdminBusinessCategoriesController } from "./controllers/admin-business-categories.controller.js";
 import { AdminClientIntegrationsController } from "./controllers/admin-client-integrations.controller.js";
+import { AdminCampaignSenderController } from "./controllers/admin-campaign-sender.controller.js";
 import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
 import { AdminMetaPagesController } from "./controllers/admin-meta-pages.controller.js";
 import { AdminRemindersController } from "./controllers/admin-reminders.controller.js";
@@ -91,6 +92,7 @@ import { AdminAppAssetsRoutes } from "./routes/admin-app-assets.routes.js";
 import { AdminAppUsageRoutes } from "./routes/admin-app-usage.routes.js";
 import { AdminBusinessCategoriesRoutes } from "./routes/admin-business-categories.routes.js";
 import { AdminClientIntegrationsRoutes } from "./routes/admin-client-integrations.routes.js";
+import { AdminCampaignSenderRoutes } from "./routes/admin-campaign-sender.routes.js";
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
 import { AdminMetaPagesRoutes } from "./routes/admin-meta-pages.routes.js";
 import { AdminRemindersRoutes } from "./routes/admin-reminders.routes.js";
@@ -117,6 +119,8 @@ import { AdminAppAssetsService } from "./services/admin-app-assets.service.js";
 import { AdminAppUsageService } from "./services/admin-app-usage.service.js";
 import { AdminBusinessCategoriesService } from "./services/admin-business-categories.service.js";
 import { AdminClientIntegrationsService } from "./services/admin-client-integrations.service.js";
+import { AdminCampaignSenderService } from "./services/admin-campaign-sender.service.js";
+import { CampaignSenderRepository } from "./repositories/campaign-sender.repository.js";
 import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
 import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
@@ -430,6 +434,10 @@ export class AdminModule implements AppModule {
             ),
           ]
         : []),
+      new AdminCampaignSenderRoutes(
+        new AdminCampaignSenderController(new AdminCampaignSenderService(new CampaignSenderRepository(), profiles, audit)),
+        this.authenticate,
+      ),
       new AdminZohoRoutes(new AdminZohoController(new AdminZohoService(billing, profiles, audit)), this.authenticate),
       new AdminRemindersRoutes(
         new AdminRemindersController(new AdminRemindersService(reminders, audit, mailer.delivers)),

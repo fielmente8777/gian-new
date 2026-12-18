@@ -26,6 +26,7 @@ import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
 import { SessionModule } from "./modules/session/index.js";
 import { NotEnoughCreditsError, TradeDirectoryModule } from "./modules/trade-directory/index.js";
+import { GianWhatsappClient } from "./integrations/gian/gian-whatsapp.client.js";
 import { WhatsappCloudClient } from "./integrations/whatsapp/whatsapp-cloud.client.js";
 import { ProfilesModule } from "./modules/profiles/index.js";
 import { RoomsModule } from "./modules/rooms/index.js";
@@ -161,7 +162,11 @@ export class Container {
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
       schedule: Container.schedules(config),
       supportEmail: config.mail.MAIL_SUPPORT_EMAIL,
-      whatsapp: WhatsappCloudClient.fromConfig(config.whatsapp),
+      // through gian (every WhatsApp goes out from gian until it is retired); our own number only
+      // when gian's internal link is not set up
+      whatsapp:
+        GianWhatsappClient.from(config.gianInternal.GIAN_INTERNAL_URL, config.gianInternal.GIAN_INTERNAL_TOKEN) ??
+        WhatsappCloudClient.fromConfig(config.whatsapp),
     });
     const billing = new BillingModule({
       logger: this.logger,
