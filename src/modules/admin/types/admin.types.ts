@@ -89,6 +89,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "meta_page.linked",
   "client.integration_disconnected",
   "client.exotel_keys_saved",
+  "client.campaign_sender_changed",
   "client.meta_sign_in_link",
   "client.business_category_changed",
   "business_category.created",
