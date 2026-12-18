@@ -6,7 +6,14 @@ import {
   AiUsageLog,
   type IAiAdminAuditLog,
 } from "../models/gian-ai-credits.models.js";
-import type { GianAuditEntry, GianAuditStore, TrackedCostDay, TrackedCostStore } from "../types/ai-credits.types.js";
+import type {
+  GianAuditEntry,
+  GianAuditStore,
+  ProviderFailure,
+  ServiceUsage,
+  TrackedCostDay,
+  TrackedCostStore,
+} from "../types/ai-credits.types.js";
 
 const day = { $dateToString: { format: "%Y-%m-%d", date: "$createdAt", timezone: "UTC" } };
 
@@ -45,6 +52,56 @@ export class TrackedCostRepository implements TrackedCostStore {
     for (const c of calls) Object.assign(get(c._id), { trackedUsd: c.usd, calls: c.calls });
     for (const b of billed) get(b._id).billedUsd = b.usd;
     return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  async failures(since: Date): Promise<ProviderFailure[]> {
+    const rows = await AiProviderCall.aggregate<{
+      _id: { provider: string; service: string; model: string; httpStatus: number | null; errorType: string | null };
+      count: number;
+      firstAt: Date;
+      lastAt: Date;
+    }>([
+      { $match: { status: "failed", createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: { provider: "$provider", service: "$service", model: "$model", httpStatus: "$httpStatus", errorType: "$errorType" },
+          count: { $sum: 1 },
+          firstAt: { $min: "$createdAt" },
+          lastAt: { $max: "$createdAt" },
+        },
+      },
+      { $sort: { count: -1 } },
+      { $limit: 50 },
+    ]);
+    return rows.map(({ _id, ...rest }) => ({ ..._id, httpStatus: _id.httpStatus ?? null, errorType: _id.errorType ?? null, ...rest }));
+  }
+
+  async byService(since: Date): Promise<ServiceUsage[]> {
+    const rows = await AiProviderCall.aggregate<{
+      _id: { service: string; provider: string; model: string };
+      calls: number;
+      failed: number;
+      inputTokens: number;
+      outputTokens: number;
+      costUsd: number;
+      lastAt: Date;
+    }>([
+      { $match: { createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: { service: "$service", provider: "$provider", model: "$model" },
+          calls: { $sum: 1 },
+          failed: { $sum: { $cond: [{ $eq: ["$status", "failed"] }, 1, 0] } },
+          inputTokens: { $sum: "$inputTokens" },
+          outputTokens: { $sum: "$outputTokens" },
+          costUsd: { $sum: { $cond: [{ $eq: ["$costCurrency", "USD"] }, "$cost", 0] } },
+          lastAt: { $max: "$createdAt" },
+        },
+      },
+      { $sort: { calls: -1 } },
+      { $limit: 200 },
+    ]);
+    return rows.map(({ _id, ...rest }) => ({ ..._id, ...rest }));
   }
 }
 

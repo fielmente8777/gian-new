@@ -4,6 +4,7 @@ import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
 import type {
+  AiCreditCheckoutBody,
   AutoRenewBody,
   BillingDetailsBody,
   InvoiceParams,
@@ -12,6 +13,7 @@ import type {
   ConfirmPaymentBody,
   PurchaseChoiceBody,
 } from "../dtos/billing.dto.js";
+import type { AiCreditCheckoutService } from "../services/ai-credit-checkout.service.js";
 import type { AutoRenewService } from "../services/auto-renew.service.js";
 import type { BillingCatalogueService } from "../services/billing-catalogue.service.js";
 import type { BillingWebhookService } from "../services/billing-webhook.service.js";
@@ -28,8 +30,29 @@ export class BillingController extends BaseController {
     private readonly invoices: InvoiceService,
     private readonly zohoConnection: ZohoConnectionService,
     private readonly zohoSync: ZohoSyncService,
+    private readonly aiCredits: AiCreditCheckoutService,
   ) {
     super();
+  }
+
+  async aiCreditShop(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.aiCredits.view(BillingController.actor(req)));
+  }
+
+  async aiCreditCheckout(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.aiCredits.start(BillingController.actor(req), req.body as AiCreditCheckoutBody));
+  }
+
+  async aiCreditConfirm(req: Request, res: Response): Promise<void> {
+    const body = req.body as ConfirmPaymentBody;
+    this.ok(
+      res,
+      await this.aiCredits.confirm(BillingController.actor(req), {
+        orderId: body.razorpay_order_id,
+        paymentId: body.razorpay_payment_id,
+        signature: body.razorpay_signature,
+      }),
+    );
   }
 
   async publicCatalogue(_req: Request, res: Response): Promise<void> {

@@ -15,6 +15,9 @@ import {
   BulkGrantDto,
   bulkGrantSchema,
   CostsQueryDto,
+  UsageQueryDto,
+  AlertTestDto,
+  aiUsageSchema,
   CreatePackageDto,
   CreatePricingDto,
   CreateTopUpDto,
@@ -88,6 +91,41 @@ export class AdminAiCreditsRoutes extends BaseRoutes {
       },
       pricing,
       c.sync,
+    );
+    this.get(
+      "/openai/usage",
+      {
+        summary: "OpenAI usage like OpenAI's dashboard: spend, requests and tokens per day and model, API keys, projects",
+        description:
+          "Spend from the synced Costs API; requests, keys and projects read live from OpenAI with the admin key " +
+          "(kept 10 minutes); plus where Eazotel uses AI (every provider) and why calls failed.",
+        query: UsageQueryDto,
+        response: { schema: aiUsageSchema },
+      },
+      pricing,
+      c.usage,
+    );
+    this.post(
+      "/openai/alerts/check",
+      {
+        summary: "Send the OpenAI alerts that are due now (they are also checked every 15 minutes)",
+        description: "An alert already sent is repeated only after 6 hours (out of credit) or 24 hours (low balance).",
+        response: { schema: aiUsageSchema },
+      },
+      pricing,
+      c.checkAlerts,
+    );
+    this.post(
+      "/openai/alerts/test",
+      {
+        summary: "Send a test of the OpenAI WhatsApp alert to one number, now",
+        description: "Says how the OpenAI account looks right now. Needs the approved template set in Settings.",
+        body: AlertTestDto,
+        response: { schema: aiUsageSchema },
+        errors: { 400: "BAD_PHONE", 409: "WHATSAPP_NOT_CONFIGURED" },
+      },
+      pricing,
+      c.testAlert,
     );
     this.get(
       "/openai/topups",

@@ -12,6 +12,7 @@ import {
   type SubscriptionRecord,
   type SubscriptionSearch,
   type SubscriptionsPort,
+  type SubscriptionState,
   type SubscriptionStatus,
 } from "../types/subscriptions.types.js";
 
@@ -93,9 +94,37 @@ export class SubscriptionRepository implements SubscriptionsPort {
     }));
   }
 
+  /** SubscriptionRule.state as an aggregation expression: stopped, ended, ending or active. */
+  private static stateExpr(now: Date) {
+    const endingBy = new Date(now.getTime() + ENDING_SOON_DAYS * DAY_MS);
+    return {
+      $switch: {
+        branches: [
+          { case: { $eq: [{ $type: "$staffStop" }, "object"] }, then: "stopped" },
+          { case: { $or: [{ $lte: ["$endDate", now] }, { $eq: ["$status", "CANCELLED"] }] }, then: "ended" },
+          { case: { $lte: ["$endDate", endingBy] }, then: "ending" },
+        ],
+        default: "active",
+      },
+    };
+  }
+
+  async states(): Promise<Map<string, SubscriptionState>> {
+    const rows = await this.subscriptions
+      .aggregate<{ ndid: string; state: SubscriptionState }>([
+        { $project: { _id: 0, ndid: 1, state: SubscriptionRepository.stateExpr(new Date()) } },
+      ])
+      .toArray();
+    return new Map(rows.map((r) => [r.ndid, r.state]));
+  }
+
   /**
    * One round trip: the profile's hotel name and the plan are joined, the state is computed in
    * the database, and a $facet returns the counts per state, the total and the requested page.
+   *
+   * Only subscriptions whose client still exists: a subscription left behind by a deleted
+   * profile is no client, cannot be opened, and would make these counts differ from every
+   * other client list in the console.
    */
   async list({
     page,
@@ -109,7 +138,6 @@ export class SubscriptionRepository implements SubscriptionsPort {
     orNdids,
   }: SubscriptionSearch): Promise<SubscriptionPage> {
     const now = new Date();
-    const endingBy = new Date(now.getTime() + ENDING_SOON_DAYS * DAY_MS);
     const direction = order === "desc" ? -1 : 1;
     const sortKey = { hotel: "hotelSort", plan: "planPrice", endDate: "endDate", state: "stateRank" }[sort];
 
@@ -130,6 +158,7 @@ export class SubscriptionRepository implements SubscriptionsPort {
             pipeline: [{ $project: { _id: 0, hotelName: 1 } }],
           },
         },
+        { $match: { "profile.0": { $exists: true } } },
         { $addFields: { hotelName: { $first: "$profile.hotelName" } } },
         ...(search
           ? [
@@ -156,16 +185,7 @@ export class SubscriptionRepository implements SubscriptionsPort {
         },
         {
           $addFields: {
-            state: {
-              $switch: {
-                branches: [
-                  { case: { $eq: [{ $type: "$staffStop" }, "object"] }, then: "stopped" },
-                  { case: { $or: [{ $lte: ["$endDate", now] }, { $eq: ["$status", "CANCELLED"] }] }, then: "ended" },
-                  { case: { $lte: ["$endDate", endingBy] }, then: "ending" },
-                ],
-                default: "active",
-              },
-            },
+            state: SubscriptionRepository.stateExpr(now),
             hotelSort: { $toLower: { $ifNull: ["$hotelName", "$ndid"] } },
             planPrice: { $ifNull: [{ $first: "$plan.price" }, -1] },
           },

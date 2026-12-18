@@ -15,6 +15,14 @@ const wholeCredits = {
   validator: Number.isInteger,
   message: "{PATH} must be a whole number of credits",
 };
+// gian 63a2a1b: usage is charged to 0.01 credits (services/aiCredits/creditAmount.ts), so
+// balances, holds and ledger amounts may have 2 decimals; packages and settings stay whole.
+const isCreditAmount = (value: number) =>
+  Number.isFinite(value) && Math.abs(value * 100 - Math.round(value * 100)) < 1e-4;
+const creditAmount = {
+  validator: isCreditAmount,
+  message: "{PATH} must be credits with at most 2 decimals",
+};
 
 /* ------------------------------ AiWallet ------------------------------ */
 
@@ -37,8 +45,8 @@ export interface IAiWallet {
 const aiWalletSchema = new Schema<IAiWallet>(
   {
     tenantId: { type: String, required: true, unique: true, trim: true },
-    balance: { type: Number, default: 0, min: 0, validate: wholeCredits },
-    reservedCredits: { type: Number, default: 0, min: 0, validate: wholeCredits },
+    balance: { type: Number, default: 0, min: 0, validate: creditAmount },
+    reservedCredits: { type: Number, default: 0, min: 0, validate: creditAmount },
     totalUsed: { type: Number, default: 0, min: 0 },
     totalPurchased: { type: Number, default: 0, min: 0 },
     totalAdjustedIn: { type: Number, default: 0, min: 0 },
@@ -79,7 +87,7 @@ const aiCreditTransactionSchema = new Schema<IAiCreditTransaction>(
   {
     tenantId: { type: String, required: true },
     type: { type: String, enum: ["purchase", "usage", "adjustment"], required: true },
-    amount: { type: Number, required: true, validate: wholeCredits },
+    amount: { type: Number, required: true, validate: creditAmount },
     balanceBefore: { type: Number, required: true, min: 0 },
     balanceAfter: { type: Number, required: true, min: 0 },
     service: { type: String, default: null },
@@ -127,6 +135,14 @@ export interface IAiUsageLog {
   uncollectedCredits: number; // owed but not taken: balance ran out mid-request
   priced: boolean; // false when no active AiPricing existed for this model
   status: "completed" | "failed"; // failed: the operation errored after billable usage
+  // The guest chat this usage belongs to (WhatsApp, Instagram, website chat);
+  // null for AI work outside a chat and for rows older than this field.
+  chatId?: string | null;
+  chatName?: string | null; // the guest's name when it was used
+  chatContact?: string | null; // phone number or username
+  units?: number; // items in one use priced per item (files in a media import)
+  error?: string | null; // why a failed use failed, when known
+  history?: boolean; // rebuilt from AiProviderCall (gian scripts/backfill-ai-usage-history.ts), never charged
   createdAt: Date;
 }
 
@@ -145,16 +161,23 @@ const aiUsageLogSchema = new Schema<IAiUsageLog>(
     usageSource: { type: String, enum: ["provider", "estimated"], default: "provider" },
     actualCost: { type: Number, default: 0, min: 0 },
     costCurrency: { type: String, default: "USD" },
-    chargedCredits: { type: Number, default: 0, min: 0, validate: wholeCredits },
+    chargedCredits: { type: Number, default: 0, min: 0, validate: creditAmount },
     uncollectedCredits: { type: Number, default: 0, min: 0 },
     priced: { type: Boolean, default: true },
     status: { type: String, enum: ["completed", "failed"], default: "completed" },
+    chatId: { type: String, default: null },
+    chatName: { type: String, default: null },
+    chatContact: { type: String, default: null },
+    units: { type: Number, default: 1, min: 1 },
+    error: { type: String, default: null },
+    history: { type: Boolean, default: false },
   },
   { timestamps: { createdAt: true, updatedAt: false }, versionKey: false },
 );
 
 aiUsageLogSchema.index({ tenantId: 1, createdAt: -1 });
 aiUsageLogSchema.index({ tenantId: 1, provider: 1, model: 1, service: 1 });
+aiUsageLogSchema.index({ tenantId: 1, chatId: 1, createdAt: -1 });
 // a request is logged once per provider/model/kind
 aiUsageLogSchema.index({ requestId: 1, provider: 1, model: 1, kind: 1 }, { unique: true });
 
@@ -227,7 +250,7 @@ const aiCreditReservationSchema = new Schema<IAiCreditReservation>(
   {
     tenantId: { type: String, required: true },
     service: { type: String, required: true },
-    amount: { type: Number, required: true, min: 0, validate: wholeCredits },
+    amount: { type: Number, required: true, min: 0, validate: creditAmount },
     idempotencyKey: { type: String, required: true },
     status: { type: String, enum: ["held", "settled", "released", "expired"], default: "held" },
     chargedCredits: { type: Number, default: 0 },
@@ -338,6 +361,12 @@ export interface IAiCreditSettings {
   // gets AI); their usage is charged at these rates until pricing is added.
   fallbackCreditsPer1kTokens: number;
   fallbackCreditsPerRequest: number; // calls that report no tokens (speech-to-text)
+  // Price per use by service (1 credit = Rs 1), e.g. whatsapp_ai: 0.5 per reply whatever its
+  // length. Above 0: nothing is free. A service not listed costs gian's default price
+  // (services/aiCredits/pricing.ts DEFAULT_SERVICE_PRICES).
+  servicePrices?: Record<string, number> | null;
+  // display only: tokens shown per Rs of wallet balance on the recharge packages
+  tokensPerRupee?: number;
   updatedBy?: string | null;
 }
 
@@ -352,6 +381,22 @@ const aiCreditSettingsSchema = new Schema<IAiCreditSettings>(
     reservationTtlMinutes: { type: Number, default: 30, min: 5, max: 24 * 60 },
     fallbackCreditsPer1kTokens: { type: Number, default: 1, min: 0, max: 100_000 },
     fallbackCreditsPerRequest: { type: Number, default: 1, min: 0, max: 100_000 },
+    servicePrices: {
+      type: Schema.Types.Mixed,
+      default: null,
+      validate: {
+        validator: (v: unknown) =>
+          v === null ||
+          v === undefined ||
+          (typeof v === "object" &&
+            !Array.isArray(v) &&
+            Object.values(v as Record<string, unknown>).every(
+              (n) => typeof n === "number" && n > 0 && n <= 100_000 && isCreditAmount(n),
+            )),
+        message: "servicePrices must map each service to a price above 0, with at most 2 decimals: every AI use is charged",
+      },
+    },
+    tokensPerRupee: { type: Number, default: 100_000, min: 1, max: 100_000_000, validate: wholeCredits },
     updatedBy: { type: String, default: null },
   },
   { timestamps: true, versionKey: false },

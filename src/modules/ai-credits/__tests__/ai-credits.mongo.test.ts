@@ -133,6 +133,49 @@ describe("ai-credits repositories on MongoDB", { skip }, () => {
     assert.equal((await wallets.find("corbett")).balance, 50);
   });
 
+  it("a paid recharge adds credits to a 2-decimal balance, rounded like gian, with a purchase row", async () => {
+    await seed("corbett", 164.6);
+    const done = await wallets.purchase({
+      ndid: "corbett",
+      credits: 2500,
+      orderId: "order_A1",
+      paymentId: "pay_A1",
+      description: "Starter package recharge",
+      amountPaise: 58_882,
+      currency: "INR",
+    });
+    assert.equal(done.balanceBefore, 164.6);
+    assert.equal(done.balanceAfter, 2664.6);
+    const wallet = await wallets.find("corbett");
+    assert.equal(wallet.balance, 2664.6);
+    assert.equal(wallet.totalPurchased, 2500);
+    assert.ok(wallet.lastRechargeAt);
+    const row = await AiCreditTransaction.findOne({ idempotencyKey: "purchase:order_A1" }).lean();
+    assert.equal(row?.type, "purchase");
+    assert.equal(row?.referenceId, "order_A1");
+    assert.deepEqual(row?.metadata, { razorpayPaymentId: "pay_A1", amount: 588.82, currency: "INR" });
+  });
+
+  it("the same order credited five times at once (browser, webhook, Zoho) adds the credits once", async () => {
+    await seed("corbett", 0.3);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        wallets.purchase({
+          ndid: "corbett",
+          credits: 100,
+          orderId: "order_B1",
+          paymentId: "pay_B1",
+          description: "Test package recharge",
+          amountPaise: 11_800,
+          currency: "INR",
+        }),
+      ),
+    );
+    assert.equal(results.filter((r) => !r.replayed).length, 1);
+    assert.equal((await wallets.find("corbett")).balance, 100.3);
+    assert.equal(await AiCreditTransaction.countDocuments({ idempotencyKey: "purchase:order_B1" }), 1);
+  });
+
   it("refuses a key already used for another client", async () => {
     await wallets.adjust(
       { ndid: "a", direction: "add", amount: 1, reason: "bonus", idempotencyKey: "shared-0001" },

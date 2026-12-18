@@ -374,6 +374,25 @@ describe("admin AI credits", () => {
       const logged = auditLog.rows.filter((r) => r.action === "credits.settings_changed").at(-1);
       assert.deepEqual(Object.keys(logged!.changes ?? {}), ["credits.enabled"]);
     });
+
+    it("saves the price per AI use (₹, 2 decimals, never 0)", async () => {
+      const start = await json(await call("GET", `${AI}/settings`, boss));
+      assert.deepEqual(start.data.credits.servicePrices, {});
+
+      const saved = await json(
+        await call("PUT", `${AI}/settings`, boss, {
+          credits: { servicePrices: { whatsapp_ai: 0.5, email_write_ai: 1, whatsapp_ai_test: 0.25 } },
+        }),
+      );
+      assert.deepEqual(saved.data.credits.servicePrices, { whatsapp_ai: 0.5, email_write_ai: 1, whatsapp_ai_test: 0.25 });
+
+      for (const bad of [{ whatsapp_ai: 0 }, { whatsapp_ai: -1 }, { whatsapp_ai: 0.555 }, { "WhatsApp AI": 1 }]) {
+        const res = await call("PUT", `${AI}/settings`, boss, { credits: { servicePrices: bad } });
+        assert.equal(res.status, 400, JSON.stringify(bad));
+      }
+      const after = await json(await call("GET", `${AI}/settings`, boss));
+      assert.equal(after.data.credits.servicePrices.whatsapp_ai, 0.5);
+    });
   });
 
   describe("the OpenAI account", () => {

@@ -14,6 +14,7 @@ import type {
   Adjustment,
   AdjustmentResult,
   LedgerPage,
+  Purchase,
   UsageRow,
   UsageSummary,
   WalletStatus,
@@ -23,6 +24,20 @@ import type {
 } from "../types/ai-credits.types.js";
 
 const isDuplicateKey = (e: unknown) => (e as { code?: number })?.code === 11000;
+
+/**
+ * gian's addCredits (services/aiCredits/billing.service.ts): each field moves by its change and
+ * is rounded to 0.01, as an update pipeline, so float noise (0.1 + 0.2) never builds up in a
+ * wallet now that usage is charged in hundredths of a credit.
+ */
+const addCredits = (changes: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(changes).map(([field, change]) => [
+      field,
+      { $round: [{ $add: [{ $ifNull: ["$" + field, 0] }, change] }, 2] },
+    ]),
+  );
+const round2 = (n: number) => Math.round(n * 100) / 100 + 0;
 
 /** Runs `fn` in a MongoDB transaction; withTransaction retries it on write conflicts. */
 export const inTransaction = async <T>(fn: (session: ClientSession) => Promise<T>): Promise<T> => {
@@ -169,11 +184,13 @@ export class WalletLedgerRepository implements WalletStore {
           isAdd
             ? { tenantId: a.ndid }
             : { tenantId: a.ndid, $expr: { $gte: [{ $subtract: ["$balance", "$reservedCredits"] }, a.amount] } },
-          {
-            $inc: isAdd
-              ? { balance: a.amount, totalAdjustedIn: a.amount }
-              : { balance: -a.amount, totalAdjustedOut: a.amount },
-          },
+          [
+            {
+              $set: isAdd
+                ? addCredits({ balance: a.amount, totalAdjustedIn: a.amount })
+                : addCredits({ balance: -a.amount, totalAdjustedOut: a.amount }),
+            },
+          ],
           { new: true, session },
         ).lean();
         if (!wallet) {
@@ -182,7 +199,7 @@ export class WalletLedgerRepository implements WalletStore {
         }
 
         const amount = isAdd ? a.amount : -a.amount;
-        const balanceBefore = wallet.balance - amount;
+        const balanceBefore = round2(wallet.balance - amount);
         const [tx] = await AiCreditTransaction.create(
           [
             {
@@ -215,6 +232,66 @@ export class WalletLedgerRepository implements WalletStore {
       });
     } catch (e) {
       // the same key raced in from a second click: the first one won, answer with its result
+      if (isDuplicateKey(e)) {
+        const replayed = await replay();
+        if (replayed) return replayed;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * A paid recharge, written like gian's creditRechargeOrder (gian/src/services/aiCredits/
+   * recharge.service.ts): wallet balance + totalPurchased + lastRechargeAt and one `purchase`
+   * ledger row in one transaction. The unique `purchase:<orderId>` key makes a repeat a no-op.
+   */
+  async purchase(p: Purchase): Promise<AdjustmentResult> {
+    const ledgerKey = `purchase:${p.orderId}`;
+    const replay = async (): Promise<AdjustmentResult | null> => {
+      const done = await AiCreditTransaction.findOne({ idempotencyKey: ledgerKey }).lean();
+      if (!done) return null;
+      if (done.tenantId !== p.ndid) throw new IdempotencyKeyReusedError();
+      return {
+        transactionId: String(done._id),
+        balanceBefore: done.balanceBefore,
+        balanceAfter: done.balanceAfter,
+        replayed: true,
+      };
+    };
+
+    const earlier = await replay();
+    if (earlier) return earlier;
+    await WalletLedgerRepository.ensureWallet(p.ndid);
+
+    try {
+      return await inTransaction(async (session) => {
+        const wallet = await AiWallet.findOneAndUpdate(
+          { tenantId: p.ndid },
+          [{ $set: { ...addCredits({ balance: p.credits, totalPurchased: p.credits }), lastRechargeAt: new Date() } }],
+          { new: true, session },
+        ).lean();
+        if (!wallet) throw new Error("AI wallet missing while adding a purchase");
+        const balanceBefore = round2(wallet.balance - p.credits);
+        const [tx] = await AiCreditTransaction.create(
+          [
+            {
+              tenantId: p.ndid,
+              type: "purchase",
+              amount: p.credits,
+              balanceBefore,
+              balanceAfter: wallet.balance,
+              description: p.description,
+              referenceId: p.orderId,
+              idempotencyKey: ledgerKey,
+              // gian's metadata keeps the amount in rupees
+              metadata: { razorpayPaymentId: p.paymentId, amount: p.amountPaise / 100, currency: p.currency },
+            },
+          ],
+          { session },
+        );
+        return { transactionId: String(tx?._id), balanceBefore, balanceAfter: wallet.balance, replayed: false };
+      });
+    } catch (e) {
       if (isDuplicateKey(e)) {
         const replayed = await replay();
         if (replayed) return replayed;

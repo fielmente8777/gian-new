@@ -1,3 +1,6 @@
+import { OpenAiUsageService } from "./services/openai-usage.service.js";
+import type { WhatsappSender } from "../../integrations/whatsapp/whatsapp-cloud.client.js";
+import { PoolAlertScheduler } from "./services/pool-alert.scheduler.js";
 import type { Mailer } from "../../integrations/mail/mailer.js";
 import { OpenAiAdminClient } from "../../integrations/openai/openai-admin.client.js";
 import type { OpenAiAdminConfig } from "../../integrations/openai/openai-admin.config.js";
@@ -20,6 +23,7 @@ import type {
   CreditCatalogueStore,
   GianAuditStore,
   OpenAiCosts,
+  OpenAiUsageApi,
   PoolStateStore,
   ProviderCostStore,
   TopUpStore,
@@ -39,6 +43,10 @@ export interface AiCreditsPort {
   poolState: PoolStateStore;
   pool: AiPoolService;
   sync: CostSyncService;
+  /** the OpenAI usage screen (OpenAI's usage, keys and projects + gian's calls per feature) */
+  usage: OpenAiUsageService;
+  /** sends the OpenAI alerts that are due now (also runs every 15 minutes) */
+  alerts: Pick<PoolAlertService, "check" | "sendTest">;
   /** a price change reaches gian's AI requests within this many seconds */
   pricingCacheSeconds: number;
 }
@@ -53,6 +61,10 @@ export interface AiCreditsModuleDeps {
   consoleUrl: string | null;
   /** false in tests and scripts: nothing runs on a timer */
   schedule: boolean;
+  /** Eazotel support: always emailed when OpenAI needs money */
+  supportEmail?: string;
+  /** Eazotel's own WhatsApp number, for the alert numbers set in the console; null = email only */
+  whatsapp?: WhatsappSender | null;
   overrides?: {
     wallets?: WalletStore;
     catalogue?: CreditCatalogueStore;
@@ -63,6 +75,8 @@ export interface AiCreditsModuleDeps {
     state?: PoolStateStore;
     /** null = OpenAI not configured */
     client?: OpenAiCosts | null;
+    /** null = OpenAI's usage and keys not read */
+    usageApi?: OpenAiUsageApi | null;
   };
 }
 
@@ -78,6 +92,9 @@ export class AiCreditsModule implements AppModule {
   readonly port: AiCreditsPort;
   private readonly owned: { costs: ProviderCostStore; topUps: TopUpStore };
   private readonly scheduler: CostSyncScheduler | null;
+  private readonly alertScheduler: PoolAlertScheduler | null;
+  /** the OpenAI alerts, for a check on demand (console button, tests) */
+  readonly alerts: PoolAlertService;
 
   constructor(deps: AiCreditsModuleDeps) {
     const { overrides = {} } = deps;
@@ -95,20 +112,26 @@ export class AiCreditsModule implements AppModule {
           ? new OpenAiAdminClient(deps.openai.OPENAI_ADMIN_KEY)
           : null;
 
+    const tracked = overrides.tracked ?? new TrackedCostRepository();
     const pool = new AiPoolService(
       this.owned.costs,
-      overrides.tracked ?? new TrackedCostRepository(),
+      tracked,
       this.owned.topUps,
       wallets,
       catalogue,
       state,
       client !== null,
     );
-    const alerts = new PoolAlertService(pool, state, deps.recipients, deps.mailer, deps.logger, deps.consoleUrl);
+    const alerts = new PoolAlertService(pool, state, deps.recipients, deps.mailer, deps.logger, deps.consoleUrl, {
+      alwaysEmail: deps.supportEmail ? [deps.supportEmail] : [],
+      whatsapp: deps.whatsapp ?? null,
+    });
     const sync = new CostSyncService(client, this.owned.costs, state, alerts, deps.logger);
 
     if (!client) deps.logger.warn("OPENAI_ADMIN_KEY not set: the OpenAI pool and cost sync are off");
     this.scheduler = deps.schedule && client ? new CostSyncScheduler(sync, deps.logger) : null;
+    this.alertScheduler = deps.schedule ? new PoolAlertScheduler(alerts, deps.logger) : null;
+    this.alerts = alerts;
 
     this.port = {
       wallets,
@@ -118,6 +141,13 @@ export class AiCreditsModule implements AppModule {
       poolState: state,
       pool,
       sync,
+      usage: new OpenAiUsageService(
+        overrides.usageApi !== undefined ? overrides.usageApi : client instanceof OpenAiAdminClient ? client : null,
+        this.owned.costs,
+        tracked,
+        deps.logger,
+      ),
+      alerts,
       pricingCacheSeconds: GIAN_PRICING_CACHE_SECONDS,
     };
   }
@@ -128,9 +158,11 @@ export class AiCreditsModule implements AppModule {
     if (costs instanceof ProviderCostRepository) await costs.ensureIndexes();
     if (topUps instanceof TopUpRepository) await topUps.ensureIndexes();
     this.scheduler?.start();
+    this.alertScheduler?.start();
   }
 
   async shutdown(): Promise<void> {
     this.scheduler?.stop();
+    this.alertScheduler?.stop();
   }
 }

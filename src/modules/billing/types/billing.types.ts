@@ -235,7 +235,20 @@ export interface QuoteUsers {
 }
 
 export type PaymentStatus = "created" | "SUCCESS" | "FAILED";
-export type PaymentKind = PurchaseKind | "auto_renew";
+export type PaymentKind = PurchaseKind | "auto_renew" | "ai_credits";
+
+/** What an AI credit recharge bought: the package at the price charged (kind "ai_credits"). */
+export interface AiCreditsPurchase {
+  packageId: string;
+  packageName: string;
+  credits: number;
+  /** the package price, before GST */
+  taxablePaise: number;
+  gstPercent: number;
+  gstPaise: number;
+  /** taxable + GST: what the hotel pays */
+  totalPaise: number;
+}
 
 /**
  * gian's `payments` collection, shared: gian's old checkout writes the same shape. Ours add
@@ -265,6 +278,8 @@ export interface PaymentRecord {
   autoRenewRequested: boolean;
   failureReason: string | null;
   createdBy: string | null;
+  /** an AI credit recharge (kind "ai_credits"); null for plan payments */
+  aiCredits?: AiCreditsPurchase | null;
 }
 
 export type NewPayment = Omit<PaymentRecord, "id" | "appliedAt" | "failureReason">;
@@ -362,8 +377,9 @@ export interface PaymentStore {
   list(query: PaymentQuery): Promise<PaymentPage>;
   /** successful payments with this offer by this hotel */
   offerUses(ndid: string, offerCode: string): Promise<number>;
-  /** whether the hotel ever paid */
+  /** whether the hotel ever paid for a plan (AI credit recharges don't count) */
   hasPaid(ndid: string): Promise<boolean>;
+  /** the last paid plan payment (AI credit recharges are skipped) */
   lastSuccessful(ndid: string): Promise<PaymentRecord | null>;
   revenue(now: Date, filter?: NdidFilter): Promise<RevenueSummary>;
 }

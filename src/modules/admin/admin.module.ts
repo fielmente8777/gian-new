@@ -122,6 +122,7 @@ import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
 import { AdminZohoService } from "./services/admin-zoho.service.js";
 import { AdminSubscriptionsService } from "./services/admin-subscriptions.service.js";
+import { AdminClientStates } from "./services/admin-client-states.service.js";
 import { AdminOtpService } from "./services/admin-otp.service.js";
 import { AdminSessionService } from "./services/admin-session.service.js";
 import { AdminBulkClientsService } from "./services/admin-bulk-clients.service.js";
@@ -200,7 +201,7 @@ export interface AdminModuleDeps {
     refreshTokens?: RefreshTokenStore;
     google?: GoogleIdentityVerifier | null;
     clientProducts?: ClientProductsStore;
-    /** 0 in tests: re-read the test accounts on every list */
+    /** 0 in tests: re-read the test accounts and subscription states on every list */
     testAccountsCacheMs?: number;
   };
 }
@@ -296,6 +297,7 @@ export class AdminModule implements AppModule {
       skipSuccessfulRequests: true,
     });
     const testAccounts = new AdminTestAccounts(users, config.ADMIN_TEST_EMAIL_DOMAINS, overrides.testAccountsCacheMs);
+    const clientStates = new AdminClientStates(subscriptions, profiles, overrides.testAccountsCacheMs);
     const clients = new AdminClientsService(
       profiles,
       users,
@@ -306,6 +308,7 @@ export class AdminModule implements AppModule {
       hotelNotifications,
       clientTrash,
       testAccounts,
+      clientStates,
     );
     const subscriptionsAdmin = new AdminSubscriptionsService(
       subscriptions,
@@ -385,7 +388,7 @@ export class AdminModule implements AppModule {
         ),
         this.authenticate,
       ),
-      new AdminBillingRoutes(new AdminBillingController(new AdminBillingService(billing, audit, testAccounts)), this.authenticate),
+      new AdminBillingRoutes(new AdminBillingController(new AdminBillingService(billing, audit, testAccounts, clientStates)), this.authenticate),
       new AdminMetaPagesRoutes(
         new AdminMetaPagesController(new AdminMetaPagesService(metaPages, profiles, audit)),
         this.authenticate,
@@ -393,7 +396,7 @@ export class AdminModule implements AppModule {
       ...(googleAds
         ? [
             new AdminGoogleAdsRoutes(
-              new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit)),
+              new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit, clientStates)),
               this.authenticate,
             ),
           ]
@@ -433,7 +436,7 @@ export class AdminModule implements AppModule {
         this.authenticate,
       ),
       new AdminAiCreditsRoutes(
-        new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids())),
+        new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids(), clientStates)),
         this.authenticate,
       ),
       new AdminEmailChecksRoutes(

@@ -109,6 +109,8 @@ export interface SubscriptionsPort {
    */
   setApps(ndid: string, apps: AppAssignment[], now: Date): Promise<SubscriptionRecord | null>;
   list(search: SubscriptionSearch): Promise<SubscriptionPage>;
+  /** Every subscription's state by ndid (the console's client-state boxes on every client list). */
+  states(): Promise<Map<string, SubscriptionState>>;
   findByNdid(ndid: string): Promise<SubscriptionRecord | null>;
   /** Subscriptions whose end date is in [from, to), with hotel name and plan, at most `limit` (renewal reminders). */
   endingBetween(from: Date, to: Date, limit: number): Promise<SubscriptionRecord[]>;

@@ -15,6 +15,7 @@ import {
   type UpdateClientBody,
   type BulkClientsBody,
 } from "../dtos/admin-clients.dto.js";
+import type { ClientStatesQuery } from "../dtos/admin-client-states.dto.js";
 import { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 import type { AdminBulkClientsService } from "../services/admin-bulk-clients.service.js";
 import type { AdminClientContactsService } from "../services/admin-client-contacts.service.js";
@@ -72,7 +73,12 @@ export class AdminClientsController extends BaseController {
 
   async list(req: Request, res: Response): Promise<void> {
     const query = req.validated?.query as ClientListQuery;
-    this.ok(res, ClientResponseDto.page(await this.clients.list(AdminAuthenticateMiddleware.of(req), query)));
+    this.ok(res, ClientResponseDto.page(await this.clients.listPage(AdminAuthenticateMiddleware.of(req), query)));
+  }
+
+  async states(req: Request, res: Response): Promise<void> {
+    const { ndids } = req.validated?.query as ClientStatesQuery;
+    this.ok(res, { states: await this.clients.statesOf(AdminAuthenticateMiddleware.of(req), ndids) });
   }
 
   async get(req: Request, res: Response): Promise<void> {

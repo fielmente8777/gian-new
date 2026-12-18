@@ -1,3 +1,4 @@
+import { clientStateQuery } from "./admin-client-states.dto.js";
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
@@ -17,9 +18,18 @@ export class GoogleAdsAccountsQueryDto extends BaseDto {
     filter: z.enum(["all", "linked", "unlinked", "problems"]).default("all"),
     page: z.coerce.number().int().min(1).max(1_000).default(1),
     limit: z.coerce.number().int().min(1).max(200).default(50),
+    state: clientStateQuery.meta({ description: "only accounts linked to a client in this subscription state" }),
   });
 }
 export type GoogleAdsAccountsQuery = z.infer<typeof GoogleAdsAccountsQueryDto.schema>;
+
+export class GoogleAnalyticsListQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    search: z.string().trim().max(100).optional(),
+    state: clientStateQuery,
+  });
+}
+export type GoogleAnalyticsListQuery = z.infer<typeof GoogleAnalyticsListQueryDto.schema>;
 
 export class GoogleAdsCustomerParamsDto extends BaseDto {
   static override readonly schema = z.object({ customerId: customerIdSchema });

@@ -19,6 +19,7 @@ import {
   type WalletView,
 } from "../../ai-credits/index.js";
 import type { ProfileRecord, ProfilesPort } from "../../profiles/index.js";
+import { AdminClientStates, type ClientState, type ClientStateCounts } from "./admin-client-states.service.js";
 import type {
   AdjustCreditsBody,
   AiAuditQuery,
@@ -47,6 +48,8 @@ export type WalletLevel = "healthy" | "low" | "critical" | "empty";
 
 export interface AiClientRow {
   ndid: string;
+  /** subscription state; set on the clients list only */
+  state?: ClientState | null;
   hotelName: string | null;
   hotelEmail: string | null;
   wallet: WalletView;
@@ -88,6 +91,7 @@ export class AdminAiCreditsService {
     private readonly profiles: ProfilesPort,
     private readonly audit: AdminAuditService,
     private readonly trashed: () => Promise<string[]>,
+    private readonly states?: AdminClientStates,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -114,13 +118,30 @@ export class AdminAiCreditsService {
     return this.credits.pool.reconcile(days, this.now());
   }
 
+  openaiUsage(days: number) {
+    return this.credits.usage.view(days, this.now());
+  }
+
+  /** A test of the WhatsApp alert to one number, now; logged in Activity. */
+  async testAlert(admin: AdminRecord, to: string, ip?: string) {
+    const sent = await this.credits.alerts.sendTest(to, this.now());
+    await this.record(admin, "credits.openai_alert_tested", null, null, { to: sent.to }, ip);
+    return sent;
+  }
+
+  /** The alert kinds sent now (none when nothing is due or it was sent recently). */
+  checkAlerts() {
+    return this.credits.alerts.check(this.now());
+  }
+
   async syncNow(): Promise<SyncStatus> {
     return this.credits.sync.run(this.now());
   }
 
   async topUps(): Promise<{ items: TopUp[]; totalUsd: number }> {
     const items = await this.credits.topUps.list();
-    return { items, totalUsd: Number(items.reduce((s, t) => s + t.amountUsd, 0).toFixed(4)) };
+    const paid = items.filter((t) => t.kind !== "balance");
+    return { items, totalUsd: Number(paid.reduce((s, t) => s + t.amountUsd, 0).toFixed(4)) };
   }
 
   async addTopUp(admin: AdminRecord, body: CreateTopUpBody, ip?: string): Promise<TopUp> {
@@ -259,23 +280,43 @@ export class AdminAiCreditsService {
   async clients(
     admin: AdminRecord,
     query: AiClientListQuery,
-  ): Promise<{ items: AiClientRow[]; nextCursor: string | null }> {
+  ): Promise<{ items: AiClientRow[]; nextCursor: string | null; stateCounts?: ClientStateCounts }> {
     const scope = AdminPermissions.propertyScope(admin);
-    if (scope?.size === 0) return { items: [], nextCursor: null };
+    if (scope?.size === 0) {
+      return { items: [], nextCursor: null, ...(query.after ? {} : { stateCounts: AdminClientStates.emptyCounts }) };
+    }
+    const hidden = await this.trashed();
+    const base = {
+      ...(scope ? { ndids: [...scope.keys()] } : {}),
+      ...(hidden.length ? { excludeNdids: hidden } : {}),
+    };
+    const search = query.search ? { search: query.search } : {};
+    const [filter, stateCounts] = await Promise.all([
+      this.states ? this.states.narrow(base, query.state) : base,
+      this.states && !query.after ? this.states.counts(base, search) : undefined,
+    ]);
+    const counts = stateCounts ? { stateCounts } : {};
+    if ("empty" in filter && filter.empty) return { items: [], nextCursor: null, ...counts };
     const page = await this.profiles.list({
       limit: query.limit,
       ...(query.after ? { after: query.after } : {}),
-      ...(query.search ? { search: query.search } : {}),
-      ...(scope ? { ndids: [...scope.keys()] } : {}),
-      excludeNdids: await this.trashed(),
+      ...search,
+      ...(filter.ndids ? { ndids: filter.ndids } : {}),
+      ...(filter.excludeNdids?.length ? { excludeNdids: filter.excludeNdids } : {}),
     });
-    const [wallets, settings] = await Promise.all([
-      this.credits.wallets.findMany(page.items.map((p) => p.ndid)),
+    const ndids = page.items.map((p) => p.ndid);
+    const [wallets, settings, states] = await Promise.all([
+      this.credits.wallets.findMany(ndids),
       this.credits.catalogue.getSettings(),
+      this.states ? this.states.of(ndids) : ({} as Record<string, ClientState>),
     ]);
     return {
-      items: page.items.map((p) => AdminAiCreditsService.row(p.ndid, p, wallets.get(p.ndid)!, settings)),
+      items: page.items.map((p) => ({
+        ...AdminAiCreditsService.row(p.ndid, p, wallets.get(p.ndid)!, settings),
+        state: states[p.ndid] ?? null,
+      })),
       nextCursor: page.nextCursor,
+      ...counts,
     };
   }
 

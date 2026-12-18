@@ -1,4 +1,5 @@
 import type { AdminTestAccounts, ListKind } from "./admin-test-accounts.js";
+import { AdminClientStates, type ClientState, type ClientStateCounts } from "./admin-client-states.service.js";
 import type { ClientAccountToken } from "../../auth/index.js";
 import type {
   ClientServiceName,
@@ -94,6 +95,16 @@ export interface ClientListQuery {
   search?: string;
   /** clients (default) = real hotels; test = Eazotel's own test dashboards */
   kind?: ListKind;
+  /** only clients whose subscription is in this state ("none": no subscription) */
+  state?: ClientState;
+  businessCategory?: string;
+}
+
+/** The Clients screen's page: each client's subscription state, and on the first page the boxes. */
+export interface ClientListPage extends ProfilePage {
+  states: Record<string, ClientState>;
+  /** set on the first page only (no `after`) */
+  stateCounts?: ClientStateCounts;
 }
 
 /**
@@ -115,13 +126,15 @@ export class AdminClientsService {
     private readonly notifications: HotelNotificationsPort,
     private readonly trash: Pick<ClientTrashPort, "find" | "ndids">,
     private readonly testAccounts: Pick<AdminTestAccounts, "filter" | "searchByEmail">,
+    private readonly states?: AdminClientStates,
   ) {}
 
   async list(admin: AdminRecord, query: ClientListQuery): Promise<ProfilePage> {
     const scope = AdminPermissions.propertyScope(admin);
     if (scope?.size === 0) return { items: [], nextCursor: null };
-    const { kind = "clients", ...search } = query;
-    const filter = await this.testAccounts.filter(kind, scope, await this.trash.ndids());
+    const { kind = "clients", state, ...search } = query;
+    const base = await this.testAccounts.filter(kind, scope, await this.trash.ndids());
+    const filter = this.states ? await this.states.narrow(base, state) : base;
     if (filter.empty) return { items: [], nextCursor: null };
     const byEmail = await this.testAccounts.searchByEmail(search.search);
     const page = await this.profiles.list({
@@ -131,6 +144,36 @@ export class AdminClientsService {
       ...(filter.excludeNdids ? { excludeNdids: filter.excludeNdids } : {}),
     });
     return { ...page, items: page.items.map((profile) => AdminClientsService.limitTo(profile, scope)) };
+  }
+
+  /** `list` for the Clients screen: adds each client's state, and the state boxes on the first page. */
+  async listPage(admin: AdminRecord, query: ClientListQuery): Promise<ClientListPage> {
+    const page = await this.list(admin, query);
+    if (!this.states) return { ...page, states: {} };
+    const states = await this.states.of(page.items.map((p) => p.ndid));
+    if (query.after) return { ...page, states };
+    return { ...page, states, stateCounts: await this.stateCounts(admin, query) };
+  }
+
+  /** Each client's subscription state, within the person's properties; no ndids: every subscribed client. */
+  async statesOf(admin: AdminRecord, ndids?: string[]): Promise<Record<string, ClientState>> {
+    if (!this.states) return {};
+    const scope = AdminPermissions.propertyScope(admin);
+    const wanted = ndids ?? [...(await this.states.states()).keys()];
+    return this.states.of(scope ? wanted.filter((n) => scope.has(n)) : wanted);
+  }
+
+  private async stateCounts(admin: AdminRecord, query: ClientListQuery): Promise<ClientStateCounts> {
+    const scope = AdminPermissions.propertyScope(admin);
+    if (!this.states || scope?.size === 0) return AdminClientStates.emptyCounts;
+    const base = await this.testAccounts.filter(query.kind ?? "clients", scope, await this.trash.ndids());
+    if (base.empty) return AdminClientStates.emptyCounts;
+    const byEmail = await this.testAccounts.searchByEmail(query.search);
+    return this.states.counts(base, {
+      ...(query.search ? { search: query.search } : {}),
+      ...(byEmail.length ? { orNdids: byEmail } : {}),
+      ...(query.businessCategory ? { businessCategory: query.businessCategory } : {}),
+    });
   }
 
   async get(admin: AdminRecord, ndid: string): Promise<ClientView> {

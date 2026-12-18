@@ -3,6 +3,10 @@ import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { BillingController } from "../controllers/billing.controller.js";
 import {
   accountSchema,
+  AiCreditCheckoutDto,
+  aiCreditCheckoutSchema,
+  aiCreditConfirmSchema,
+  aiCreditShopSchema,
   AutoRenewDto,
   BillingDetailsDto,
   billingDetailsSchema,
@@ -145,6 +149,52 @@ export class BillingRoutes extends BaseRoutes {
       },
       signedIn,
       c.confirmAutoRenew,
+    );
+    this.get(
+      "/ai-credits",
+      {
+        summary: "AI credit recharge packages, with GST, and the hotel's AI wallet",
+        description:
+          "Package prices are set in the admin console (AI credits → Packages) in rupees before GST; the " +
+          "answer gives each one in paise: pricePaise, gstPaise and totalPaise (what the hotel pays).",
+        response: { schema: aiCreditShopSchema },
+      },
+      signedIn,
+      c.aiCreditShop,
+    );
+    this.post(
+      "/ai-credits/checkout",
+      {
+        summary: "Start paying for an AI credit package",
+        description:
+          "Prices the package on the server (price + GST) and creates a Razorpay order. Open Razorpay checkout " +
+          "with the answer, then send its result to /ai-credits/confirm. The payment shows in the hotel's " +
+          "payments with kind ai_credits and gets a GST invoice. Account owners only.",
+        body: AiCreditCheckoutDto,
+        response: { schema: aiCreditCheckoutSchema },
+        errors: {
+          400: "AI_CREDIT_PACKAGE_NOT_AVAILABLE",
+          403: "BILLING_OWNER_ONLY, AI_WALLET_SUSPENDED",
+          409: "PRICE_CHANGED",
+          503: "BILLING_NOT_CONFIGURED",
+        },
+      },
+      signedIn,
+      c.aiCreditCheckout,
+    );
+    this.post(
+      "/ai-credits/confirm",
+      {
+        summary: "Confirm an AI credit payment (Razorpay checkout's handler result)",
+        description:
+          "Checks Razorpay's signature and adds the credits to the AI wallet. Safe to repeat; the webhook does " +
+          "the same, and the credits go in once.",
+        body: ConfirmPaymentDto,
+        response: { schema: aiCreditConfirmSchema },
+        errors: { 400: "PAYMENT_SIGNATURE_INVALID", 404: "ORDER_NOT_FOUND", 503: "BILLING_NOT_CONFIGURED" },
+      },
+      signedIn,
+      c.aiCreditConfirm,
     );
     this.get(
       "/invoices/:id/pdf",

@@ -1,3 +1,4 @@
+import type { ClientState } from "./admin-client-states.service.js";
 import type {
   HotelNotificationsPort,
   PropertyAlerts,
@@ -202,7 +203,15 @@ export class AdminClientContactsService {
    */
   async setupPage(
     admin: AdminRecord,
-    query: { limit: number; after?: string; search?: string; onlyIssues?: boolean; status?: SetupStatusFilter },
+    query: {
+      limit: number;
+      after?: string;
+      search?: string;
+      onlyIssues?: boolean;
+      status?: SetupStatusFilter;
+      /** the subscription-state box picked above the list */
+      state?: ClientState;
+    },
   ): Promise<ClientSetupPage> {
     const status = query.status ?? "all";
     const test = status === "test";
@@ -214,7 +223,13 @@ export class AdminClientContactsService {
     let nextCursor: string | null = null;
     do {
       const batch = filtering ? 50 : query.limit;
-      const page = await this.clients.list(admin, { limit: batch, after, search: query.search, kind: test ? "test" : "clients" });
+      const page = await this.clients.list(admin, {
+        limit: batch,
+        after,
+        search: query.search,
+        kind: test ? "test" : "clients",
+        ...(query.state ? { state: query.state } : {}),
+      });
       for (const profile of page.items) {
         scanned += 1;
         after = profile.ndid;

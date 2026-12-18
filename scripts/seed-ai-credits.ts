@@ -8,6 +8,7 @@
 //
 //   npx tsx scripts/seed-ai-credits.ts            # dry run: prints what it would add
 //   npx tsx scripts/seed-ai-credits.ts --apply    # writes rows that don't exist yet
+//   npx tsx scripts/seed-ai-credits.ts --packages-only --apply   # recharge packages only, no model prices
 //
 // Existing rows are never changed. Point MONGO_URI at a copy of the database to try it.
 import { parseArgs } from "node:util";
@@ -18,7 +19,13 @@ import type { PackageInput, PricingInput } from "../src/modules/ai-credits/index
 import { Database } from "../src/shared/database/database.js";
 import { LoggerFactory } from "../src/shared/logger/logger.js";
 
-const { values } = parseArgs({ options: { apply: { type: "boolean", default: false } } });
+const { values } = parseArgs({
+  options: {
+    apply: { type: "boolean", default: false },
+    // model prices change what every hotel is charged: leave them out until they are agreed
+    "packages-only": { type: "boolean", default: false },
+  },
+});
 
 /**
  * Credits per 1 USD of provider cost. 1000 → one credit = $0.001 of provider cost (≈ ₹0.09 at
@@ -66,7 +73,7 @@ const PRICING: Omit<PricingInput, "currency" | "creditConversionRate" | "status"
   { provider: "sarvam", model: "saaras:v4", inputPrice: 0, outputPrice: 0, embeddingPrice: 0, requestPrice: 0 },
 ];
 
-/** ₹, GST included. */
+/** ₹ before GST: the dashboard adds GST (billing_settings.gstPercent) at checkout, as for plans. */
 const PACKAGES: PackageInput[] = [
   { name: "Starter", credits: 2_500, price: 499, currency: "INR", status: "active", popular: false, sortOrder: 10 },
   { name: "Growth", credits: 12_000, price: 1_999, currency: "INR", status: "active", popular: true, sortOrder: 20 },
@@ -83,9 +90,10 @@ try {
     `Database "${config.database.MONGO_DB}" · ${values.apply ? "APPLYING" : "dry run (add --apply to write)"}\n`,
   );
 
-  const prices = await catalogue.listPricing();
+  const prices = values["packages-only"] ? [] : await catalogue.listPricing();
   const priced = new Set(prices.map((p) => `${p.provider}/${p.model}`));
-  for (const row of PRICING) {
+  if (values["packages-only"]) console.log("model prices: skipped (--packages-only)");
+  for (const row of values["packages-only"] ? [] : PRICING) {
     const id = `${row.provider}/${row.model}`;
     if (priced.has(id)) {
       console.log(`price ${id}: already set, left as it is`);

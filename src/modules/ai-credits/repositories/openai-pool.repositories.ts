@@ -85,6 +85,12 @@ export class ProviderCostRepository implements ProviderCostStore {
       .toArray();
   }
 
+  async costRows(from: string, to: string): Promise<DailyCost[]> {
+    return this.collection
+      .find({ date: { $gte: from, $lte: to } }, { projection: { _id: 0, date: 1, lineItem: 1, projectId: 1, amountUsd: 1 } })
+      .toArray() as Promise<DailyCost[]>;
+  }
+
   async sumSince(from: string): Promise<number> {
     const [row] = await this.collection
       .aggregate<{ total: number }>([
@@ -117,6 +123,7 @@ export class TopUpRepository implements TopUpStore {
     const doc: TopUpDocument = {
       _id: new Types.ObjectId(),
       ...input,
+      kind: input.kind ?? "topup",
       createdBy: by,
       createdAt: now,
       updatedBy: null,
@@ -139,7 +146,8 @@ export class TopUpRepository implements TopUpStore {
   }
 
   private static view({ _id, ...rest }: TopUpDocument): TopUp {
-    return { id: _id.toHexString(), ...rest };
+    // rows from before balances could be recorded are top-ups
+    return { id: _id.toHexString(), ...rest, kind: rest.kind ?? "topup" };
   }
 }
 

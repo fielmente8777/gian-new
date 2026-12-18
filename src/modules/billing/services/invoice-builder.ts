@@ -13,7 +13,8 @@ const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", 
  * - same state for Eazotel and the hotel: CGST + SGST, half the rate each; otherwise IGST;
  * - numbers run per Indian financial year (April–March): EZ/26-27/00001;
  * - payments from this checkout itemise the plan, add-ons, seats, discounts and credit; older
- *   payments and auto-renewals show one line, worked back from the amount paid.
+ *   payments and auto-renewals show one line, worked back from the amount paid;
+ * - an AI credit recharge shows one line: the package and its credits.
  */
 export class InvoiceBuilder {
   static build(input: {
@@ -27,7 +28,8 @@ export class InvoiceBuilder {
     const seller = settings.invoice;
     const sac = seller.sac || null;
     const quote = payment.quote;
-    const gstPercent = quote?.gstPercent ?? settings.gstPercent;
+    const ai = payment.kind === "ai_credits" ? (payment.aiCredits ?? null) : null;
+    const gstPercent = ai?.gstPercent ?? quote?.gstPercent ?? settings.gstPercent;
 
     let lines: InvoiceLine[];
     let adjustments: NewInvoice["adjustments"] = [];
@@ -37,7 +39,19 @@ export class InvoiceBuilder {
     const periodEnd = payment.periodEnd ?? quote?.periodEnd ?? null;
     const period = periodStart && periodEnd ? ` (${day(new Date(periodStart))} - ${day(new Date(periodEnd))})` : "";
 
-    if (quote) {
+    if (ai) {
+      lines = [
+        {
+          description: `AI credits: ${ai.packageName} package (${ai.credits.toLocaleString("en-IN")} credits)`,
+          sac,
+          quantity: 1,
+          unitPaise: ai.taxablePaise,
+          amountPaise: ai.taxablePaise,
+        },
+      ];
+      taxablePaise = ai.taxablePaise;
+      gstPaise = ai.gstPaise;
+    } else if (quote) {
       lines = quote.lines.map((l, i) => ({
         description: `${l.label}${i === 0 ? `, ${quote.cycleLabel.toLowerCase()} billing${period}` : ""}`,
         sac,

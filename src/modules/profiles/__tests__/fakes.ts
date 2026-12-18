@@ -43,6 +43,10 @@ export class InMemoryProfiles implements ProfilesPort {
     return [...this.rows.values()].find((r) => r.domain?.replace(/^www\./, "") === bare) ?? null;
   }
 
+  async count(search: Omit<ProfileSearch, "limit" | "after">) {
+    return (await this.list({ ...search, limit: Number.MAX_SAFE_INTEGER })).items.length;
+  }
+
   async list({ limit, after, search, ndids, excludeNdids, orNdids, businessCategory }: ProfileSearch) {
     const needle = search?.toLowerCase();
     const matching = [...this.rows.values()]

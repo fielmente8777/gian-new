@@ -89,8 +89,12 @@ export class StaffGoogleAdsService {
     filter: AccountFilter;
     page: number;
     limit: number;
+    /** only accounts linked to a client this says yes to (the console's state boxes) */
+    linkedTo?: (ndid: string) => boolean;
   }): Promise<Page<StaffAccountRow>> {
     let rows = await this.allRows(query.search);
+    const { linkedTo } = query;
+    if (linkedTo) rows = rows.filter((r) => r.link && linkedTo(r.link.ndid));
     if (query.filter === "linked") rows = rows.filter((r) => r.link);
     if (query.filter === "unlinked") rows = rows.filter((r) => !r.link);
     if (query.filter === "problems") rows = rows.filter((r) => r.problem);

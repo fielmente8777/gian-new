@@ -1,6 +1,10 @@
 import { ServiceUnavailableError } from "../../shared/errors/http-errors.js";
 
 const COSTS_URL = "https://api.openai.com/v1/organization/costs";
+const USAGE_URL = "https://api.openai.com/v1/organization/usage/completions";
+const PROJECTS_URL = "https://api.openai.com/v1/organization/projects";
+/** most daily buckets the Usage API returns per page */
+const USAGE_PAGE_LIMIT = 31;
 const TIMEOUT_MS = 15_000;
 const ATTEMPTS = 3;
 const MAX_WAIT_MS = 10_000;
@@ -17,10 +21,46 @@ export interface OpenAiCostRow {
   amountUsd: number;
 }
 
+/** Completions usage of one UTC day, one model, one API key, one project (Usage API). */
+export interface OpenAiUsageRow {
+  startTime: number;
+  model: string | null;
+  apiKeyId: string | null;
+  projectId: string | null;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+}
+
+export interface OpenAiProject {
+  id: string;
+  name: string;
+  status: string;
+}
+
+/** One API key of a project. OpenAI only ever shows its masked value. */
+export interface OpenAiApiKey {
+  id: string;
+  name: string;
+  redactedValue: string;
+  projectId: string;
+  createdAt: Date;
+  lastUsedAt: Date | null;
+  owner: string | null;
+}
+
 interface CostsPage {
   data?: { start_time: number; end_time: number; results?: Record<string, unknown>[] }[];
   has_more?: boolean;
   next_page?: string | null;
+}
+
+/** OpenAI's plain lists (projects, API keys): cursor = the last id. */
+interface ListPage {
+  data?: Record<string, unknown>[];
+  has_more?: boolean;
+  last_id?: string | null;
 }
 
 /**
@@ -70,6 +110,88 @@ export class OpenAiAdminClient {
       if (page.has_more && !cursor) throw new OpenAiAdminApiError(null, "OPENAI_COSTS_CURSOR_MISSING");
     } while (cursor);
     return rows;
+  }
+
+  /**
+   * Completions usage by day, model, API key and project (GET /v1/organization/usage/completions).
+   * Same admin key, paging and retry rules as costs.
+   */
+  async usage(startTime: number, endTime: number): Promise<OpenAiUsageRow[]> {
+    const rows: OpenAiUsageRow[] = [];
+    let cursor: string | null = null;
+    do {
+      const url = new URL(USAGE_URL);
+      url.searchParams.set("start_time", String(startTime));
+      url.searchParams.set("end_time", String(endTime));
+      url.searchParams.set("bucket_width", "1d");
+      url.searchParams.set("limit", String(USAGE_PAGE_LIMIT));
+      for (const g of ["model", "api_key_id", "project_id"]) url.searchParams.append("group_by", g);
+      if (cursor) url.searchParams.set("page", cursor);
+      const page = await this.fetchPage(url);
+      for (const bucket of page.data ?? []) {
+        for (const item of bucket.results ?? []) {
+          const n = (key: string) => (Number.isFinite(Number(item[key])) ? Number(item[key]) : 0);
+          const s = (key: string) => (typeof item[key] === "string" && item[key] ? (item[key] as string) : null);
+          rows.push({
+            startTime: bucket.start_time,
+            model: s("model"),
+            apiKeyId: s("api_key_id"),
+            projectId: s("project_id"),
+            requests: n("num_model_requests"),
+            inputTokens: n("input_tokens"),
+            outputTokens: n("output_tokens"),
+            cachedTokens: n("input_cached_tokens"),
+          });
+        }
+      }
+      cursor = page.has_more ? (page.next_page ?? null) : null;
+    } while (cursor);
+    return rows;
+  }
+
+  /** The organization's projects (GET /v1/organization/projects), archived ones too. */
+  async projects(): Promise<OpenAiProject[]> {
+    const out: OpenAiProject[] = [];
+    let after: string | null = null;
+    do {
+      const url = new URL(PROJECTS_URL);
+      url.searchParams.set("limit", "100");
+      url.searchParams.set("include_archived", "true");
+      if (after) url.searchParams.set("after", after);
+      const page = (await this.fetchPage(url)) as unknown as ListPage;
+      for (const p of page.data ?? []) {
+        if (typeof p.id === "string") out.push({ id: p.id, name: String(p.name ?? p.id), status: String(p.status ?? "active") });
+      }
+      after = page.has_more ? (page.last_id ?? null) : null;
+    } while (after);
+    return out;
+  }
+
+  /** A project's API keys (GET /v1/organization/projects/{id}/api_keys): names and masked values only. */
+  async apiKeys(projectId: string): Promise<OpenAiApiKey[]> {
+    const out: OpenAiApiKey[] = [];
+    let after: string | null = null;
+    do {
+      const url = new URL(`${PROJECTS_URL}/${encodeURIComponent(projectId)}/api_keys`);
+      url.searchParams.set("limit", "100");
+      if (after) url.searchParams.set("after", after);
+      const page = (await this.fetchPage(url)) as unknown as ListPage;
+      for (const k of page.data ?? []) {
+        if (typeof k.id !== "string") continue;
+        const owner = k.owner as { user?: { email?: string; name?: string }; service_account?: { name?: string } } | undefined;
+        out.push({
+          id: k.id,
+          name: String(k.name ?? k.id),
+          redactedValue: String(k.redacted_value ?? ""),
+          projectId,
+          createdAt: new Date(Number(k.created_at ?? 0) * 1000),
+          lastUsedAt: k.last_used_at ? new Date(Number(k.last_used_at) * 1000) : null,
+          owner: owner?.user?.email ?? owner?.user?.name ?? owner?.service_account?.name ?? null,
+        });
+      }
+      after = page.has_more ? (page.last_id ?? null) : null;
+    } while (after);
+    return out;
   }
 
   private costsUrl(startTime: number, endTime: number, cursor: string | null): URL {

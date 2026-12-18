@@ -180,3 +180,13 @@ A second way to pay, for the team that already invoices in Zoho Books. Razorpay 
 **Staff invoices:** `POST /admin/zoho/clients/:ndid/invoice` makes a Zoho invoice for a client at dashboard prices whichever way the switch is, and Zoho can email it.
 
 **Connection:** one OAuth connection for Eazotel's organisation (`ZohoConnectionService`): a one-time `state` in `zoho_oauth_states` (10 minutes, TTL index), the refresh token AES-256-GCM encrypted with `ZOHO_TOKEN_KEY` (`TokenCipher`), access tokens refreshed when they expire. Env: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_ACCOUNTS_URL`, `ZOHO_API_URL` (India data centre by default), `ZOHO_TOKEN_KEY`, `ZOHO_WEBHOOK_TOKEN`. Redirect URI: `<PUBLIC_URL>/api/v1/billing/zoho/callback`. Client: `src/integrations/zoho/zoho-books.client.ts` (fetch + zod, no SDK). Tests: `__tests__/zoho.test.ts` over `FakeZohoBooks`.
+
+## AI credit recharges
+
+Hotels buy AI credits the same way they buy plans (`services/ai-credit-checkout.service.ts`):
+
+1. `GET /api/v1/billing/ai-credits`: active packages from gian's `aicreditpackages` (set in the admin console, AI credits → Packages). The price there is **before GST**. The answer adds GST from `billing_settings.gstPercent` and gives `pricePaise`, `gstPaise` and `totalPaise`.
+2. `POST /api/v1/billing/ai-credits/checkout` `{ packageId, expectedTotalPaise }` creates a Razorpay order and a `payments` row with `kind: "ai_credits"` and `aiCredits` (package, credits, taxable, GST, total). Only owners, account admins and staff can do this, as with plans.
+3. `POST /api/v1/billing/ai-credits/confirm` (Razorpay's handler result), or the `payment.captured` / `order.paid` webhook on `/billing/webhooks/razorpay`, claims the order. It then adds the credits through the ai-credits module (`WalletLedgerRepository.purchase`: wallet `$inc` and a `purchase` ledger row keyed `purchase:<orderId>`, in one transaction, the same key gian uses). Then it issues the GST invoice and emails the receipt with the PDF.
+
+AI credit payments are skipped by `hasPaid` / `lastSuccessful`, so they never count as a plan payment (first-purchase offers, credit for unused time). The plan `/checkout/confirm` refuses them. gian's old `/api/v1/ai-credits/recharge` is left as it is. The dashboard no longer calls it.

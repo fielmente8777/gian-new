@@ -151,6 +151,18 @@ export class Container {
     const media = new MediaModule({ config: config.aws, logger: this.logger, auth: auth.authenticate });
     // the mobile app's pictures and icons (staff upload them; the app reads the public list)
     const appAssets = new AppAssetsModule({ config: config.aws, logger: this.logger });
+    // the alert recipients come from the admin module, built further down; read only when an alert is due
+    let superAdmins: () => Promise<string[]> = async () => [];
+    const aiCredits = new AiCreditsModule({
+      logger: this.logger,
+      mailer,
+      openai: config.openai,
+      recipients: () => superAdmins(),
+      consoleUrl: config.admin.ADMIN_CONSOLE_URL,
+      schedule: Container.schedules(config),
+      supportEmail: config.mail.MAIL_SUPPORT_EMAIL,
+      whatsapp: WhatsappCloudClient.fromConfig(config.whatsapp),
+    });
     const billing = new BillingModule({
       logger: this.logger,
       mailer,
@@ -170,6 +182,23 @@ export class Container {
         const owner = await users.port.findOwnerByNdid(ndid);
         const to = [...new Set([owner?.email, profile?.hotelEmail].filter((e): e is string => Boolean(e)))];
         return { to, hotelName: profile?.hotelName ?? null };
+      },
+      // AI credit recharges: gian's packages and wallets, through the ai-credits module
+      aiCredits: {
+        packages: () => aiCredits.port.catalogue.listPackages(),
+        display: async () => {
+          const s = await aiCredits.port.catalogue.getSettings();
+          // ₹0.50 = gian's default WhatsApp reply price (services/aiCredits/pricing.ts)
+          return { tokensPerRupee: s.tokensPerRupee, replyPrice: s.servicePrices.whatsapp_ai ?? 0.5 };
+        },
+        wallet: async (ndid) => {
+          const w = await aiCredits.port.wallets.find(ndid);
+          return { status: w.status, balance: w.balance, available: w.available };
+        },
+        purchase: async (input) => {
+          const done = await aiCredits.port.wallets.purchase(input);
+          return { balanceAfter: done.balanceAfter, replayed: done.replayed };
+        },
       },
       // name, emails and the first property's address, for checkout and invoices
       hotel: async (ndid) => {
@@ -227,16 +256,6 @@ export class Container {
           await subscriptions.port.findByNdid(ndid),
           config.clientServices.CLIENT_SERVICES_FOLLOW_EXPIRY,
         ),
-    });
-    // the alert recipients come from the admin module, built just below; read only when an alert is due
-    let superAdmins: () => Promise<string[]> = async () => [];
-    const aiCredits = new AiCreditsModule({
-      logger: this.logger,
-      mailer,
-      openai: config.openai,
-      recipients: () => superAdmins(),
-      consoleUrl: config.admin.ADMIN_CONSOLE_URL,
-      schedule: Container.schedules(config),
     });
     // the dashboard bell over gian's notifications (gian still raises and pushes them)
     const notifications = new NotificationsModule({
