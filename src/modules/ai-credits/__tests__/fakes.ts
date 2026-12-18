@@ -28,6 +28,7 @@ import {
   type PoolSettingsInput,
   type PoolStateStore,
   type PricingInput,
+  type Purchase,
   type PricingRow,
   type ProviderCostStore,
   type SyncStatus,
@@ -36,6 +37,9 @@ import {
   type TopUpStore,
   type TrackedCostDay,
   type TrackedCostStore,
+  type OpenAiUsageApi,
+  type ProviderFailure,
+  type ServiceUsage,
   type UsageSummary,
   type WalletStatus,
   type WalletStore,
@@ -215,6 +219,42 @@ export class InMemoryWallets implements WalletStore {
     return { transactionId: id, balanceBefore: before, balanceAfter: after, replayed: false };
   }
 
+  async purchase(p: Purchase): Promise<AdjustmentResult> {
+    const key = `purchase:${p.orderId}`;
+    const done = this.ledgerRows.find((r) => r.key === key);
+    if (done) {
+      if (done.ndid !== p.ndid) throw new IdempotencyKeyReusedError();
+      return { transactionId: done.id, balanceBefore: done.balanceBefore, balanceAfter: done.balanceAfter, replayed: true };
+    }
+    const w = this.wallets.get(p.ndid) ?? { ...InMemoryWallets.empty(p.ndid), exists: true };
+    const before = w.balance;
+    const after = before + p.credits;
+    this.wallets.set(p.ndid, {
+      ...w,
+      exists: true,
+      balance: after,
+      available: Math.max(0, after - w.reservedCredits),
+      totalPurchased: w.totalPurchased + p.credits,
+      lastRechargeAt: new Date(),
+    });
+    const id = nextId();
+    this.ledgerRows.push({
+      id,
+      ndid: p.ndid,
+      key,
+      type: "purchase",
+      amount: p.credits,
+      balanceBefore: before,
+      balanceAfter: after,
+      service: null,
+      description: p.description,
+      referenceId: p.orderId,
+      performedBy: null,
+      createdAt: new Date(),
+    });
+    return { transactionId: id, balanceBefore: before, balanceAfter: after, replayed: false };
+  }
+
   async setStatus(ndid: string, status: WalletStatus, reason: string, actor: Actor) {
     const w = this.wallets.get(ndid) ?? { ...InMemoryWallets.empty(ndid), exists: true };
     this.wallets.set(ndid, { ...w, status });
@@ -232,6 +272,8 @@ export const DEFAULT_CREDIT_SETTINGS: CreditSettings = {
   reservationTtlMinutes: 30,
   fallbackCreditsPer1kTokens: 1,
   fallbackCreditsPerRequest: 1,
+  servicePrices: {},
+  tokensPerRupee: 100_000,
 };
 
 export class InMemoryCatalogue implements CreditCatalogueStore {
@@ -326,6 +368,10 @@ export class InMemoryProviderCosts implements ProviderCostStore {
     return [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, amountUsd]) => ({ date, amountUsd }));
   }
 
+  async costRows(from: string, to: string) {
+    return this.rows.filter((r) => r.date >= from && r.date <= to);
+  }
+
   async lineItems(from: string, to: string) {
     const byItem = new Map<string, number>();
     for (const r of this.rows)
@@ -346,6 +392,17 @@ export class InMemoryTrackedCosts implements TrackedCostStore {
     const t = to.toISOString().slice(0, 10);
     return this.days.filter((d) => d.date >= f && d.date < t);
   }
+
+  failureRows: ProviderFailure[] = [];
+  serviceRows: ServiceUsage[] = [];
+
+  async failures(since: Date) {
+    return this.failureRows.filter((r) => r.lastAt >= since);
+  }
+
+  async byService(since: Date) {
+    return this.serviceRows.filter((r) => r.lastAt >= since);
+  }
 }
 
 export class InMemoryTopUps implements TopUpStore {
@@ -356,7 +413,7 @@ export class InMemoryTopUps implements TopUpStore {
   }
 
   async create(input: TopUpInput, by: string, now: Date) {
-    const row: TopUp = { ...input, id: nextId(), createdBy: by, createdAt: now, updatedBy: null, updatedAt: null };
+    const row: TopUp = { ...input, kind: input.kind ?? "topup", id: nextId(), createdBy: by, createdAt: now, updatedBy: null, updatedAt: null };
     this.rows.push(row);
     return { ...row };
   }
@@ -443,6 +500,33 @@ export class RecordingMailer implements Mailer {
   }
 }
 
+/** Records the WhatsApp templates the alerts send. */
+export class RecordingWhatsapp {
+  readonly sent: { to: string; template: string; language: string; params: string[] }[] = [];
+  async sendTemplate(input: { to: string; template: string; language: string; params: string[] }) {
+    this.sent.push(input);
+    return `wamid.${this.sent.length}`;
+  }
+}
+
+/** OpenAI's Usage, Projects and API-keys endpoints, with set answers. */
+export class FakeOpenAiUsage implements OpenAiUsageApi {
+  usageRows: Awaited<ReturnType<OpenAiUsageApi["usage"]>> = [];
+  projectRows: Awaited<ReturnType<OpenAiUsageApi["projects"]>> = [];
+  keyRows: Awaited<ReturnType<OpenAiUsageApi["apiKeys"]>> = [];
+  calls = 0;
+  async usage() {
+    this.calls += 1;
+    return this.usageRows;
+  }
+  async projects() {
+    return this.projectRows;
+  }
+  async apiKeys(projectId: string) {
+    return this.keyRows.filter((k) => k.projectId === projectId);
+  }
+}
+
 /** The real AiCreditsModule over in-memory stores, a fake OpenAI and a recording mailer. */
 export class TestAiCredits {
   private constructor(
@@ -456,9 +540,11 @@ export class TestAiCredits {
     readonly state: InMemoryPoolState,
     readonly openai: FakeOpenAiCosts,
     readonly mailer: RecordingMailer,
+    readonly whatsapp: RecordingWhatsapp,
+    readonly usageApi: FakeOpenAiUsage,
   ) {}
 
-  static create(options: { recipients?: string[]; openai?: boolean } = {}): TestAiCredits {
+  static create(options: { recipients?: string[]; openai?: boolean; supportEmail?: string } = {}): TestAiCredits {
     const gianAudit = new InMemoryGianAudit();
     const wallets = new InMemoryWallets(gianAudit);
     const catalogue = new InMemoryCatalogue(gianAudit);
@@ -468,6 +554,8 @@ export class TestAiCredits {
     const state = new InMemoryPoolState();
     const openai = new FakeOpenAiCosts();
     const mailer = new RecordingMailer();
+    const whatsapp = new RecordingWhatsapp();
+    const usageApi = new FakeOpenAiUsage();
     const module = new AiCreditsModule({
       logger: pino({ level: "silent" }),
       mailer,
@@ -475,6 +563,8 @@ export class TestAiCredits {
       recipients: async () => options.recipients ?? ["boss@eazotel.com"],
       consoleUrl: "https://admin.example.test",
       schedule: false,
+      ...(options.supportEmail ? { supportEmail: options.supportEmail } : {}),
+      whatsapp,
       overrides: {
         wallets,
         catalogue,
@@ -484,8 +574,22 @@ export class TestAiCredits {
         topUps,
         state,
         client: options.openai === false ? null : openai,
+        usageApi: options.openai === false ? null : usageApi,
       },
     });
-    return new TestAiCredits(module.port, gianAudit, wallets, catalogue, costs, tracked, topUps, state, openai, mailer);
+    return new TestAiCredits(
+      module.port,
+      gianAudit,
+      wallets,
+      catalogue,
+      costs,
+      tracked,
+      topUps,
+      state,
+      openai,
+      mailer,
+      whatsapp,
+      usageApi,
+    );
   }
 }

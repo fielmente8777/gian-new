@@ -1,6 +1,8 @@
 import type { PaymentGateway } from "../../../integrations/razorpay/razorpay.client.js";
 import type { Logger } from "../../../shared/logger/logger.js";
 import { WebhookNotConfiguredError, WebhookSignatureInvalidError } from "../errors/billing.errors.js";
+import type { PaymentStore } from "../types/billing.types.js";
+import { AiCreditCheckoutService } from "./ai-credit-checkout.service.js";
 import type { AutoRenewService } from "./auto-renew.service.js";
 import type { CheckoutService } from "./checkout.service.js";
 
@@ -35,6 +37,8 @@ export class BillingWebhookService {
     private readonly checkout: CheckoutService,
     private readonly autoRenew: AutoRenewService,
     private readonly logger: Logger,
+    private readonly aiCredits: AiCreditCheckoutService | null = null,
+    private readonly payments: Pick<PaymentStore, "findByOrderId"> | null = null,
   ) {}
 
   async handle(rawBody: Buffer | undefined, signature: string | undefined): Promise<void> {
@@ -64,6 +68,15 @@ export class BillingWebhookService {
 
     if (!payment?.id || !payment.order_id) return;
     if (event === "payment.captured" || event === "order.paid") {
+      // AI credit recharges share the payments list; they add credits instead of a plan period
+      if (this.aiCredits && this.payments && AiCreditCheckoutService.owns(await this.payments.findByOrderId(payment.order_id))) {
+        await this.aiCredits.applyPaid(payment.order_id, {
+          paymentId: payment.id,
+          method: payment.method ?? null,
+          paidAt: new Date(),
+        });
+        return;
+      }
       await this.checkout.applyPaid(payment.order_id, {
         paymentId: payment.id,
         method: payment.method ?? null,

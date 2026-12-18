@@ -16,6 +16,7 @@ import { InvoiceRepository } from "./repositories/invoice.repository.js";
 import { OfferRepository } from "./repositories/offer.repository.js";
 import { PaymentRepository } from "./repositories/payment.repository.js";
 import { BillingRoutes } from "./routes/billing.routes.js";
+import { AiCreditCheckoutService, type AiCreditWallets } from "./services/ai-credit-checkout.service.js";
 import { AutoRenewService } from "./services/auto-renew.service.js";
 import { SeatAllowanceService } from "./services/seat-allowance.service.js";
 import { BillingCatalogueService } from "./services/billing-catalogue.service.js";
@@ -60,6 +61,8 @@ export interface BillingModuleDeps {
   afterActivation: AfterActivation;
   /** who gets receipts */
   recipients: BillingRecipients;
+  /** AI credit packages and wallets (the ai-credits module); left out = nothing to buy */
+  aiCredits?: AiCreditWallets;
   /** the hotel's name, emails and address (profiles + users), for checkout and invoices */
   hotel: HotelLookup;
   /** Tests replace the Mongo stores and Razorpay. */
@@ -88,6 +91,8 @@ export interface BillingPort {
   zoho: { connection: ZohoConnectionService; customers: ZohoCustomersService; sync: ZohoSyncService };
   /** how many full and front-desk users a hotel's plan pays for (the team module checks it) */
   seats: SeatAllowanceService;
+  /** AI credit recharges, paid like plans */
+  aiCredits: AiCreditCheckoutService;
 }
 
 /**
@@ -213,13 +218,30 @@ export class BillingModule implements AppModule {
       now,
       provider,
     );
-    const webhook = new BillingWebhookService(gateway, checkout, autoRenew, logger);
+    const aiCreditCheckout = new AiCreditCheckoutService(
+      deps.aiCredits ?? BillingModule.noAiCredits,
+      catalogue,
+      this.stores.payments,
+      invoices,
+      notifier,
+      gateway,
+      async (ndid) => (await deps.hotel(ndid)).hotelName,
+      logger,
+      now,
+      // the same Razorpay / Zoho Books switch as plans
+      { provider, connected: zohoConnected, invoicing: zohoInvoicing },
+    );
+    const webhook = new BillingWebhookService(gateway, checkout, autoRenew, logger, aiCreditCheckout, this.stores.payments);
     const zohoSync = new ZohoSyncService(
       this.stores.zoho,
       zohoConnection,
       zohoApi,
       this.stores.payments,
-      (orderId, paid) => checkout.applyPaid(orderId, paid),
+      // a paid Zoho invoice: AI credit orders add credits, plan orders apply the plan
+      async (orderId, paid) =>
+        AiCreditCheckoutService.owns(await this.stores.payments.findByOrderId(orderId))
+          ? aiCreditCheckout.applyPaid(orderId, paid)
+          : checkout.applyPaid(orderId, paid),
       activator,
       catalogue,
       deps.subscriptions,
@@ -237,12 +259,23 @@ export class BillingModule implements AppModule {
       checkout,
       zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync },
       seats: new SeatAllowanceService(deps.subscriptions, catalogueStore, now),
+      aiCredits: aiCreditCheckout,
     };
     this.router = new BillingRoutes(
-      new BillingController(catalogue, checkout, autoRenew, webhook, invoices, zohoConnection, zohoSync),
+      new BillingController(catalogue, checkout, autoRenew, webhook, invoices, zohoConnection, zohoSync, aiCreditCheckout),
       deps.auth,
     ).router;
   }
+
+  /** No ai-credits module wired (tests, scripts): no packages to sell. */
+  private static readonly noAiCredits: AiCreditWallets = {
+    packages: async () => [],
+    wallet: async () => ({ status: "active", balance: 0, available: 0 }),
+    display: async () => ({ tokensPerRupee: 100_000, replyPrice: 0.5 }),
+    purchase: async () => {
+      throw new Error("AI credits are not wired into billing");
+    },
+  };
 
   async init(): Promise<void> {
     const { offers, payments, invoices, details } = this.stores;

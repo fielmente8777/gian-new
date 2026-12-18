@@ -921,6 +921,54 @@ describe("admin clients", () => {
     });
   });
 
+  describe("subscription state boxes and filter", () => {
+    beforeEach(() => {
+      clientTrash.rows.clear();
+      subscriptions.rows.clear();
+      subscriptions.add("aaa", "Amaltas Resort", 20);
+      subscriptions.add("bbb", "Midori Hotel", 5);
+    });
+    const ndidsOf = (data: { items: { ndid: string }[] }) => data.items.map((c) => c.ndid);
+
+    it("the first page counts every state, each row says its state, and ?state= filters", async () => {
+      const all = (await json(await call("GET", CLIENTS, boss))).data;
+      assert.deepEqual(all.stateCounts, { all: 3, active: 1, ending: 1, ended: 0, stopped: 0, none: 1 });
+      assert.deepEqual(all.states, { aaa: "active", bbb: "ending", ccc: "none" });
+
+      const ending = (await json(await call("GET", `${CLIENTS}?state=ending`, boss))).data;
+      assert.deepEqual(ndidsOf(ending), ["bbb"]);
+      assert.equal(ending.stateCounts.all, 3, "the boxes stay the same whichever one is picked");
+      assert.deepEqual(ndidsOf((await json(await call("GET", `${CLIENTS}?state=none`, boss))).data), ["ccc"]);
+      assert.deepEqual(ndidsOf((await json(await call("GET", `${CLIENTS}?state=ended`, boss))).data), []);
+
+      const searched = (await json(await call("GET", `${CLIENTS}?search=midori`, boss))).data;
+      assert.deepEqual(searched.stateCounts, { all: 1, active: 0, ending: 1, ended: 0, stopped: 0, none: 0 }, "counts follow the search");
+
+      const second = (await json(await call("GET", `${CLIENTS}?limit=1&after=aaa`, boss))).data;
+      assert.equal(second.stateCounts, undefined, "only the first page carries the boxes");
+      assert.equal((await call("GET", `${CLIENTS}?state=paused`, boss)).status, 400);
+    });
+
+    it("AI credits clients get the same boxes and filter", async () => {
+      const AI = "/api/v1/admin/ai-credits/clients";
+      const all = (await json(await call("GET", AI, boss))).data;
+      assert.deepEqual(all.stateCounts, { all: 3, active: 1, ending: 1, ended: 0, stopped: 0, none: 1 });
+      assert.equal(all.items.find((c: { ndid: string }) => c.ndid === "bbb").state, "ending");
+      assert.deepEqual(ndidsOf((await json(await call("GET", `${AI}?state=active`, boss))).data), ["aaa"]);
+    });
+
+    it("tells the state of given clients, only within the person's properties", async () => {
+      const res = (await json(await call("GET", `${CLIENTS}/states?ndids=aaa,ccc`, boss))).data;
+      assert.deepEqual(res.states, { aaa: "active", ccc: "none" });
+      const everyone = (await json(await call("GET", `${CLIENTS}/states`, boss))).data;
+      assert.deepEqual(everyone.states, { aaa: "active", bbb: "ending" });
+      const scoped = (await json(await call("GET", `${CLIENTS}/states?ndids=aaa,bbb,ccc`, staff))).data;
+      assert.deepEqual(scoped.states, { aaa: "active" }, "staff hold a property of aaa only");
+      const staffBoxes = (await json(await call("GET", CLIENTS, staff))).data.stateCounts;
+      assert.deepEqual(staffBoxes, { all: 1, active: 1, ending: 0, ended: 0, stopped: 0, none: 0 });
+    });
+  });
+
   describe("test accounts (Eazotel's own dashboards)", () => {
     beforeEach(() => {
       subscriptions.rows.clear();

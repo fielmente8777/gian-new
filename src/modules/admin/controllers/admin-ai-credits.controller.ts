@@ -9,6 +9,8 @@ import type {
   AiSettingsBody,
   BulkGrantBody,
   CostsQuery,
+  UsageQuery,
+  AlertTestBody,
   CreatePackageBody,
   CreatePricingBody,
   CreateTopUpBody,
@@ -121,6 +123,20 @@ export class AdminAiCreditsController extends BaseController {
   async costs(req: Request, res: Response): Promise<void> {
     const { days } = req.validated?.query as CostsQuery;
     this.ok(res, await this.credits.reconcile(days));
+  }
+
+  async usage(req: Request, res: Response): Promise<void> {
+    const { days } = req.validated?.query as UsageQuery;
+    this.ok(res, await this.credits.openaiUsage(days));
+  }
+
+  async testAlert(req: Request, res: Response): Promise<void> {
+    const { to } = req.body as AlertTestBody;
+    this.ok(res, await this.credits.testAlert(AdminAuthenticateMiddleware.of(req), to, req.ip));
+  }
+
+  async checkAlerts(_req: Request, res: Response): Promise<void> {
+    this.ok(res, { sent: await this.credits.checkAlerts() });
   }
 
   async sync(_req: Request, res: Response): Promise<void> {

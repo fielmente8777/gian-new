@@ -202,6 +202,8 @@ export class CreditCatalogueRepository implements CreditCatalogueStore {
       reservationTtlMinutes: s.reservationTtlMinutes,
       fallbackCreditsPer1kTokens: s.fallbackCreditsPer1kTokens ?? 1,
       fallbackCreditsPerRequest: s.fallbackCreditsPerRequest ?? 1,
+      servicePrices: { ...(s.servicePrices ?? {}) },
+      tokensPerRupee: s.tokensPerRupee ?? 100_000,
     };
   }
 }

@@ -170,3 +170,19 @@ export class ZohoInvoiceNotApplicableError extends ConflictError {
     });
   }
 }
+
+export class AiCreditPackageNotAvailableError extends BadRequestError {
+  constructor() {
+    super("This AI credit package is not available any more. Please pick another one.", {
+      code: "AI_CREDIT_PACKAGE_NOT_AVAILABLE",
+    });
+  }
+}
+
+export class AiWalletSuspendedError extends ForbiddenError {
+  constructor() {
+    super("Your AI wallet is suspended, so it can't be recharged. Please contact Eazotel support.", {
+      code: "AI_WALLET_SUSPENDED",
+    });
+  }
+}

@@ -61,6 +61,8 @@ export interface ProfilePage {
 /** What other modules may do with client profiles. */
 export interface ProfilesPort {
   list(search: ProfileSearch): Promise<ProfilePage>;
+  /** How many clients `list` would return over all its pages (no limit, no cursor). */
+  count(search: Omit<ProfileSearch, "limit" | "after">): Promise<number>;
   findByNdid(ndid: string): Promise<ProfileRecord | null>;
   /** The client whose website is on this domain ("hotel.com", "www.hotel.com" or a full URL). */
   findByDomain(domain: string): Promise<ProfileRecord | null>;

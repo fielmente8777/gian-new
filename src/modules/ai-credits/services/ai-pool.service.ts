@@ -14,6 +14,11 @@ import { UtcDays } from "./utc-days.js";
 
 const round = (n: number, places = 4) => Number(n.toFixed(places));
 
+/** OpenAI's error codes for "no credit left" (prepaid) and "over the quota" (older accounts). */
+export const OUT_OF_CREDIT_ERRORS = ["credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached"];
+/** OpenAI is out of credit while such errors came in this recently. */
+const OUT_OF_CREDIT_WINDOW_MS = 2 * 60 * 60_000;
+
 /** The company's OpenAI account as the console's AI credits overview shows it. */
 export interface PoolOverview {
   openai: {
@@ -31,6 +36,10 @@ export interface PoolOverview {
     avgDailyUsd: number;
     /** how many days the remaining pool lasts at avgDailyUsd; null when unknown */
     runwayDays: number | null;
+    /** the latest balance staff copied from OpenAI's billing page; the count starts from it */
+    balance: { amountUsd: number; on: string } | null;
+    /** OpenAI refused calls for want of credit in the last 2 hours; null = no such refusal */
+    outOfCredit: { calls: number; firstAt: Date; lastAt: Date; services: string[] } | null;
   };
   credits: WalletTotals;
   coverage: {
@@ -96,10 +105,31 @@ export class AiPoolService {
       this.costs.dailyTotals(UtcDays.add(today, -29), today),
     ]);
 
-    const topUpsUsd = topUps.reduce((sum, t) => sum + t.amountUsd, 0);
-    const trackedSince = topUps.length ? topUps.map((t) => t.paidOn).sort()[0]! : null;
-    const spentUsd = trackedSince ? await this.costs.sumSince(trackedSince) : 0;
+    // the latest balance from OpenAI's billing page restarts the count: later top-ups are added,
+    // and spend from the day after it is taken off (that day's spend is already in the balance)
+    const balance =
+      topUps
+        .filter((t) => t.kind === "balance")
+        .sort((a, b) => b.paidOn.localeCompare(a.paidOn) || b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
+    const payments = topUps.filter((t) => t.kind !== "balance" && (!balance || t.paidOn > balance.paidOn));
+    const topUpsUsd = (balance?.amountUsd ?? 0) + payments.reduce((sum, t) => sum + t.amountUsd, 0);
+    const trackedSince = balance ? balance.paidOn : payments.length ? payments.map((t) => t.paidOn).sort()[0]! : null;
+    const spentUsd = trackedSince
+      ? await this.costs.sumSince(balance ? UtcDays.add(balance.paidOn, 1) : trackedSince)
+      : 0;
     const remainingUsd = trackedSince ? topUpsUsd - spentUsd : null;
+
+    const refused = (await this.tracked.failures(new Date(now.getTime() - OUT_OF_CREDIT_WINDOW_MS))).filter(
+      (f) => f.provider === "openai" && f.errorType !== null && OUT_OF_CREDIT_ERRORS.includes(f.errorType),
+    );
+    const outOfCredit = refused.length
+      ? {
+          calls: refused.reduce((n, f) => n + f.count, 0),
+          firstAt: new Date(Math.min(...refused.map((f) => f.firstAt.getTime()))),
+          lastAt: new Date(Math.max(...refused.map((f) => f.lastAt.getTime()))),
+          services: [...new Set(refused.map((f) => f.service))],
+        }
+      : null;
 
     const spentFrom = (from: string, to = today) =>
       recent.filter((d) => d.date >= from && d.date <= to).reduce((sum, d) => sum + d.amountUsd, 0);
@@ -114,6 +144,7 @@ export class AiPoolService {
     const ratio = remainingUsd !== null && liabilityUsd ? remainingUsd / liabilityUsd : null;
 
     const alerts: PoolAlertKind[] = [];
+    if (outOfCredit) alerts.push("out_of_credit");
     if (remainingUsd !== null && remainingUsd < settings.lowPoolUsd) alerts.push("low_pool");
     if (runwayDays !== null && runwayDays < settings.lowRunwayDays) alerts.push("low_runway");
 
@@ -132,6 +163,8 @@ export class AiPoolService {
         },
         avgDailyUsd: round(avgDailyUsd),
         runwayDays: runwayDays === null ? null : round(runwayDays, 1),
+        balance: balance ? { amountUsd: balance.amountUsd, on: balance.paidOn } : null,
+        outOfCredit,
       },
       credits,
       coverage: {
