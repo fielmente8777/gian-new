@@ -62,11 +62,43 @@ export class ZohoInvoicingService {
     by: string;
     emailTo: string[];
   }): Promise<ZohoInvoiceRecord> {
-    const { ndid, quote, orderId, by, emailTo } = input;
+    const { quote } = input;
+    const months = quote.cycleMonths;
+    return this.invoiceForItems({
+      ndid: input.ndid,
+      orderId: input.orderId,
+      by: input.by,
+      emailTo: input.emailTo,
+      lines: quote.lines.map((line) => ({
+        name: line.label,
+        description: `${quote.cycleLabel} (${months === 1 ? "1 month" : `${months} months`})`,
+        amountPaise: line.monthlyPaise * months,
+      })),
+      discountPaise: quote.grossPaise - quote.taxablePaise,
+      notes: `Eazotel ${quote.plan.name} plan, ${quote.cycleLabel}. Your plan renews as soon as this invoice is paid.`,
+      expectedTotalPaise: quote.totalPaise,
+    });
+  }
+
+  /**
+   * A Zoho Books invoice for any lines (amounts before tax; Zoho adds the GST of the connected
+   * tax). Its reference is our order id, so the payment is found again when Zoho says it's paid.
+   */
+  async invoiceForItems(input: {
+    ndid: string;
+    orderId: string;
+    by: string;
+    emailTo: string[];
+    lines: { name: string; description: string; amountPaise: number }[];
+    discountPaise: number;
+    notes: string;
+    /** our total with GST, to warn staff when Zoho's tax setup gives another one */
+    expectedTotalPaise: number;
+  }): Promise<ZohoInvoiceRecord> {
+    const { ndid, orderId, by, emailTo } = input;
     const customer = await this.customerFor(ndid, by);
     const { connection, access } = await this.connection.session();
     const api = this.api!;
-    const months = quote.cycleMonths;
     const now = this.now();
 
     const created = await api.createInvoice(access, connection.orgId, {
@@ -74,15 +106,15 @@ export class ZohoInvoicingService {
       referenceNumber: orderId,
       date: ymd(now),
       dueDate: ymd(new Date(now.getTime() + DUE_DAYS * 86_400_000)),
-      lineItems: quote.lines.map((line) => ({
-        name: line.label,
-        description: `${quote.cycleLabel} (${months === 1 ? "1 month" : `${months} months`})`,
-        rate: (line.monthlyPaise * months) / 100,
+      lineItems: input.lines.map((line) => ({
+        name: line.name,
+        description: line.description,
+        rate: line.amountPaise / 100,
         quantity: 1,
         taxId: connection.taxId,
       })),
-      discount: (quote.grossPaise - quote.taxablePaise) / 100,
-      notes: `Eazotel ${quote.plan.name} plan, ${quote.cycleLabel}. Your plan renews as soon as this invoice is paid.`,
+      discount: input.discountPaise / 100,
+      notes: input.notes,
     });
     await api.markSent(access, connection.orgId, created.invoiceId);
     if (emailTo.length) {
@@ -94,10 +126,10 @@ export class ZohoInvoicingService {
       });
     }
     const sent = (await api.invoice(access, connection.orgId, created.invoiceId)) ?? created;
-    if (Math.abs(Math.round(sent.total * 100) - quote.totalPaise) > 100) {
+    if (Math.abs(Math.round(sent.total * 100) - input.expectedTotalPaise) > 100) {
       // Zoho's tax setup differs from ours: the hotel pays Zoho's total, staff should check the tax
       this.logger.warn(
-        { invoiceId: sent.invoiceId, zoho: sent.total, ours: quote.totalPaise / 100 },
+        { invoiceId: sent.invoiceId, zoho: sent.total, ours: input.expectedTotalPaise / 100 },
         "Zoho invoice total differs from the quote",
       );
     }

@@ -1,3 +1,4 @@
+import { clientStateQuery } from "./admin-client-states.dto.js";
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
@@ -264,6 +265,7 @@ export class PaymentListQueryDto extends BaseDto {
     }),
     from: z.iso.date().optional().meta({ description: "first day, India time" }),
     to: z.iso.date().optional().meta({ description: "last day, India time" }),
+    state: clientStateQuery,
   });
 }
 export type PaymentListQueryParams = z.infer<typeof PaymentListQueryDto.schema>;
@@ -273,6 +275,8 @@ export const billingOverviewSchema = loose(
   "revenue (paise) and subscription counts of real hotels; `test` = what Eazotel's own test accounts paid, never counted",
 );
 export const adminCatalogueSchema = loose("every plan (archived too), app, the settings and every offer");
-export const paymentPageSchema = loose("items (with hotelName, planCode) and total");
+export const paymentPageSchema = loose(
+  "items (with hotelName, planCode), total, and on page 1 stateCounts: payments by the client's subscription state",
+);
 export const catalogueItemSchema = loose("the saved plan, app, settings or offer");
 export const invoiceSummarySchema = loose("id, number, ndid, buyerName, totalPaise, issuedAt, emailedTo, suggestedRecipients");

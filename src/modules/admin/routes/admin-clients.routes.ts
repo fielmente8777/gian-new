@@ -25,6 +25,7 @@ import {
   openedAccountSchema,
   UpdateClientDto,
 } from "../dtos/admin-clients.dto.js";
+import { ClientStatesQueryDto, clientStatesResponseSchema } from "../dtos/admin-client-states.dto.js";
 import type { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 
 /** /api/v1/admin/clients/*. Super admins see every client; admins only their assigned properties. */
@@ -42,6 +43,19 @@ export class AdminClientsRoutes extends BaseRoutes {
       },
       auth.require("clients.view"),
       c.list,
+    );
+    this.get(
+      "/states",
+      {
+        summary: "Subscription state of clients",
+        description:
+          "For screens that load their clients in one go and filter them in the browser. Each ndid: active, " +
+          "ending (within 7 days), ended, stopped (paused) or none. Only clients within the person's properties.",
+        query: ClientStatesQueryDto,
+        response: { schema: clientStatesResponseSchema },
+      },
+      auth.require("clients.view"),
+      c.states,
     );
     this.post(
       "/bulk",

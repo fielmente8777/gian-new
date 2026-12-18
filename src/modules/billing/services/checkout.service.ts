@@ -371,7 +371,9 @@ export class CheckoutService {
   ): Promise<{ account: BillingAccount; autoRenewRequested: boolean }> {
     if (!this.gateway) throw new BillingNotConfiguredError();
     const payment = await this.payments.findByOrderId(paid.orderId);
-    if (!payment || payment.ndid !== actor.ndid || payment.source !== "gian-new") throw new OrderNotFoundError();
+    // AI credit recharges are confirmed by /billing/ai-credits/confirm
+    if (!payment || payment.ndid !== actor.ndid || payment.source !== "gian-new" || payment.kind === "ai_credits")
+      throw new OrderNotFoundError();
     if (!this.gateway.verifyPayment(paid.orderId, paid.paymentId, paid.signature))
       throw new PaymentSignatureInvalidError();
     await this.applyPaid(paid.orderId, { paymentId: paid.paymentId, method: null, paidAt: this.now() });

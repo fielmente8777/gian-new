@@ -128,6 +128,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "credits.package_changed",
   "credits.settings_changed",
   "credits.openai_topup_added",
+  "credits.openai_alert_tested",
   "credits.openai_topup_edited",
   "trade_directory.partner_added",
   "trade_directory.partner_edited",

@@ -27,7 +27,36 @@ const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
  * profiles may carry only one of them.
  */
 export class ProfileRepository {
-  async list({ limit, after, search, ndids, excludeNdids, orNdids, businessCategory }: ProfileSearch): Promise<ProfilePage> {
+  async list({ limit, after, ...search }: ProfileSearch): Promise<ProfilePage> {
+    const conditions = ProfileRepository.conditions(search);
+    if (after) conditions.push({ ndid: { $gt: after } });
+
+    // ordered by ndid so the cursor is stable; one extra row says whether more exist
+    const docs = await ProfileModel.find(conditions.length ? { $and: conditions } : {})
+      .sort({ ndid: 1 })
+      .limit(limit + 1)
+      .lean<ProfileDocument[]>()
+      .exec();
+    const items = docs
+      .slice(0, limit)
+      .map((doc) => this.toRecord(doc))
+      .filter((r) => r !== null);
+    return { items, nextCursor: docs.length > limit ? (items.at(-1)?.ndid ?? null) : null };
+  }
+
+  async count(search: Omit<ProfileSearch, "limit" | "after">): Promise<number> {
+    const conditions = ProfileRepository.conditions(search);
+    return ProfileModel.countDocuments(conditions.length ? { $and: conditions } : {}).exec();
+  }
+
+  /** The filter `list` and `count` share. */
+  private static conditions({
+    search,
+    ndids,
+    excludeNdids,
+    orNdids,
+    businessCategory,
+  }: Omit<ProfileSearch, "limit" | "after">): FilterQuery<ProfileDocument>[] {
     const conditions: FilterQuery<ProfileDocument>[] = [];
     if (businessCategory) {
       conditions.push(
@@ -38,7 +67,6 @@ export class ProfileRepository {
     }
     if (ndids) conditions.push(ProfileRepository.byNdids(ndids));
     if (excludeNdids?.length) conditions.push({ ndid: { $nin: excludeNdids } });
-    if (after) conditions.push({ ndid: { $gt: after } });
     if (search) {
       // every word typed must appear (in any order) in the name, domain or hotel email:
       // "antilla villa" finds "Hotel Villa Antilla"
@@ -56,18 +84,7 @@ export class ProfileRepository {
         ],
       });
     }
-
-    // ordered by ndid so the cursor is stable; one extra row says whether more exist
-    const docs = await ProfileModel.find(conditions.length ? { $and: conditions } : {})
-      .sort({ ndid: 1 })
-      .limit(limit + 1)
-      .lean<ProfileDocument[]>()
-      .exec();
-    const items = docs
-      .slice(0, limit)
-      .map((doc) => this.toRecord(doc))
-      .filter((r) => r !== null);
-    return { items, nextCursor: docs.length > limit ? (items.at(-1)?.ndid ?? null) : null };
+    return conditions;
   }
 
   async findByNdid(ndid: string): Promise<ProfileRecord | null> {

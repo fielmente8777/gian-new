@@ -53,6 +53,19 @@ export class ConfirmPaymentDto extends BaseDto {
 }
 export type ConfirmPaymentBody = z.infer<typeof ConfirmPaymentDto.schema>;
 
+export class AiCreditCheckoutDto extends BaseDto {
+  static override readonly schema = z.object({
+    packageId: objectId.meta({ description: "the package's id from GET /billing/ai-credits" }),
+    expectedTotalPaise: z
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .meta({ description: "the total (GST included) the hotel saw; a different server total answers 409 PRICE_CHANGED" }),
+  });
+}
+export type AiCreditCheckoutBody = z.infer<typeof AiCreditCheckoutDto.schema>;
+
 export class AutoRenewDto extends BaseDto {
   static override readonly schema = z.object({ enabled: z.boolean() });
 }
@@ -96,6 +109,9 @@ const loose = (description: string) => z.looseObject({}).meta({ description });
 export const catalogueSchema = loose("plans, apps, settings (cycles, GST, seat price) and featured offers");
 export const accountSchema = loose("phase, subscription, current terms, entitlements, catalogue, payments");
 export const quoteSchema = loose("kind, lines, discounts, credit, GST, total and the new period (amounts in paise)");
+export const aiCreditShopSchema = loose("packages (price, GST and total in paise), gstPercent, wallet, canPay, paymentsReady");
+export const aiCreditCheckoutSchema = loose("status pending + Razorpay order details and what is being bought");
+export const aiCreditConfirmSchema = loose("credited, credits, balance");
 export const checkoutSchema = loose("status pending + Razorpay order details, or status applied + account");
 export const autoRenewSchema = loose("Razorpay subscription id and key id to open checkout, or the account");
 export const billingDetailsSchema = loose("legalName, gstin, address, city, state, pinCode, email");

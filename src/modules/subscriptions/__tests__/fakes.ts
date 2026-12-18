@@ -87,6 +87,11 @@ export class InMemorySubscriptions implements SubscriptionsPort {
       .slice(0, limit);
   }
 
+  async states() {
+    const page = await this.list({ page: 1, pageSize: 1_000_000, sort: "endDate", order: "asc" });
+    return new Map(page.items.map((r) => [r.ndid, r.state] as const));
+  }
+
   async list({ page, pageSize, sort, order, state, ndids, excludeNdids, search, orNdids }: SubscriptionSearch) {
     const now = Date.now();
     const stateOf = (r: SubscriptionRecord): SubscriptionState =>

@@ -1,14 +1,47 @@
 import type { Mailer } from "../../../integrations/mail/mailer.js";
+import { WhatsappCloudClient, type WhatsappSender } from "../../../integrations/whatsapp/whatsapp-cloud.client.js";
 import type { Logger } from "../../../shared/logger/logger.js";
 import type { AlertRecipients, PoolAlertKind, PoolStateStore } from "../types/ai-credits.types.js";
+import { BadRequestError, ConflictError } from "../../../shared/errors/http-errors.js";
 import type { AiPoolService, PoolOverview } from "./ai-pool.service.js";
 
-const REPEAT_AFTER_MS = 24 * 60 * 60_000;
+export class WhatsappNotConfiguredError extends ConflictError {
+  constructor() {
+    super("Eazotel's WhatsApp number is not set on the server (WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN)", {
+      code: "WHATSAPP_NOT_CONFIGURED",
+    });
+  }
+}
+
+export class BadPhoneError extends BadRequestError {
+  constructor() {
+    super("Use a phone number with its country code, e.g. +91 98765 43210", { code: "BAD_PHONE" });
+  }
+}
+
+/** a low balance is repeated once a day; "out of credit" every 6 hours until it is fixed */
+const REPEAT_AFTER_MS: Record<PoolAlertKind, number> = {
+  low_pool: 24 * 60 * 60_000,
+  low_runway: 24 * 60 * 60_000,
+  out_of_credit: 6 * 60 * 60_000,
+};
+
+/** Where the alerts go besides the super admins and the addresses saved in the console. */
+export interface PoolAlertChannels {
+  /** always emailed (Eazotel support) */
+  alwaysEmail: string[];
+  /** Eazotel's own WhatsApp number; null = no WhatsApp alerts (number or token not set) */
+  whatsapp: WhatsappSender | null;
+}
 
 /**
- * Emails the super admins (and any extra addresses in the pool settings) when the OpenAI pool
- * runs low: below `lowPoolUsd`, or lasting fewer than `lowRunwayDays` at the last 7 days'
- * spend. Each condition is sent at most once per 24 hours, however often the sync runs.
+ * Tells Eazotel when the OpenAI account needs money:
+ *   - out_of_credit  OpenAI refused calls with credit_balance_exhausted in the last 2 hours
+ *                    (the AI replies have stopped), repeated every 6 hours while it lasts
+ *   - low_pool       the recorded balance is below `lowPoolUsd`, once a day
+ *   - low_runway     it lasts fewer than `lowRunwayDays` at the last 7 days' spend, once a day
+ * By email to Eazotel support, every active super admin and the console's extra addresses, and by
+ * WhatsApp (an approved template, from Eazotel's own number) to the console's alert numbers.
  */
 export class PoolAlertService {
   constructor(
@@ -18,55 +51,139 @@ export class PoolAlertService {
     private readonly mailer: Mailer,
     private readonly logger: Logger,
     private readonly consoleUrl: string | null,
+    private readonly channels: PoolAlertChannels = { alwaysEmail: [], whatsapp: null },
   ) {}
 
-  /** Sends what is due; returns the conditions that were emailed. */
+  /** Sends what is due; returns the conditions that were sent. */
   async check(now: Date): Promise<PoolAlertKind[]> {
     const overview = await this.pool.overview(now);
     const due: PoolAlertKind[] = [];
     for (const kind of overview.alerts) {
       const last = await this.state.lastAlert(kind);
-      if (!last || now.getTime() - last.getTime() >= REPEAT_AFTER_MS) due.push(kind);
+      if (!last || now.getTime() - last.getTime() >= REPEAT_AFTER_MS[kind]) due.push(kind);
     }
     if (due.length === 0) return [];
 
-    const to = [...new Set([...(await this.recipients()), ...overview.settings.alertEmails])];
-    if (to.length === 0) {
-      this.logger.warn({ alerts: due }, "OpenAI pool is low but there is nobody to email");
-      return [];
-    }
+    const emails = [
+      ...new Set(
+        [...this.channels.alwaysEmail, ...(await this.recipients()), ...overview.settings.alertEmails].map((e) =>
+          e.trim().toLowerCase(),
+        ),
+      ),
+    ].filter(Boolean);
+    const phones = [
+      ...new Set(
+        overview.settings.alertWhatsappNumbers
+          .map((n) => WhatsappCloudClient.normalisePhone(n))
+          .filter((n): n is string => n !== null),
+      ),
+    ];
+
     const message = PoolAlertService.compose(due, overview, this.consoleUrl);
-    for (const address of to) {
+    let sent = 0;
+    for (const address of emails) {
       try {
         await this.mailer.send({ to: address, ...message });
+        sent += 1;
       } catch (err) {
-        this.logger.error({ err, to: address }, "could not send the OpenAI pool alert");
+        this.logger.error({ err, to: address }, "could not email the OpenAI alert");
       }
     }
+    if (this.channels.whatsapp && phones.length) {
+      const { name, language } = overview.settings.alertWhatsappTemplate;
+      const params = PoolAlertService.whatsappParams(due, overview);
+      for (const to of phones) {
+        try {
+          await this.channels.whatsapp.sendTemplate({ to, template: name, language, params });
+          sent += 1;
+        } catch (err) {
+          this.logger.error({ err, to, template: name }, "could not send the OpenAI alert on WhatsApp");
+        }
+      }
+    } else if (phones.length) {
+      this.logger.warn("OpenAI alert numbers are set but Eazotel's WhatsApp number is not configured");
+    }
+
+    if (sent === 0) {
+      this.logger.warn({ alerts: due }, "OpenAI needs money but no alert could be sent");
+      return [];
+    }
     for (const kind of due) await this.state.markAlert(kind, now);
-    this.logger.warn({ alerts: due, remainingUsd: overview.openai.remainingUsd }, "OpenAI pool alert sent");
+    this.logger.warn({ alerts: due, remainingUsd: overview.openai.remainingUsd, sent }, "OpenAI alert sent");
     return due;
+  }
+
+  /**
+   * A test of the WhatsApp alert to one number, now, whatever is due: it says what the OpenAI
+   * account looks like at this moment (out of credit, low, or fine). Marks nothing as sent.
+   * Returns Meta's message id; Meta's refusal (e.g. the template not approved yet) is thrown.
+   */
+  async sendTest(to: string, now: Date): Promise<{ to: string; messageId: string; params: string[] }> {
+    if (!this.channels.whatsapp) throw new WhatsappNotConfiguredError();
+    const phone = WhatsappCloudClient.normalisePhone(to);
+    if (!phone) throw new BadPhoneError();
+    const overview = await this.pool.overview(now);
+    const kinds: PoolAlertKind[] = overview.alerts.length ? overview.alerts : ["low_pool"];
+    const params = PoolAlertService.whatsappParams(kinds, overview);
+    const { name, language } = overview.settings.alertWhatsappTemplate;
+    const messageId = await this.channels.whatsapp.sendTemplate({ to: phone, template: name, language, params });
+    this.logger.info({ to: phone, template: name }, "OpenAI alert test sent on WhatsApp");
+    return { to: phone, messageId, params };
+  }
+
+/** Where the OpenAI account is recharged. */
+  static readonly RECHARGE_URL = "https://platform.openai.com/settings/organization/billing/overview";
+
+  /**
+   * The 2 values of the approved template "openai_balance_low" (an OpenAI-only message; Meta files
+   * it as Marketing, which it does for every internal alert): {{1}} what happened, {{2}} what to do.
+   * "Eazotel system alert: {{1}}. What to do: {{2}}. This is an automatic message from Eazotel."
+   */
+  static whatsappParams(kinds: PoolAlertKind[], o: PoolOverview): [string, string] {
+    const usd = (n: number | null) => (n === null ? "unknown" : `$${Math.max(0, n).toFixed(2)}`);
+    const what = kinds.includes("out_of_credit")
+      ? `OpenAI has run out of credit: ${o.openai.outOfCredit?.calls ?? 0} AI replies failed in the last 2 hours`
+      : `OpenAI balance is low: about ${usd(o.openai.remainingUsd)} left` +
+        (o.openai.runwayDays === null ? "" : `, ${o.openai.runwayDays} days at the current spend`);
+    return [what, `Please recharge the OpenAI account (${PoolAlertService.RECHARGE_URL}) and record it in the admin console`];
   }
 
   static compose(kinds: PoolAlertKind[], o: PoolOverview, consoleUrl: string | null) {
     const usd = (n: number | null) => (n === null ? "unknown" : `$${n.toFixed(2)}`);
+    const out = kinds.includes("out_of_credit");
     const lines = [
-      "The company OpenAI account is running low.",
+      out
+        ? "The company OpenAI account has run out of credit. AI replies are failing right now."
+        : "The company OpenAI account is running low.",
       "",
-      `Remaining (top-ups minus spend): ${usd(o.openai.remainingUsd)}`,
+      ...(o.openai.outOfCredit
+        ? [
+            `Calls refused for want of credit (last 2 hours): ${o.openai.outOfCredit.calls}`,
+            `Features affected: ${o.openai.outOfCredit.services.join(", ")}`,
+            `Last refusal: ${o.openai.outOfCredit.lastAt.toISOString()}`,
+            "",
+          ]
+        : []),
+      `Remaining (recorded balance and top-ups minus spend): ${usd(o.openai.remainingUsd)}`,
       `Average daily spend, last 7 days: ${usd(o.openai.avgDailyUsd)}`,
       `Runway: ${o.openai.runwayDays === null ? "unknown" : `${o.openai.runwayDays} days`}`,
       `Unused client credits would cost: ${usd(o.coverage.liabilityUsd)}`,
       "",
-      ...kinds.map((k) =>
+      ...kinds.flatMap((k) =>
         k === "low_pool"
-          ? `- Below the $${o.settings.lowPoolUsd} alert level.`
-          : `- Lasts fewer than ${o.settings.lowRunwayDays} days.`,
+          ? [`- Below the $${o.settings.lowPoolUsd} alert level.`]
+          : k === "low_runway"
+            ? [`- Lasts fewer than ${o.settings.lowRunwayDays} days.`]
+            : [],
       ),
       "",
-      "Top up the OpenAI account, then record the top-up in the admin console (AI credits > OpenAI).",
-      ...(consoleUrl ? [`${consoleUrl.replace(/\/$/, "")}/ai-credits`] : []),
+      "Please recharge: platform.openai.com > Settings > Billing. Then record the payment, or the balance",
+      "OpenAI shows, in the admin console (AI credits > OpenAI).",
+      ...(consoleUrl ? [`${consoleUrl.replace(/\/$/, "")}/ai-credits/openai`] : []),
     ];
-    return { subject: "OpenAI credit pool is running low", text: lines.join("\n") };
+    return {
+      subject: out ? "OpenAI is out of credit: AI replies are failing" : "OpenAI balance is low: please recharge",
+      text: lines.join("\n"),
+    };
   }
 }

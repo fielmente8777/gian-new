@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
 import { UtcDays } from "../../ai-credits/index.js";
+import { clientStateQuery } from "./admin-client-states.dto.js";
 
 const ndid = z.string().trim().min(1).max(64);
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
@@ -40,6 +41,7 @@ export class AiClientListQueryDto extends BaseDto {
     limit: z.coerce.number().int().min(1).max(100).default(25),
     after: ndid.optional().meta({ description: "`nextCursor` from the previous page" }),
     search: optionalSearch.meta({ description: "part of the hotel name, domain or hotel email, or an exact ndid" }),
+    state: clientStateQuery,
   });
 }
 export type AiClientListQuery = z.infer<typeof AiClientListQueryDto.schema>;
@@ -172,6 +174,26 @@ export class AiSettingsDto extends BaseDto {
           reservationTtlMinutes: z.number().int().min(5).max(1440),
           fallbackCreditsPer1kTokens: z.number().min(0).max(100_000),
           fallbackCreditsPerRequest: z.number().min(0).max(100_000),
+          tokensPerRupee: z
+            .number()
+            .int()
+            .min(1)
+            .max(100_000_000)
+            .meta({ description: "Display only: tokens shown per ₹1 of wallet balance on the recharge packages" }),
+          servicePrices: z
+            .record(
+              z.string().regex(/^[a-z0-9_]{1,60}$/, "Use the service key, e.g. whatsapp_ai"),
+              z
+                .number()
+                .positive("Every AI use is charged: use a price above 0")
+                .max(100_000)
+                .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "At most 2 decimals (paise)"),
+            )
+            .refine((m) => Object.keys(m).length <= 100, "At most 100 services")
+            .meta({
+              description:
+                "Price per use in ₹ by service, above 0 (replaces the whole list). A service left out costs gian's default price",
+            }),
         })
         .partial()
         .optional()
@@ -182,6 +204,21 @@ export class AiSettingsDto extends BaseDto {
           lowRunwayDays: z.number().min(0).max(365),
           alertEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(20),
           usdInrRate: z.number().positive().max(1000).nullable(),
+          alertWhatsappNumbers: z
+            .array(
+              z
+                .string()
+                .trim()
+                .regex(/^\+?[\d\s-]{10,20}$/, "Use a phone number with its country code, e.g. +91 98765 43210"),
+            )
+            .max(10)
+            .meta({ description: "told on WhatsApp, from Eazotel's own number, when OpenAI needs money" }),
+          alertWhatsappTemplate: z
+            .object({
+              name: z.string().trim().regex(/^[a-z0-9_]{1,512}$/, "Use the template's name, e.g. openai_balance_low"),
+              language: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "e.g. en or en_US"),
+            })
+            .meta({ description: "the approved WhatsApp template; its body takes {{1}} what happened, {{2}} what to do" }),
         })
         .partial()
         .optional()
@@ -201,7 +238,8 @@ const paidOn = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
   .refine((v) => UtcDays.isDate(v), "Not a real date");
 const topUpFields = {
-  amountUsd: z.number().positive().max(1_000_000),
+  // a balance can be 0 or below (OpenAI lets usage run a little past it); a top-up is always more than 0
+  amountUsd: z.number().min(-10_000).max(1_000_000),
   paidOn: paidOn.meta({ description: "the day the money reached OpenAI (UTC)" }),
   note: z
     .string()
@@ -212,7 +250,17 @@ const topUpFields = {
 };
 
 export class CreateTopUpDto extends BaseDto {
-  static override readonly schema = z.object({ ...topUpFields, note: topUpFields.note.default(null) });
+  static override readonly schema = z
+    .object({
+      ...topUpFields,
+      note: topUpFields.note.default(null),
+      kind: z.enum(["topup", "balance"]).default("topup").meta({
+        description:
+          "topup: money paid into OpenAI. balance: the balance OpenAI's billing page shows today; the latest one " +
+          "restarts the count (later top-ups added, spend after that day taken off)",
+      }),
+    })
+    .refine((v) => v.kind === "balance" || v.amountUsd > 0, { path: ["amountUsd"], message: "A top-up must be more than 0" });
 }
 export type CreateTopUpBody = z.infer<typeof CreateTopUpDto.schema>;
 
@@ -220,6 +268,21 @@ export class UpdateTopUpDto extends BaseDto {
   static override readonly schema = atLeastOne(z.object(topUpFields).partial());
 }
 export type UpdateTopUpBody = z.infer<typeof UpdateTopUpDto.schema>;
+
+export class AlertTestDto extends BaseDto {
+  static override readonly schema = z.object({
+    to: z
+      .string()
+      .trim()
+      .regex(/^\+?[\d\s-]{10,20}$/, "Use a phone number with its country code, e.g. +91 98765 43210"),
+  });
+}
+export type AlertTestBody = z.infer<typeof AlertTestDto.schema>;
+
+export class UsageQueryDto extends BaseDto {
+  static override readonly schema = z.object({ days: z.coerce.number().int().min(1).max(90).default(30) });
+}
+export type UsageQuery = z.infer<typeof UsageQueryDto.schema>;
 
 export class CostsQueryDto extends BaseDto {
   static override readonly schema = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) });
@@ -239,7 +302,9 @@ const loose = (description: string) => z.looseObject({}).meta({ description });
 export const aiOverviewSchema = loose(
   "openai (pool, spend, runway, lastSync), credits (wallet totals), coverage, alerts, lowWallets",
 );
-export const aiClientPageSchema = loose("items (ndid, hotelName, wallet, level), nextCursor");
+export const aiClientPageSchema = loose(
+  "items (ndid, hotelName, wallet, level, state), nextCursor, stateCounts (first page: all/active/ending/ended/stopped/none)",
+);
 export const aiClientSchema = loose("client, wallet, level, usage (last 30 days by service and model)");
 export const ledgerPageSchema = loose(
   "items (type, amount, balanceBefore/After, description, performedBy), nextCursor",
@@ -253,6 +318,9 @@ export const pricingRowSchema = loose("the pricing row, appliesWithinSeconds");
 export const packageListSchema = loose("packages");
 export const aiSettingsSchema = loose("credits (gian's settings), pool (alerts and USD→INR rate)");
 export const topUpListSchema = loose("items, totalUsd");
+export const aiUsageSchema = loose(
+  "OpenAI usage (totals, daily, models, apiKeys, projects), Eazotel features (services) and failures; or { sent }",
+);
 export const topUpSchema = loose("the top-up");
 export const reconciliationSchema = loose("days (openaiUsd, trackedUsd, billedUsd, gapUsd), totals, lineItems");
 export const syncStatusSchema = loose("at, ok, from, to, rows, error");

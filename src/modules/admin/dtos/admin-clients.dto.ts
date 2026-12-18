@@ -4,7 +4,8 @@ import { BaseDto } from "../../../shared/http/base-dto.js";
 import type { ProfilePage, ProfileRecord } from "../../profiles/index.js";
 import { CLIENT_SERVICES } from "../../client-services/index.js";
 import { LEAD_SOURCES, type LeadSource } from "../../hotel-notifications/index.js";
-import type { ClientServicesView, ClientView, OpenedAccount } from "../services/admin-clients.service.js";
+import type { ClientListPage, ClientServicesView, ClientView, OpenedAccount } from "../services/admin-clients.service.js";
+import { clientStateCountsSchema, clientStateQuery, clientStatesSchema } from "./admin-client-states.dto.js";
 import { BULK_CLIENT_ACTIONS } from "../services/admin-bulk-clients.service.js";
 
 const ndid = z.string().trim().min(1).max(64);
@@ -30,6 +31,7 @@ export class ClientListQueryDto extends BaseDto {
       .regex(/^[a-z0-9_]{1,40}$/, "Invalid category")
       .optional()
       .meta({ description: 'only clients of this business category code; "none": no category chosen yet' }),
+    state: clientStateQuery,
   });
 }
 export type ClientListQuery = z.infer<typeof ClientListQueryDto.schema>;
@@ -116,6 +118,8 @@ const clientSummarySchema = z.object({
 export const clientPageSchema = z.object({
   items: z.array(clientSummarySchema),
   nextCursor: z.string().nullable(),
+  states: clientStatesSchema,
+  stateCounts: clientStateCountsSchema.optional(),
 });
 
 /** The hotel dashboard switcher's list: each client also says whether it is active. */
@@ -285,6 +289,7 @@ export class ClientSetupQueryDto extends BaseDto {
         "active = a running subscription (only these get the monthly report); inactive = ended, stopped or none; " +
         "test = Eazotel's own test accounts",
     }),
+    state: clientStateQuery,
   });
 }
 export type ClientSetupQuery = z.infer<typeof ClientSetupQueryDto.schema>;
@@ -415,8 +420,18 @@ export const deletionResultSchema = z.object({
 });
 
 export class ClientResponseDto {
-  static page({ items, nextCursor }: ProfilePage): z.infer<typeof clientPageSchema> {
-    return { items: items.map((profile) => ClientResponseDto.summary(profile)), nextCursor };
+  static page({
+    items,
+    nextCursor,
+    states = {},
+    stateCounts,
+  }: ProfilePage & Partial<Pick<ClientListPage, "states" | "stateCounts">>): z.infer<typeof clientPageSchema> {
+    return {
+      items: items.map((profile) => ClientResponseDto.summary(profile)),
+      nextCursor,
+      states,
+      ...(stateCounts ? { stateCounts } : {}),
+    };
   }
 
   static client({ profile, owner, trash }: ClientView): z.infer<typeof clientSchema> {

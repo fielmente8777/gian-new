@@ -1,3 +1,10 @@
+import {
+  CLIENT_STATES,
+  type AdminClientStates,
+  type ClientScope,
+  type ClientState,
+  type ClientStateCounts,
+} from "./admin-client-states.service.js";
 import type {
   AdminCatalogue,
   AppInput,
@@ -60,6 +67,7 @@ export class AdminBillingService {
     private readonly billing: BillingPort,
     private readonly audit: AdminAuditService,
     private readonly testAccounts: Pick<AdminTestAccounts, "ndids"> = { ndids: async () => [] },
+    private readonly states?: AdminClientStates,
   ) {}
 
   async overview(): Promise<AdminBillingOverview> {
@@ -89,10 +97,10 @@ export class AdminBillingService {
    */
   async payments(
     admin: AdminRecord,
-    query: Omit<PaymentQuery, "ndids" | "excludeNdids"> & { kind?: PaymentKind },
-  ): Promise<{ items: PaymentRow[]; total: number }> {
+    query: Omit<PaymentQuery, "ndids" | "excludeNdids"> & { kind?: PaymentKind; state?: ClientState },
+  ): Promise<{ items: PaymentRow[]; total: number; stateCounts?: ClientStateCounts }> {
     // one client's own payments (its page) show whatever kind it is
-    const { kind: asked = "live", ...rest } = query;
+    const { kind: asked = "live", state, ...rest } = query;
     const kind: PaymentKind | null = rest.ndid ? null : asked;
     const scope = AdminPermissions.propertyScope(admin);
     if (scope && rest.ndid && !scope.has(rest.ndid)) return { items: [], total: 0 };
@@ -103,13 +111,46 @@ export class AdminBillingService {
       ndids = (ndids ?? test).filter((n) => test.includes(n));
       if (!ndids.length) return { items: [], total: 0 };
     }
-    const page: PaymentPage = await this.billing.reports.payments({
-      ...rest,
+    const base = {
       ...(ndids ? { ndids } : {}),
       ...(kind === "live" && test.length ? { excludeNdids: test } : {}),
+    };
+    // the state boxes: how many payments came from clients in each state (first page, list view only)
+    const withCounts = this.states && !rest.ndid && rest.page === 1;
+    const [filter, stateCounts] = await Promise.all([
+      this.states ? this.states.narrow(base, state) : base,
+      withCounts ? this.paymentStateCounts(base, rest) : undefined,
+    ]);
+    const counts = stateCounts ? { stateCounts } : {};
+    if ("empty" in filter && filter.empty) return { items: [], total: 0, ...counts };
+    const page: PaymentPage = await this.billing.reports.payments({
+      ...rest,
+      ...(filter.ndids ? { ndids: filter.ndids } : {}),
+      ...(filter.excludeNdids?.length ? { excludeNdids: filter.excludeNdids } : {}),
     });
     const invoices = await this.billing.invoices.numbersFor(page.items.map((p) => p.orderId));
-    return { ...page, items: page.items.map((p) => ({ ...p, invoice: invoices.get(p.orderId) ?? null })) };
+    return { ...page, items: page.items.map((p) => ({ ...p, invoice: invoices.get(p.orderId) ?? null })), ...counts };
+  }
+
+  private async paymentStateCounts(
+    base: ClientScope,
+    rest: Omit<PaymentQuery, "ndids" | "excludeNdids">,
+  ): Promise<ClientStateCounts> {
+    const states = this.states!;
+    const totalFor = async (state?: ClientState) => {
+      const scope = await states.narrow(base, state);
+      if (scope.empty) return 0;
+      const page = await this.billing.reports.payments({
+        ...rest,
+        page: 1,
+        pageSize: 1,
+        ...(scope.ndids ? { ndids: scope.ndids } : {}),
+        ...(scope.excludeNdids?.length ? { excludeNdids: scope.excludeNdids } : {}),
+      });
+      return page.total;
+    };
+    const [all, ...each] = await Promise.all([undefined, ...CLIENT_STATES].map((s) => totalFor(s)));
+    return { all: all!, ...(Object.fromEntries(CLIENT_STATES.map((s, i) => [s, each[i]!])) as Record<ClientState, number>) };
   }
 
   async invoice(admin: AdminRecord, id: string): Promise<InvoiceSummary> {

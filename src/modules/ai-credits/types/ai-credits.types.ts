@@ -91,6 +91,21 @@ export interface AdjustmentResult {
   replayed: boolean;
 }
 
+/** Credits a hotel paid for (a recharge package), added once per payment order. */
+export interface Purchase {
+  ndid: string;
+  /** whole credits, > 0 */
+  credits: number;
+  /** the payment order: the same order twice adds the credits once */
+  orderId: string;
+  paymentId: string;
+  /** what the ledger row says, e.g. "Growth package recharge" */
+  description: string;
+  /** what was paid, in paise, GST included */
+  amountPaise: number;
+  currency: string;
+}
+
 export interface WalletTotals {
   wallets: number;
   suspended: number;
@@ -114,6 +129,12 @@ export interface WalletStore {
    * A deduction never takes more than the available credits (InsufficientCreditsError).
    */
   adjust(adjustment: Adjustment, actor: Actor): Promise<AdjustmentResult>;
+  /**
+   * Adds paid credits in one transaction: wallet (balance, totalPurchased, lastRechargeAt) and a
+   * `purchase` ledger row keyed `purchase:<orderId>`, the key gian's own recharge uses, so an
+   * order is credited once whichever backend gets to it first.
+   */
+  purchase(purchase: Purchase): Promise<AdjustmentResult>;
   setStatus(ndid: string, status: WalletStatus, reason: string, actor: Actor): Promise<{ before: WalletStatus }>;
 }
 
@@ -163,6 +184,16 @@ export interface CreditSettings {
   reservationTtlMinutes: number;
   fallbackCreditsPer1kTokens: number;
   fallbackCreditsPerRequest: number;
+  /**
+   * Price per use, by service (1 credit = Rs 1): whatsapp_ai 0.5 = Rs 0.50 per reply whatever
+   * its length. Always above 0. A service not listed costs gian's default price.
+   */
+  servicePrices: Record<string, number>;
+  /**
+   * Display only: the tokens one ₹ of wallet balance is shown as on the recharge packages
+   * (₹499 ≈ 49.9M tokens). The wallet and every charge stay in ₹.
+   */
+  tokensPerRupee: number;
 }
 
 export interface Changed<T> {
@@ -223,6 +254,39 @@ export interface ProviderCostStore {
   dailyTotals(from: string, to: string): Promise<{ date: string; amountUsd: number }[]>;
   lineItems(from: string, to: string): Promise<{ lineItem: string; amountUsd: number }[]>;
   sumSince(from: string): Promise<number>;
+  /** every saved row (day, line item, project), both ends included */
+  costRows(from: string, to: string): Promise<DailyCost[]>;
+}
+
+/** OpenAI's organization usage, projects and API keys (integrations/openai, admin key). */
+export interface OpenAiUsageApi {
+  usage(
+    startTime: number,
+    endTime: number,
+  ): Promise<
+    {
+      startTime: number;
+      model: string | null;
+      apiKeyId: string | null;
+      projectId: string | null;
+      requests: number;
+      inputTokens: number;
+      outputTokens: number;
+      cachedTokens: number;
+    }[]
+  >;
+  projects(): Promise<{ id: string; name: string; status: string }[]>;
+  apiKeys(projectId: string): Promise<
+    {
+      id: string;
+      name: string;
+      redactedValue: string;
+      projectId: string;
+      createdAt: Date;
+      lastUsedAt: Date | null;
+      owner: string | null;
+    }[]
+  >;
 }
 
 /** What gian itself recorded for OpenAI calls, per UTC day, to compare with OpenAI's bill. */
@@ -235,13 +299,48 @@ export interface TrackedCostDay {
   calls: number;
 }
 
+/** Failed AI calls of one kind (provider, feature, HTTP status, error), as gian recorded them. */
+export interface ProviderFailure {
+  provider: string;
+  service: string;
+  model: string;
+  httpStatus: number | null;
+  errorType: string | null;
+  count: number;
+  firstAt: Date;
+  lastAt: Date;
+}
+
+/** Calls per Eazotel feature and provider/model (aiprovidercalls), for the usage screen. */
+export interface ServiceUsage {
+  service: string;
+  provider: string;
+  model: string;
+  calls: number;
+  failed: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** USD where gian could price the call */
+  costUsd: number;
+  lastAt: Date;
+}
+
 export interface TrackedCostStore {
   daily(from: Date, to: Date): Promise<TrackedCostDay[]>;
+  /** failed calls since `since`, grouped, most frequent first */
+  failures(since: Date): Promise<ProviderFailure[]>;
+  /** calls since `since` by feature, provider and model, busiest first */
+  byService(since: Date): Promise<ServiceUsage[]>;
 }
 
 /** Money put into the OpenAI account, recorded by hand (OpenAI has no balance API). */
 export interface TopUp {
   id: string;
+  /**
+   * topup: money paid into OpenAI. balance: the balance OpenAI's billing page showed that day;
+   * the latest balance restarts the count (later top-ups are added, spend after that day taken off).
+   */
+  kind: "topup" | "balance";
   amountUsd: number;
   /** YYYY-MM-DD the money reached OpenAI */
   paidOn: string;
@@ -251,7 +350,7 @@ export interface TopUp {
   updatedBy: string | null;
   updatedAt: Date | null;
 }
-export type TopUpInput = Pick<TopUp, "amountUsd" | "paidOn" | "note">;
+export type TopUpInput = Pick<TopUp, "amountUsd" | "paidOn" | "note"> & { kind?: TopUp["kind"] };
 
 export interface TopUpStore {
   list(): Promise<TopUp[]>;
@@ -265,27 +364,40 @@ export interface PoolSettings {
   lowPoolUsd: number;
   /** alert when the pool lasts fewer days than this at the last 7 days' spend */
   lowRunwayDays: number;
-  /** besides every active super admin */
+  /** besides every active super admin and Eazotel support (always emailed) */
   alertEmails: string[];
+  /** WhatsApp numbers (country code first) told by Eazotel's own number; [] = no WhatsApp alert */
+  alertWhatsappNumbers: string[];
+  /**
+   * the approved WhatsApp template for the alert: openai_balance_low, whose body takes 2 values:
+   * what happened, what to do (ai_credits_low is the hotels' own wallet alert, not this one)
+   */
+  alertWhatsappTemplate: { name: string; language: string };
   /** for showing ₹ next to USD; null = not set, nothing converted */
   usdInrRate: number | null;
   usdInrRateUpdatedAt: Date | null;
   updatedBy: string | null;
 }
 export type PoolSettingsInput = Partial<
-  Pick<PoolSettings, "lowPoolUsd" | "lowRunwayDays" | "alertEmails" | "usdInrRate">
+  Pick<
+    PoolSettings,
+    "lowPoolUsd" | "lowRunwayDays" | "alertEmails" | "usdInrRate" | "alertWhatsappNumbers" | "alertWhatsappTemplate"
+  >
 >;
 
 export const DEFAULT_POOL_SETTINGS: PoolSettings = {
   lowPoolUsd: 25,
   lowRunwayDays: 5,
   alertEmails: [],
+  alertWhatsappNumbers: [],
+  alertWhatsappTemplate: { name: "openai_balance_low", language: "en" },
   usdInrRate: null,
   usdInrRateUpdatedAt: null,
   updatedBy: null,
 };
 
-export type PoolAlertKind = "low_pool" | "low_runway";
+/** out_of_credit: OpenAI refused calls for want of credit (credit_balance_exhausted / insufficient_quota) */
+export type PoolAlertKind = "low_pool" | "low_runway" | "out_of_credit";
 
 export interface SyncStatus {
   at: Date;

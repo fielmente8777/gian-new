@@ -1,3 +1,4 @@
+import type { AiCreditPackageRow, AiCreditWallets } from "../services/ai-credit-checkout.service.js";
 import { createHmac } from "node:crypto";
 
 import { pino } from "pino";
@@ -294,10 +295,10 @@ export class InMemoryPayments implements PaymentStore {
       .length;
   }
   async hasPaid(ndid: string) {
-    return this.rows.some((p) => p.ndid === ndid && p.status === "SUCCESS");
+    return this.rows.some((p) => p.ndid === ndid && p.status === "SUCCESS" && p.kind !== "ai_credits");
   }
   async lastSuccessful(ndid: string) {
-    return this.rows.filter((p) => p.ndid === ndid && p.status === "SUCCESS").at(-1) ?? null;
+    return this.rows.filter((p) => p.ndid === ndid && p.status === "SUCCESS" && p.kind !== "ai_credits").at(-1) ?? null;
   }
   async revenue(_now?: Date, filter: { ndids?: string[]; excludeNdids?: string[] } = {}): Promise<RevenueSummary> {
     const paid = this.rows.filter(
@@ -498,9 +499,39 @@ export const testHotel = async (): Promise<HotelInfo> => ({
   pinCode: "302001",
 });
 
+/** Wallets + packages, with the ledger's "purchase:<orderId> once" rule. */
+export class FakeAiWallets implements AiCreditWallets {
+  readonly balances = new Map<string, number>();
+  readonly credited = new Set<string>();
+  suspended = new Set<string>();
+  rows: AiCreditPackageRow[] = [
+    { id: "64b000000000000000000001", name: "Starter", credits: 2500, price: 499, currency: "INR", status: "active", popular: false, sortOrder: 10 },
+    { id: "64b000000000000000000002", name: "Growth", credits: 12000, price: 1999, currency: "INR", status: "active", popular: true, sortOrder: 20 },
+    { id: "64b000000000000000000003", name: "Old", credits: 100, price: 99, currency: "INR", status: "inactive", popular: false, sortOrder: 5 },
+  ];
+
+  async packages() {
+    return this.rows;
+  }
+  async display() {
+    return { tokensPerRupee: 100_000, replyPrice: 0.5 };
+  }
+  async wallet(ndid: string) {
+    const balance = this.balances.get(ndid) ?? 0;
+    return { status: this.suspended.has(ndid) ? ("suspended" as const) : ("active" as const), balance, available: balance };
+  }
+  async purchase(input: { ndid: string; credits: number; orderId: string }) {
+    const before = this.balances.get(input.ndid) ?? 0;
+    if (this.credited.has(input.orderId)) return { balanceAfter: before, replayed: true };
+    this.credited.add(input.orderId);
+    this.balances.set(input.ndid, before + input.credits);
+    return { balanceAfter: before + input.credits, replayed: false };
+  }
+}
+
 /** The billing port the admin module needs, over in-memory stores. */
 export class TestBillingPort {
-  static create(now: () => Date = () => new Date()) {
+  static create(now: () => Date = () => new Date(), aiCredits?: AiCreditWallets) {
     const catalogue = new InMemoryCatalogue();
     const offers = new InMemoryOffers();
     const payments = new InMemoryPayments();
@@ -531,6 +562,7 @@ export class TestBillingPort {
       },
       recipients: async () => ({ to: ["owner@hotel.test"], hotelName: "Hotel Test" }),
       hotel: testHotel,
+      ...(aiCredits ? { aiCredits } : {}),
       overrides: {
         catalogue,
         offers,

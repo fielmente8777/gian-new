@@ -2,6 +2,7 @@ import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import type { AdminGoogleAdsController } from "../controllers/admin-google-ads.controller.js";
 import {
   GoogleAdsAccountsQueryDto,
+  GoogleAnalyticsListQueryDto,
   GoogleAdsBudgetDto,
   GoogleAdsCampaignParamsDto,
   GoogleAdsChangesQueryDto,
@@ -45,6 +46,17 @@ export class AdminGoogleAdsRoutes extends BaseRoutes {
       },
       manage,
       c.overview,
+    );
+    this.get(
+      "/analytics",
+      {
+        summary: "Every hotel property's Google Analytics connection, with the client's subscription state",
+        description: "Read only. `stateCounts` count the rows matching the search; `state` keeps one state.",
+        query: GoogleAnalyticsListQueryDto,
+        response: { schema: googleAdsObjectSchema, description: "{ items, stateCounts }" },
+      },
+      manage,
+      c.analytics,
     );
     this.get(
       "/accounts",

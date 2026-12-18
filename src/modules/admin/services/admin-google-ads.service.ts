@@ -1,3 +1,5 @@
+import { StaffAnalyticsConnectionsRepository } from "../../google-analytics/index.js";
+import type { AdminClientStates, ClientState, ClientStateCounts } from "./admin-client-states.service.js";
 import {
   GoogleAdsAccountNotLinkedError,
   type AccountFilter,
@@ -39,7 +41,34 @@ export class AdminGoogleAdsService {
     private readonly ads: StaffGoogleAdsService,
     private readonly profiles: ProfilesPort,
     private readonly audit: AdminAuditService,
+    private readonly states?: AdminClientStates,
+    private readonly analyticsConnections: Pick<StaffAnalyticsConnectionsRepository, "listAll"> = new StaffAnalyticsConnectionsRepository(),
   ) {}
+
+  /**
+   * Every hotel property's Google Analytics connection (read only), with its client's subscription
+   * state; `state` keeps one state, `search` matches hotel, property, Google email, property id or ndid.
+   * The boxes count the rows matching the search, whatever state is picked. Admins see only their properties.
+   */
+  async analytics(admin: AdminRecord, query: { search?: string; state?: ClientState }) {
+    const scope = AdminPermissions.propertyScope(admin);
+    const states = this.states ? await this.states.states() : null;
+    const stateOf = (ndid: string | null): ClientState => (ndid && states?.get(ndid)) || "none";
+    const words = (query.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    const matching = (await this.analyticsConnections.listAll())
+      .filter((r) => !scope || (r.ndid !== null && scope.get(r.ndid)?.has(r.hid)))
+      .filter((r) => {
+        const text = [r.hotelName, r.propertyName, r.googleEmail, r.propertyId, r.ndid, r.hid].join(" ").toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
+      .map((r) => ({ ...r, clientState: stateOf(r.ndid) }));
+    const stateCounts: ClientStateCounts = { all: matching.length, active: 0, ending: 0, ended: 0, stopped: 0, none: 0 };
+    for (const r of matching) stateCounts[r.clientState] += 1;
+    return {
+      items: query.state ? matching.filter((r) => r.clientState === query.state) : matching,
+      stateCounts,
+    };
+  }
 
   async overview() {
     const overview = await this.ads.overview();
@@ -61,10 +90,32 @@ export class AdminGoogleAdsService {
     };
   }
 
-  async accounts(query: { search?: string; filter: AccountFilter; page: number; limit: number }) {
-    const page = await this.ads.accounts(query);
+  async accounts(query: { search?: string; filter: AccountFilter; page: number; limit: number; state?: ClientState }) {
+    const { state, ...rest } = query;
+    const states = this.states ? await this.states.states() : null;
+    const stateOf = (ndid: string): ClientState => states?.get(ndid) ?? "none";
+    const page = await this.ads.accounts({ ...rest, ...(state && states ? { linkedTo: (n) => stateOf(n) === state } : {}) });
     const names = await this.names(page.items.map((r) => r.link?.ndid).filter((n): n is string => Boolean(n)));
-    return { ...page, items: page.items.map((r) => ({ ...r, link: r.link ? this.namedLink(r.link, names) : null })) };
+    // the state boxes: accounts linked to a client in each state (same search and filter), first page only
+    let stateCounts: ClientStateCounts | undefined;
+    if (states && rest.page === 1) {
+      const every = await this.ads.accounts({ ...rest, page: 1, limit: Number.MAX_SAFE_INTEGER });
+      stateCounts = { all: 0, active: 0, ending: 0, ended: 0, stopped: 0, none: 0 };
+      for (const row of every.items) {
+        if (!row.link) continue;
+        stateCounts.all += 1;
+        stateCounts[stateOf(row.link.ndid)] += 1;
+      }
+    }
+    return {
+      ...page,
+      items: page.items.map((r) => ({
+        ...r,
+        link: r.link ? this.namedLink(r.link, names) : null,
+        clientState: r.link ? stateOf(r.link.ndid) : null,
+      })),
+      ...(stateCounts ? { stateCounts } : {}),
+    };
   }
 
   async account(admin: AdminRecord, customerId: string) {

@@ -2,6 +2,7 @@ import mongoose, { Types } from "mongoose";
 
 import type { PurchaseTerms } from "../../subscriptions/index.js";
 import type {
+  AiCreditsPurchase,
   NewPayment,
   PaymentKind,
   PaymentListItem,
@@ -43,11 +44,14 @@ interface PaymentDoc {
   createdBy?: string | null;
   hotelName?: string | null;
   planCode?: string | null;
+  aiCredits?: AiCreditsPurchase | null;
 }
 
 const IST_OFFSET_MS = 330 * 60_000;
 const CLAIM_LEASE_MS = 2 * 60_000;
 const paidStatus = "SUCCESS";
+/** AI credit recharges share the collection but never count as a plan payment */
+const planPayments = { kind: { $ne: "ai_credits" as const } };
 
 /**
  * gian's `payments` collection. gian's old checkout writes here too (status "created" then
@@ -193,11 +197,11 @@ export class PaymentRepository implements PaymentStore {
   }
 
   async hasPaid(ndid: string): Promise<boolean> {
-    return (await this.collection.countDocuments({ ndid, status: paidStatus }, { limit: 1 })) > 0;
+    return (await this.collection.countDocuments({ ndid, status: paidStatus, ...planPayments }, { limit: 1 })) > 0;
   }
 
   async lastSuccessful(ndid: string): Promise<PaymentRecord | null> {
-    const [doc] = await this.collection.find({ ndid, status: paidStatus }).sort({ paidAt: -1, createdAt: -1 }).limit(1).toArray();
+    const [doc] = await this.collection.find({ ndid, status: paidStatus, ...planPayments }).sort({ paidAt: -1, createdAt: -1 }).limit(1).toArray();
     return doc ? PaymentRepository.toRecord(doc) : null;
   }
 
@@ -306,6 +310,7 @@ export class PaymentRepository implements PaymentStore {
       autoRenewRequested: p.autoRenewRequested,
       failureReason: null,
       createdBy: p.createdBy,
+      ...(p.aiCredits ? { aiCredits: p.aiCredits } : {}),
     };
   }
 
@@ -335,6 +340,7 @@ export class PaymentRepository implements PaymentStore {
       autoRenewRequested: d.autoRenewRequested === true,
       failureReason: d.failureReason ?? null,
       createdBy: d.createdBy ?? null,
+      aiCredits: d.aiCredits ?? null,
     };
   }
 }
