@@ -7,7 +7,7 @@ import type { AiPoolService, PoolOverview } from "./ai-pool.service.js";
 
 export class WhatsappNotConfiguredError extends ConflictError {
   constructor() {
-    super("Eazotel's WhatsApp number is not set on the server (WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN)", {
+    super("WhatsApp alerts are not set up: set GIAN_INTERNAL_URL and GIAN_INTERNAL_TOKEN (they are sent through gian)", {
       code: "WHATSAPP_NOT_CONFIGURED",
     });
   }
