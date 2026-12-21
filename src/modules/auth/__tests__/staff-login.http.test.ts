@@ -38,6 +38,23 @@ describe("who may open client accounts, per way of signing in", () => {
     }
   });
 
+  it("the company's own login: password or Google alone, no email, and staff", async () => {
+    const email = "sachin@fielmente.com";
+    app.users.add({ email, googleId: `sub-${email}` }, LegacyPasswordHash.of("right-pass-1"));
+    const sent = app.mailbox.sent.length;
+    for (const res of [
+      await app.post(LOGIN, { email: "Sachin@Fielmente.com", password: "right-pass-1" }),
+      await app.post("/api/v1/auth/google", { idToken: `google:${email}:sub-${email}` }),
+    ]) {
+      const { data } = await readJson(res);
+      assert.ok(cookieOf(res));
+      assert.equal(data.isStaff, true);
+      assert.equal(decodeJwt(data.accessToken).staff, true);
+    }
+    assert.equal(app.mailbox.sent.length, sent);
+    assert.equal((await app.post(LOGIN, { email, password: "wrong-pass-1" })).status, 401);
+  });
+
   it("a wrong password is refused and emails nothing", async () => {
     const sent = app.mailbox.sent.length;
     assert.equal((await app.post(LOGIN, { email: "boss@eazotel.com", password: "wrong-pass-1" })).status, 401);
