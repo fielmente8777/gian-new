@@ -18,6 +18,7 @@ import type { BillingPort } from "../billing/index.js";
 import type { ClientArchivePort, ClientTrashPort } from "../client-archive/index.js";
 import { MemoryReportSettings, type HotelNotificationsPort, type ReportSettingsPort } from "../hotel-notifications/index.js";
 import type { StaffGoogleAdsService } from "../google-ads/index.js";
+import type { StaffAnalyticsReportsService } from "../google-analytics/index.js";
 import type { AppUsageReports } from "../../integrations/google-analytics/app-usage.client.js";
 import type { AppAssetsPort } from "../app-assets/index.js";
 import type { BusinessCategoriesPort } from "../business-categories/index.js";
@@ -173,6 +174,8 @@ export interface AdminModuleDeps {
   metaPages: MetaPagesPort;
   /** Google Ads accounts, their clients, syncs and changes (google-ads module); its routes are left out when absent (tests) */
   googleAds?: StaffGoogleAdsService;
+  /** a property's Google Analytics reports (google-analytics module); null: that page says "not set up" */
+  analyticsReports?: Pick<StaffAnalyticsReportsService, "all"> | null;
   /** each property's apps: status, disconnects, Exotel keys, Meta sign-in links (integrations module); its routes are left out when absent (tests) */
   integrations?: IntegrationsPort;
   /** what kind of business each client is (business-categories module); its routes are left out when absent (tests) */
@@ -241,6 +244,7 @@ export class AdminModule implements AppModule {
       billing,
       metaPages,
       googleAds,
+      analyticsReports = null,
       integrations,
       businessCategories,
       appAssets,
@@ -400,7 +404,7 @@ export class AdminModule implements AppModule {
       ...(googleAds
         ? [
             new AdminGoogleAdsRoutes(
-              new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit, clientStates)),
+              new AdminGoogleAdsController(new AdminGoogleAdsService(googleAds, profiles, audit, clientStates, undefined, analyticsReports)),
               this.authenticate,
             ),
           ]

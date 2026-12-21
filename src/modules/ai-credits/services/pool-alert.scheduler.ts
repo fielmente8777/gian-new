@@ -7,8 +7,8 @@ const FIRST_RUN_MS = 3 * 60_000;
 /**
  * Checks the OpenAI alerts every 15 minutes, apart from the 6-hourly cost sync: "out of credit"
  * comes from gian's failed calls, so it is known within minutes, with or without OpenAI's admin
- * key. PoolAlertService keeps each alert from repeating too often, so ticks on two servers at
- * once at most send one message twice.
+ * key. PoolAlertService sends one message a day at most, a few per problem, and
+ * holds a lock while sending, so two servers never send the same message twice.
  */
 export class PoolAlertScheduler {
   private timer: NodeJS.Timeout | null = null;

@@ -212,7 +212,7 @@ describe("low pool alerts", () => {
     assert.equal(t.mailer.sent.length, 6);
   });
 
-  it("out of credit: tells support, super admins and the WhatsApp numbers at once, again after 6 hours", async () => {
+  it("out of credit: tells support, super admins and the WhatsApp numbers at once, once a day, 3 times at most", async () => {
     const t = TestAiCredits.create({ recipients: ["boss@eazotel.com"], supportEmail: "support@eazotel.com" });
     t.state.settings.alertWhatsappNumbers = ["98765 43210", "+1 555-847-6687", "98765-43210"];
     // no top-up recorded at all: the refusals alone are enough
@@ -248,9 +248,56 @@ describe("low pool alerts", () => {
     assert.match(t.whatsapp.sent[0]!.params[0]!, /run out of credit: 7 AI replies failed/);
     assert.match(t.whatsapp.sent[0]!.params[1]!, /recharge the OpenAI account \(https:\/\/platform\.openai\.com/);
 
-    assert.deepEqual(await t.port.alerts.check(new Date(NOW.getTime() + 60 * 60_000)), [], "not again within 6 hours");
-    t.tracked.failureRows[0]!.lastAt = new Date(NOW.getTime() + 6.5 * 3_600_000);
-    assert.deepEqual(await t.port.alerts.check(new Date(NOW.getTime() + 6.5 * 3_600_000)), ["out_of_credit"]);
+    const HOUR = 3_600_000;
+    const checkAfter = (hours: number) => {
+      const at = new Date(NOW.getTime() + hours * HOUR);
+      t.tracked.failureRows[0]!.lastAt = at; // still refusing
+      return t.port.alerts.check(at);
+    };
+    assert.deepEqual(await checkAfter(6.5), [], "one message a day");
+    assert.deepEqual(await checkAfter(23.9), []);
+    assert.deepEqual(await checkAfter(24.1), ["out_of_credit"]);
+    assert.match(t.whatsapp.sent.at(-1)!.params[0]!, /\(message 2 of 3\)/);
+    assert.deepEqual(await checkAfter(49), ["out_of_credit"]);
+    assert.match(t.mailer.sent.at(-1)!.text, /message 3 of 3, the last one/);
+    const sent = t.whatsapp.sent.length;
+    assert.deepEqual(await checkAfter(74), [], "after 3 messages it stays silent");
+    assert.deepEqual(await checkAfter(24 * 30), []);
+    assert.equal(t.whatsapp.sent.length, sent);
+
+    // recharged (OpenAI answered again), then it ran out once more: a new problem
+    t.tracked.lastAnswer = new Date(NOW.getTime() + 24 * 31 * HOUR);
+    assert.deepEqual(await checkAfter(24 * 40), ["out_of_credit"]);
+    assert.match(t.whatsapp.sent.at(-1)!.params[0]!, /\(message 1 of 3\)/);
+  });
+
+  it("low balance: silent after the limit until money is recorded; running out is told the same day", async () => {
+    const t = TestAiCredits.create({ recipients: ["boss@eazotel.com"] });
+    t.state.settings.alertMaxReminders = 2;
+    await t.topUps.create({ amountUsd: 10, paidOn: day(-5), note: null }, "x", NOW);
+    const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+    assert.deepEqual(await t.port.alerts.check(NOW), ["low_pool"]);
+
+    // it runs out two hours later: told at once, though "low" already went out today
+    t.tracked.failureRows = [
+      { provider: "openai", service: "whatsapp_ai", model: "m", httpStatus: 429, errorType: "insufficient_quota", count: 1, firstAt: at(2), lastAt: at(2) },
+    ];
+    assert.deepEqual(await t.port.alerts.check(at(2)), ["out_of_credit"]);
+    assert.deepEqual(await t.port.alerts.check(at(3)), []);
+    t.tracked.failureRows = [];
+
+    assert.deepEqual(await t.port.alerts.check(at(25)), [], "the last message was 23 hours ago");
+    assert.deepEqual(await t.port.alerts.check(at(27)), ["low_pool"]);
+    assert.deepEqual(await t.port.alerts.check(at(60)), [], "2 of 2 sent");
+    await t.topUps.create({ amountUsd: 5, paidOn: day(0), note: null }, "x", at(61));
+    assert.deepEqual(await t.port.alerts.check(at(62)), ["low_pool"], "money came in and it is low again");
+  });
+
+  it("two checks at once send one message", async () => {
+    const t = TestAiCredits.create({ recipients: ["boss@eazotel.com"] });
+    await t.topUps.create({ amountUsd: 10, paidOn: day(-5), note: null }, "x", NOW);
+    await Promise.all([t.port.alerts.check(NOW), t.port.alerts.check(NOW)]);
+    assert.equal(t.mailer.sent.length, 1);
   });
 
   it("sends nothing while the pool is healthy", async () => {

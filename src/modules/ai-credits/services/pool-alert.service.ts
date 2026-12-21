@@ -1,7 +1,16 @@
+import { randomUUID } from "node:crypto";
+
 import type { Mailer } from "../../../integrations/mail/mailer.js";
 import { WhatsappCloudClient, type WhatsappSender } from "../../../integrations/whatsapp/whatsapp-cloud.client.js";
 import type { Logger } from "../../../shared/logger/logger.js";
-import type { AlertRecipients, PoolAlertKind, PoolStateStore } from "../types/ai-credits.types.js";
+import type {
+  AlertRecipients,
+  PoolAlertKind,
+  PoolStateStore,
+  SentAlert,
+  TopUpStore,
+  TrackedCostStore,
+} from "../types/ai-credits.types.js";
 import { BadRequestError, ConflictError } from "../../../shared/errors/http-errors.js";
 import type { AiPoolService, PoolOverview } from "./ai-pool.service.js";
 
@@ -19,12 +28,11 @@ export class BadPhoneError extends BadRequestError {
   }
 }
 
-/** a low balance is repeated once a day; "out of credit" every 6 hours until it is fixed */
-const REPEAT_AFTER_MS: Record<PoolAlertKind, number> = {
-  low_pool: 24 * 60 * 60_000,
-  low_runway: 24 * 60 * 60_000,
-  out_of_credit: 6 * 60 * 60_000,
-};
+/** one message a day at most (owner, 2026-12-21) */
+const ONCE_A_DAY_MS = 24 * 60 * 60_000;
+/** only one server sends at a time; a crashed one frees the lock after this */
+const LOCK_MS = 5 * 60_000;
+const LOCK = "pool-alerts";
 
 /** Where the alerts go besides the super admins and the addresses saved in the console. */
 export interface PoolAlertChannels {
@@ -37,16 +45,25 @@ export interface PoolAlertChannels {
 /**
  * Tells Eazotel when the OpenAI account needs money:
  *   - out_of_credit  OpenAI refused calls with credit_balance_exhausted in the last 2 hours
- *                    (the AI replies have stopped), repeated every 6 hours while it lasts
- *   - low_pool       the recorded balance is below `lowPoolUsd`, once a day
- *   - low_runway     it lasts fewer than `lowRunwayDays` at the last 7 days' spend, once a day
+ *                    (the AI replies have stopped)
+ *   - low_pool       the recorded balance is below `lowPoolUsd`
+ *   - low_runway     it lasts fewer than `lowRunwayDays` at the last 7 days' spend
+ *
+ * How often: ONE message a day, whatever is wrong, and `alertMaxReminders` (3) messages for the
+ * same problem; then silence until OpenAI has credit again:
+ *   - low balance: a top-up or balance was recorded after the last message
+ *   - out of credit: OpenAI answered a call after the last message (it was recharged, and ran out again)
+ * The one exception to "one a day": running OUT is told at once, even if "low" went out that day.
+ *
  * By email to Eazotel support, every active super admin and the console's extra addresses, and by
  * WhatsApp (an approved template, from Eazotel's own number) to the console's alert numbers.
  */
 export class PoolAlertService {
   constructor(
     private readonly pool: Pick<AiPoolService, "overview">,
-    private readonly state: Pick<PoolStateStore, "lastAlert" | "markAlert">,
+    private readonly state: Pick<PoolStateStore, "lastAlert" | "markAlert" | "acquireLock" | "releaseLock">,
+    private readonly topUps: Pick<TopUpStore, "list">,
+    private readonly tracked: Pick<TrackedCostStore, "answeredSince">,
     private readonly recipients: AlertRecipients,
     private readonly mailer: Mailer,
     private readonly logger: Logger,
@@ -56,13 +73,55 @@ export class PoolAlertService {
 
   /** Sends what is due; returns the conditions that were sent. */
   async check(now: Date): Promise<PoolAlertKind[]> {
-    const overview = await this.pool.overview(now);
-    const due: PoolAlertKind[] = [];
-    for (const kind of overview.alerts) {
-      const last = await this.state.lastAlert(kind);
-      if (!last || now.getTime() - last.getTime() >= REPEAT_AFTER_MS[kind]) due.push(kind);
+    // the cost sync, the 15-minute check, the console button and a second server can meet here
+    const owner = randomUUID();
+    if (!(await this.state.acquireLock(LOCK, owner, new Date(now.getTime() + LOCK_MS), now))) return [];
+    try {
+      return await this.send(now);
+    } finally {
+      await this.state.releaseLock(LOCK, owner);
     }
+  }
+
+  /** The problems to tell now, each with which reminder this is (1 = first). See the class comment. */
+  private async due(overview: PoolOverview, now: Date): Promise<Map<PoolAlertKind, number>> {
+    const due = new Map<PoolAlertKind, number>();
+    if (overview.alerts.length === 0) return due;
+    const [out, pool, runway] = await Promise.all([
+      this.state.lastAlert("out_of_credit"),
+      this.state.lastAlert("low_pool"),
+      this.state.lastAlert("low_runway"),
+    ]);
+    // "below $25" and "lasts fewer than 5 days" are one problem (low balance): one shared count
+    const low = [pool, runway].filter((s) => s !== null).sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null;
+    const today = (at: Date) => now.getTime() - at.getTime() < ONCE_A_DAY_MS;
+
+    const max = overview.settings.alertMaxReminders;
+    for (const kind of overview.alerts) {
+      const last: SentAlert | null = kind === "out_of_credit" ? out : low;
+      if (last && today(last.at)) continue;
+      const count = last && !(await this.solvedSince(kind, last.at)) ? last.count : 0;
+      if (count < max) due.set(kind, count + 1);
+    }
+    // another message already went out today: only the first "it has run out" may follow it
+    if ([out, low].some((s) => s !== null && today(s.at))) {
+      return new Map([...due].filter(([kind, nth]) => kind === "out_of_credit" && nth === 1));
+    }
+    return due;
+  }
+
+  /** Whether the problem told at `at` was solved since, so the one we see now is a new one. */
+  private async solvedSince(kind: PoolAlertKind, at: Date): Promise<boolean> {
+    if (kind === "out_of_credit") return this.tracked.answeredSince(at);
+    return (await this.topUps.list()).some((t) => t.createdAt > at);
+  }
+
+  private async send(now: Date): Promise<PoolAlertKind[]> {
+    const overview = await this.pool.overview(now);
+    const reminders = await this.due(overview, now);
+    const due = [...reminders.keys()];
     if (due.length === 0) return [];
+    const reminder = { nth: Math.max(...reminders.values()), max: overview.settings.alertMaxReminders };
 
     const emails = [
       ...new Set(
@@ -79,7 +138,7 @@ export class PoolAlertService {
       ),
     ];
 
-    const message = PoolAlertService.compose(due, overview, this.consoleUrl);
+    const message = PoolAlertService.compose(due, overview, this.consoleUrl, reminder);
     let sent = 0;
     for (const address of emails) {
       try {
@@ -91,7 +150,7 @@ export class PoolAlertService {
     }
     if (this.channels.whatsapp && phones.length) {
       const { name, language } = overview.settings.alertWhatsappTemplate;
-      const params = PoolAlertService.whatsappParams(due, overview);
+      const params = PoolAlertService.whatsappParams(due, overview, reminder);
       for (const to of phones) {
         try {
           await this.channels.whatsapp.sendTemplate({ to, template: name, language, params });
@@ -108,7 +167,7 @@ export class PoolAlertService {
       this.logger.warn({ alerts: due }, "OpenAI needs money but no alert could be sent");
       return [];
     }
-    for (const kind of due) await this.state.markAlert(kind, now);
+    for (const [kind, count] of reminders) await this.state.markAlert(kind, { at: now, count });
     this.logger.warn({ alerts: due, remainingUsd: overview.openai.remainingUsd, sent }, "OpenAI alert sent");
     return due;
   }
@@ -131,7 +190,7 @@ export class PoolAlertService {
     return { to: phone, messageId, params };
   }
 
-/** Where the OpenAI account is recharged. */
+  /** Where the OpenAI account is recharged. */
   static readonly RECHARGE_URL = "https://platform.openai.com/settings/organization/billing/overview";
 
   /**
@@ -139,16 +198,17 @@ export class PoolAlertService {
    * it as Marketing, which it does for every internal alert): {{1}} what happened, {{2}} what to do.
    * "Eazotel system alert: {{1}}. What to do: {{2}}. This is an automatic message from Eazotel."
    */
-  static whatsappParams(kinds: PoolAlertKind[], o: PoolOverview): [string, string] {
+  static whatsappParams(kinds: PoolAlertKind[], o: PoolOverview, reminder?: { nth: number; max: number }): [string, string] {
     const usd = (n: number | null) => (n === null ? "unknown" : `$${Math.max(0, n).toFixed(2)}`);
     const what = kinds.includes("out_of_credit")
       ? `OpenAI has run out of credit: ${o.openai.outOfCredit?.calls ?? 0} AI replies failed in the last 2 hours`
       : `OpenAI balance is low: about ${usd(o.openai.remainingUsd)} left` +
         (o.openai.runwayDays === null ? "" : `, ${o.openai.runwayDays} days at the current spend`);
-    return [what, `Please recharge the OpenAI account (${PoolAlertService.RECHARGE_URL}) and record it in the admin console`];
+    const which = reminder && reminder.max > 1 ? ` (message ${reminder.nth} of ${reminder.max})` : "";
+    return [`${what}${which}`, `Please recharge the OpenAI account (${PoolAlertService.RECHARGE_URL}) and record it in the admin console`];
   }
 
-  static compose(kinds: PoolAlertKind[], o: PoolOverview, consoleUrl: string | null) {
+  static compose(kinds: PoolAlertKind[], o: PoolOverview, consoleUrl: string | null, reminder: { nth: number; max: number }) {
     const usd = (n: number | null) => (n === null ? "unknown" : `$${n.toFixed(2)}`);
     const out = kinds.includes("out_of_credit");
     const lines = [
@@ -180,6 +240,10 @@ export class PoolAlertService {
       "Please recharge: platform.openai.com > Settings > Billing. Then record the payment, or the balance",
       "OpenAI shows, in the admin console (AI credits > OpenAI).",
       ...(consoleUrl ? [`${consoleUrl.replace(/\/$/, "")}/ai-credits/openai`] : []),
+      "",
+      reminder.nth >= reminder.max
+        ? `This is message ${reminder.nth} of ${reminder.max}, the last one about this until OpenAI has credit again.`
+        : `Message ${reminder.nth} of ${reminder.max}, at most one a day.`,
     ];
     return {
       subject: out ? "OpenAI is out of credit: AI replies are failing" : "OpenAI balance is low: please recharge",

@@ -424,6 +424,7 @@ export class Container {
       billing: billing.port,
       metaPages: metaPages.port,
       googleAds: googleAds.staff,
+      analyticsReports: googleAnalytics.staff,
       integrations: integrations.port,
       businessCategories: businessCategories.port,
       appAssets: appAssets.port,

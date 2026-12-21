@@ -22,6 +22,8 @@ import {
   CreatePricingDto,
   CreateTopUpDto,
   IdParamsDto,
+  ChatUsageQueryDto,
+  chatUsageSchema,
   LedgerQueryDto,
   ledgerPageSchema,
   packageListSchema,
@@ -109,7 +111,7 @@ export class AdminAiCreditsRoutes extends BaseRoutes {
       "/openai/alerts/check",
       {
         summary: "Send the OpenAI alerts that are due now (they are also checked every 15 minutes)",
-        description: "An alert already sent is repeated only after 6 hours (out of credit) or 24 hours (low balance).",
+        description: "One message a day at most, and pool.alertMaxReminders messages per problem until OpenAI has credit again.",
         response: { schema: aiUsageSchema },
       },
       pricing,
@@ -293,6 +295,21 @@ export class AdminAiCreditsRoutes extends BaseRoutes {
       },
       view,
       c.ledger,
+    );
+    this.get(
+      "/clients/:ndid/chats",
+      {
+        summary: "Which guests (leads) the AI answered, and what each chat used",
+        description:
+          "From gian's usage log, so credits match the wallet. `lead` is the chat's lead, or the newest with the same " +
+          "phone number. `unlinked`: replies from before the chat was saved with each use.",
+        params: AiClientParamsDto,
+        query: ChatUsageQueryDto,
+        response: { schema: chatUsageSchema },
+        errors: notFound,
+      },
+      view,
+      c.chats,
     );
     this.post(
       "/clients/:ndid/adjust",

@@ -31,6 +31,27 @@ export class GoogleAnalyticsListQueryDto extends BaseDto {
 }
 export type GoogleAnalyticsListQuery = z.infer<typeof GoogleAnalyticsListQueryDto.schema>;
 
+/** One connection of that list, and the days to report on. */
+export class GoogleAnalyticsPropertyParamsDto extends BaseDto {
+  static override readonly schema = z.object({
+    ndid: z.string().trim().min(1).max(64),
+    hid: z.string().trim().min(1).max(32),
+  });
+}
+export type GoogleAnalyticsPropertyParams = z.infer<typeof GoogleAnalyticsPropertyParamsDto.schema>;
+
+const reportDay = z.iso.date("Use YYYY-MM-DD");
+export class GoogleAnalyticsReportQueryDto extends BaseDto {
+  static override readonly schema = z
+    .object({ startDate: reportDay, endDate: reportDay })
+    .refine((v) => v.startDate <= v.endDate, { message: "The start must be before the end", path: ["startDate"] })
+    .refine((v) => Date.parse(v.endDate) - Date.parse(v.startDate) <= 366 * 86_400_000, {
+      message: "At most a year at a time",
+      path: ["startDate"],
+    });
+}
+export type GoogleAnalyticsReportQuery = z.infer<typeof GoogleAnalyticsReportQueryDto.schema>;
+
 export class GoogleAdsCustomerParamsDto extends BaseDto {
   static override readonly schema = z.object({ customerId: customerIdSchema });
 }

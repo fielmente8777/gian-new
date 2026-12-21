@@ -15,6 +15,7 @@ import type {
   CreatePricingBody,
   CreateTopUpBody,
   IdParams,
+  ChatUsageQueryInput,
   LedgerQuery,
   UpdatePackageBody,
   UpdatePricingBody,
@@ -48,6 +49,12 @@ export class AdminAiCreditsController extends BaseController {
     const { ndid } = req.validated?.params as AiClientParams;
     const query = req.validated?.query as LedgerQuery;
     this.ok(res, await this.credits.ledger(AdminAuthenticateMiddleware.of(req), ndid, query));
+  }
+
+  async chats(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as AiClientParams;
+    const query = req.validated?.query as ChatUsageQueryInput;
+    this.ok(res, await this.credits.chats(AdminAuthenticateMiddleware.of(req), ndid, query));
   }
 
   async adjust(req: Request, res: Response): Promise<void> {

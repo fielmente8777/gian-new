@@ -14,8 +14,10 @@ import {
   AiCreditSettings,
   AiCreditTransaction,
   AiPricing,
+  AiUsageLog,
   AiWallet,
 } from "../models/gian-ai-credits.models.js";
+import { ChatUsageRepository } from "../repositories/chat-usage.repository.js";
 import { CreditCatalogueRepository } from "../repositories/credit-catalogue.repository.js";
 import { PoolStateRepository, ProviderCostRepository } from "../repositories/openai-pool.repositories.js";
 import { WalletLedgerRepository } from "../repositories/wallet-ledger.repository.js";
@@ -60,6 +62,59 @@ describe("ai-credits repositories on MongoDB", { skip }, () => {
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   });
+  it("AI use per guest chat: replies counted once, own leads only, search and totals", async () => {
+    const ndid = "chat-client";
+    const at = new Date("2026-12-20T10:00:00Z");
+    const row = (over: Record<string, unknown>) => ({
+      tenantId: ndid, provider: "openai", model: "m1", kind: "chat", service: "whatsapp_ai", totalTokens: 100, actualCost: 0.01, chargedCredits: 0.5, createdAt: at, ...over,
+    });
+    const asha = { chatId: "64b000000000000000000001", chatName: "Asha", chatContact: "919800000001" };
+    await AiUsageLog.create([
+      row({ requestId: "a1", ...asha }),
+      row({ requestId: "a1", model: "m2", chargedCredits: 0, ...asha }), // one reply, two models
+      row({ requestId: "a2", chargedCredits: 0, status: "failed", ...asha }),
+      row({ requestId: "w1", service: "website_chatbot", chatId: "web-1", chatName: "Ravi", chatContact: "9800000002", chargedCredits: 1 }),
+      row({ requestId: "old" }), // before chats were saved
+      row({ requestId: "kb", service: "knowledge_base" }), // not a guest chat
+      row({ requestId: "other", tenantId: "someone-else", ...asha }),
+    ]);
+    const db = mongoose.connection;
+    await db.collection("Zucks_profile").insertOne({ ndid, hotels: { h1: {} } });
+    const lead = await db.collection("ContactUs").insertOne({ ndid, hId: "h1", Name: "Asha R", Contact: "x", status: "Open", created_from: "whatsapp" });
+    await db.collection("ContactUs").insertMany([
+      { ndid, hId: "h1", Name: "Ravi K", Contact: "+91 98000-00002", status: "Follow Up" },
+      { ndid: "someone-else", hId: "h1", Name: "Not theirs", Contact: "9800000002" },
+    ]);
+    await db.collection("whatsapp-conversations").insertOne({ _id: new mongoose.Types.ObjectId(asha.chatId), ndid, leadId: String(lead.insertedId) });
+
+    const chats = new ChatUsageRepository();
+    const query = { from: new Date("2026-12-01"), sort: "credits" as const, page: 1, limit: 25 };
+    const all = await chats.list(ndid, query);
+    assert.deepEqual(
+      all.items.map((c) => [c.chatId, c.app, c.replies, c.failed, c.credits, c.totalTokens, c.lead?.name, c.lead?.stage]),
+      [
+        ["web-1", "website_chatbot", 1, 0, 1, 100, "Ravi K", "Follow Up"],
+        [asha.chatId, "whatsapp", 1, 1, 0.5, 300, "Asha R", "Open"],
+      ],
+    );
+    assert.deepEqual([all.total, all.totals.chats, all.totals.credits, all.totals.failed], [2, 2, 1.5, 1]);
+    assert.deepEqual(all.unlinked, { replies: 1, credits: 0.5 });
+
+    const found = await chats.list(ndid, { ...query, search: "0000001" });
+    assert.deepEqual([found.items.map((c) => c.name), found.total, found.totals.chats], [["Asha"], 1, 2]);
+    assert.equal((await chats.list(ndid, { ...query, app: "instagram" })).items.length, 0);
+  });
+
+  it("an alert's date and count are kept; one saved before counts existed is 1", async () => {
+    const state = new PoolStateRepository();
+    assert.equal(await state.lastAlert("low_pool"), null);
+    const at = new Date("2026-12-20T10:00:00Z");
+    await mongoose.connection.collection<{ _id: string }>("ai_credits_state").updateOne({ _id: "pool-alerts" }, { $set: { low_pool: at } }, { upsert: true });
+    assert.deepEqual(await state.lastAlert("low_pool"), { at, count: 1 });
+    await state.markAlert("low_pool", { at, count: 2 });
+    assert.deepEqual(await state.lastAlert("low_pool"), { at, count: 2 });
+  });
+
   beforeEach(async () => {
     for (const name of [
       "aiwallets",

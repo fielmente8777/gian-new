@@ -54,6 +54,18 @@ export class LedgerQueryDto extends BaseDto {
 }
 export type LedgerQuery = z.infer<typeof LedgerQueryDto.schema>;
 
+export class ChatUsageQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    days: z.coerce.number().int().min(1).max(366).default(30),
+    app: z.enum(["whatsapp", "instagram", "website_chatbot"]).optional(),
+    search: optionalSearch.meta({ description: "part of the guest's name or number" }),
+    sort: z.enum(["credits", "replies", "recent"]).default("credits"),
+    page: z.coerce.number().int().min(1).max(10_000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+  });
+}
+export type ChatUsageQueryInput = z.infer<typeof ChatUsageQueryDto.schema>;
+
 export class AdjustCreditsDto extends BaseDto {
   static override readonly schema = z.object({
     direction: z.enum(["add", "deduct"]),
@@ -213,6 +225,12 @@ export class AiSettingsDto extends BaseDto {
             )
             .max(10)
             .meta({ description: "told on WhatsApp, from Eazotel's own number, when OpenAI needs money" }),
+          alertMaxReminders: z
+            .number()
+            .int()
+            .min(1)
+            .max(30)
+            .meta({ description: "messages (one a day) about the same problem before staying silent until OpenAI has credit again" }),
           alertWhatsappTemplate: z
             .object({
               name: z.string().trim().regex(/^[a-z0-9_]{1,512}$/, "Use the template's name, e.g. openai_balance_low"),
@@ -306,6 +324,9 @@ export const aiClientPageSchema = loose(
   "items (ndid, hotelName, wallet, level, state), nextCursor, stateCounts (first page: all/active/ending/ended/stopped/none)",
 );
 export const aiClientSchema = loose("client, wallet, level, usage (last 30 days by service and model)");
+export const chatUsageSchema = loose(
+  "items (chatId, app, name, contact, replies, failed, credits, tokens, costUsd, lastUsedAt, lead), page, limit, total, totals, unlinked",
+);
 export const ledgerPageSchema = loose(
   "items (type, amount, balanceBefore/After, description, performedBy), nextCursor",
 );

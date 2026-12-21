@@ -19,6 +19,7 @@ import { GoogleAccess, type GoogleKit } from "./services/google-access.js";
 import { PropertyAccess } from "./services/property-access.js";
 import { ReportCache } from "./services/report-cache.js";
 import { SearchConsoleService } from "./services/search-console.service.js";
+import { StaffAnalyticsReportsService } from "./services/staff-reports.service.js";
 import type {
   ConnectionStore,
   ConnectSessionStore,
@@ -64,6 +65,8 @@ export interface GoogleAnalyticsModuleDeps {
 export class GoogleAnalyticsModule implements AppModule {
   readonly name = "google-analytics";
   readonly router: Router;
+  /** the same reports for the admin console, which checks who may see what itself */
+  readonly staff: StaffAnalyticsReportsService;
   private readonly sessions: ConnectSessionStore;
 
   constructor({ config, logger, auth, service, publicUrl, corsOrigins, hotel, overrides = {} }: GoogleAnalyticsModuleDeps) {
@@ -83,6 +86,7 @@ export class GoogleAnalyticsModule implements AppModule {
     const connect = new ConnectService(google, access, connections, accounts, this.sessions, dashboard, logger);
     const analytics = new AnalyticsService(google, access, connections, cache);
     const search = new SearchConsoleService(google, access, connections, sites, cache);
+    this.staff = new StaffAnalyticsReportsService(analytics, search);
     const controller = new GoogleAnalyticsController(connect, analytics, search);
     this.router = Router();
     this.router.use(new GoogleAnalyticsRoutes(controller, auth, RateLimiter.create({ windowMs: 60_000, limit: 30 })).router);

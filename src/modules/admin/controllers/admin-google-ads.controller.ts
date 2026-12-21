@@ -3,6 +3,8 @@ import type { Request, Response } from "express";
 import { BaseController } from "../../../shared/http/base-controller.js";
 import type {
   GoogleAnalyticsListQuery,
+  GoogleAnalyticsPropertyParams,
+  GoogleAnalyticsReportQuery,
   GoogleAdsAccountsQuery,
   GoogleAdsBudgetBody,
   GoogleAdsCreateCampaignBody,
@@ -29,6 +31,12 @@ export class AdminGoogleAdsController extends BaseController {
   async analytics(req: Request, res: Response): Promise<void> {
     const query = req.validated?.query as GoogleAnalyticsListQuery;
     this.ok(res, await this.ads.analytics(AdminAuthenticateMiddleware.of(req), query));
+  }
+
+  async analyticsReports(req: Request, res: Response): Promise<void> {
+    const { ndid, hid } = req.validated?.params as GoogleAnalyticsPropertyParams;
+    const range = req.validated?.query as GoogleAnalyticsReportQuery;
+    this.ok(res, await this.ads.analyticsReports(AdminAuthenticateMiddleware.of(req), ndid, hid, range));
   }
 
   async accounts(req: Request, res: Response): Promise<void> {

@@ -8,6 +8,7 @@ import {
   type PoolSettings,
   type PoolSettingsInput,
   type PoolStateStore,
+  type SentAlert,
   type ProviderCostStore,
   type SyncStatus,
   type TopUp,
@@ -184,14 +185,16 @@ export class PoolStateRepository implements PoolStateStore {
     return { before, after: await this.getSettings() };
   }
 
-  async lastAlert(kind: PoolAlertKind): Promise<Date | null> {
+  /** { low_pool: Date, counts: { low_pool: 2 } }; a date saved before counts existed is 1 message */
+  async lastAlert(kind: PoolAlertKind): Promise<SentAlert | null> {
     const doc = await this.collection.findOne({ _id: ALERTS_ID });
     const at = doc?.[kind];
-    return at instanceof Date ? at : null;
+    if (!(at instanceof Date)) return null;
+    return { at, count: (doc?.counts as Partial<Record<PoolAlertKind, number>> | undefined)?.[kind] ?? 1 };
   }
 
-  async markAlert(kind: PoolAlertKind, at: Date): Promise<void> {
-    await this.collection.updateOne({ _id: ALERTS_ID }, { $set: { [kind]: at } }, { upsert: true });
+  async markAlert(kind: PoolAlertKind, { at, count }: SentAlert): Promise<void> {
+    await this.collection.updateOne({ _id: ALERTS_ID }, { $set: { [kind]: at, [`counts.${kind}`]: count } }, { upsert: true });
   }
 
   async lastSync(): Promise<SyncStatus | null> {
