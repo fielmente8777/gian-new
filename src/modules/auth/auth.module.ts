@@ -109,7 +109,7 @@ export class AuthModule implements AppModule {
     // services
     this.tokens = new TokenService(config);
     const legacyTokens = new LegacyTokenService(config);
-    const staffPolicy = new StaffPolicy(config.AUTH_STAFF_EMAIL_DOMAINS);
+    const staffPolicy = new StaffPolicy(config.AUTH_STAFF_EMAIL_DOMAINS, config.AUTH_STAFF_NO_CODE_EMAILS);
     const passwords = new PasswordService(config.AUTH_BCRYPT_ROUNDS);
     const credentials = new CredentialService(
       this.stores.credentials,

@@ -48,7 +48,7 @@ export class AuthController extends BaseController {
     private readonly sessions: SessionService,
     private readonly cookie: RefreshCookie,
     /** Eazotel and Fielmente emails: every way of signing in ends with the emailed code */
-    private readonly staffPolicy: Pick<StaffPolicy, "isStaffEmail">,
+    private readonly staffPolicy: Pick<StaffPolicy, "needsCode" | "isNoCodeStaff">,
     /** sign-in methods that also need the emailed code (AUTH_LOGIN_CODE_METHODS) */
     private readonly codeMethods: ReadonlySet<"password" | "google"> = new Set(),
   ) {
@@ -59,17 +59,18 @@ export class AuthController extends BaseController {
 
   /**
    * A right password signs in at once (a session), or emails a code when the setting asks for
-   * one. Eazotel and Fielmente emails always get the code: their sign-in can open every client.
+   * one. Eazotel and Fielmente emails get the code (their sign-in can open every client), except
+   * the logins in AUTH_STAFF_NO_CODE_EMAILS.
    */
   async login(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
     const input = req.body as LoginInput;
-    if (this.codeMethods.has("password") || this.staffPolicy.isStaffEmail(input.email)) {
+    if (this.codeMethods.has("password") || this.staffPolicy.needsCode(input.email)) {
       this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(input, client)));
       return;
     }
-    const { user, staff } = await this.auth.loginWithPassword(input, client);
-    this.ok(res, await this.startSession(req, res, user, staff));
+    const { user } = await this.auth.loginWithPassword(input, client);
+    this.ok(res, await this.startSession(req, res, user, this.staffPolicy.isNoCodeStaff(user.email)));
   }
 
   async requestCode(req: Request, res: Response): Promise<void> {
@@ -85,7 +86,7 @@ export class AuthController extends BaseController {
   async loginWithGoogle(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
     const input = req.body as GoogleLoginBody;
-    if (this.codeMethods.has("google") || this.staffPolicy.isStaffEmail(await this.flow.googleEmail(input))) {
+    if (this.codeMethods.has("google") || this.staffPolicy.needsCode(await this.flow.googleEmail(input))) {
       this.ok(res, PendingLoginDto.from(await this.flow.startWithGoogle(input, client)));
       return;
     }

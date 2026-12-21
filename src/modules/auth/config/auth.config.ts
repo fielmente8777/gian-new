@@ -90,6 +90,12 @@ const schema = z.object({
   AUTH_STAFF_EMAIL_DOMAINS: csv
     .pipe(z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain like eazotel.com")))
     .default(["eazotel.com", "fielmente.com"]),
+  // Staff logins that need no emailed code: password or Google alone opens every client (owner's
+  // decision, 2026-12-21, for the company's own login). Their password is then the only lock on
+  // all client accounts. Set to "" to ask for the code again.
+  AUTH_STAFF_NO_CODE_EMAILS: csv
+    .pipe(z.array(z.string().trim().toLowerCase().pipe(z.email())))
+    .default(["sachin@fielmente.com"]),
   // lifetime of the token a staff member gets when opening a client account from the admin console
   AUTH_IMPERSONATION_TTL: duration.default("1h"),
 });

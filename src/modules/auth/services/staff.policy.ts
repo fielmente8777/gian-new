@@ -5,13 +5,26 @@
  * "someone@eazotel.com", and nexon even lets a hotel give its team members role "owner".
  * So staff = a sign-in that proved the person can read a mailbox on a staff domain. On those
  * domains every sign-in (password, Google, code only) ends with our emailed code
- * (AuthController; owner's decision, 2026-12-21).
+ * (AuthController; owner's decision, 2026-12-21), except the few logins listed in
+ * AUTH_STAFF_NO_CODE_EMAILS, which are staff with a password or Google alone.
  */
 export class StaffPolicy {
   private readonly domains: ReadonlySet<string>;
+  private readonly noCode: ReadonlySet<string>;
 
-  constructor(domains: readonly string[]) {
+  constructor(domains: readonly string[], noCodeEmails: readonly string[] = []) {
     this.domains = new Set(domains.map((domain) => domain.toLowerCase()));
+    this.noCode = new Set(noCodeEmails.map((email) => email.toLowerCase()));
+  }
+
+  /** Password or Google must be followed by the emailed code. */
+  needsCode(email: string): boolean {
+    return this.isStaffEmail(email) && !this.isNoCodeStaff(email);
+  }
+
+  /** Staff with a password alone (AUTH_STAFF_NO_CODE_EMAILS). */
+  isNoCodeStaff(email: string): boolean {
+    return this.isStaffEmail(email) && this.noCode.has(email.trim().toLowerCase());
   }
 
   isStaffEmail(email: string): boolean {
