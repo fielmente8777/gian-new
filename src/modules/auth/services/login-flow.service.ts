@@ -94,6 +94,11 @@ export class LoginFlowService {
     );
   }
 
+  /** The address Google verified (the token is checked, nothing is written). */
+  async googleEmail(input: GoogleLoginInput): Promise<string> {
+    return (await this.googleLogin.identify(input)).identity.email;
+  }
+
   async startWithGoogle(input: GoogleLoginInput, client: ClientInfo): Promise<PendingLogin> {
     const { identity, user, staff } = await this.googleLogin.identify(input);
     if (user) {
