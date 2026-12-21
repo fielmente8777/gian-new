@@ -49,6 +49,11 @@ and `/internal/google/search-console/queries` answer the same as the dashboard r
 The call runs as the owner of that account, so a hid must still belong to it. No token set: 503 INTERNAL_NOT_CONFIGURED.
 gian's report reads here once its INTERNAL_API_TOKEN is set (until then it still reads nexon's /google/*).
 
+## For the admin console
+
+`GoogleAnalyticsModule.staff` gives every report of one connection at once. The admin module checks which properties a
+staff member may open, then calls it: `GET /admin/google-ads/analytics/:ndid/:hid?startDate=&endDate=`.
+
 ## Going live
 
 1. Server `.env`: `GOOGLE_ANALYTICS_CLIENT_ID` and `GOOGLE_ANALYTICS_CLIENT_SECRET`, **the same as nexon's**.

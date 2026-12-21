@@ -71,6 +71,11 @@ export class SearchConsoleService {
   /** The top searches; the website is found by itself the first time, when it can be. */
   async queries(ctx: AuthContext, hid: string, range: DateRange): Promise<{ siteUrl: string; queries: SearchRow[] }> {
     const { key, connection } = await this.connected(ctx, hid);
+    return this.top(key, connection, range);
+  }
+
+  /** The same for a connection the caller has already checked. */
+  async top(key: PropertyKey, connection: AnalyticsConnection, range: DateRange): Promise<{ siteUrl: string; queries: SearchRow[] }> {
     const site = (await this.sites.find(connection.propertyId)) ?? (await this.detect(key, connection));
     if (!site) throw new SearchConsoleNotSetUpError();
     const email = site.email ?? connection.email;

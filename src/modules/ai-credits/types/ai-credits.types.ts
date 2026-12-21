@@ -331,6 +331,8 @@ export interface TrackedCostStore {
   failures(since: Date): Promise<ProviderFailure[]>;
   /** calls since `since` by feature, provider and model, busiest first */
   byService(since: Date): Promise<ServiceUsage[]>;
+  /** true when OpenAI answered at least one call after `since` */
+  answeredSince(since: Date): Promise<boolean>;
 }
 
 /** Money put into the OpenAI account, recorded by hand (OpenAI has no balance API). */
@@ -373,6 +375,8 @@ export interface PoolSettings {
    * what happened, what to do (ai_credits_low is the hotels' own wallet alert, not this one)
    */
   alertWhatsappTemplate: { name: string; language: string };
+  /** how many times one problem is told (once a day) before we stop, until OpenAI has credit again */
+  alertMaxReminders: number;
   /** for showing ₹ next to USD; null = not set, nothing converted */
   usdInrRate: number | null;
   usdInrRateUpdatedAt: Date | null;
@@ -381,7 +385,13 @@ export interface PoolSettings {
 export type PoolSettingsInput = Partial<
   Pick<
     PoolSettings,
-    "lowPoolUsd" | "lowRunwayDays" | "alertEmails" | "usdInrRate" | "alertWhatsappNumbers" | "alertWhatsappTemplate"
+    | "lowPoolUsd"
+    | "lowRunwayDays"
+    | "alertEmails"
+    | "usdInrRate"
+    | "alertWhatsappNumbers"
+    | "alertWhatsappTemplate"
+    | "alertMaxReminders"
   >
 >;
 
@@ -391,6 +401,7 @@ export const DEFAULT_POOL_SETTINGS: PoolSettings = {
   alertEmails: [],
   alertWhatsappNumbers: [],
   alertWhatsappTemplate: { name: "openai_balance_low", language: "en" },
+  alertMaxReminders: 3,
   usdInrRate: null,
   usdInrRateUpdatedAt: null,
   updatedBy: null,
@@ -409,11 +420,74 @@ export interface SyncStatus {
   error: string | null;
 }
 
+/** Where a guest chats with the AI. */
+export type ChatApp = "whatsapp" | "instagram" | "website_chatbot";
+
+export interface ChatUsageQuery {
+  from: Date;
+  app?: ChatApp;
+  /** part of the guest's name or number */
+  search?: string;
+  sort: "credits" | "replies" | "recent";
+  page: number;
+  limit: number;
+}
+
+/** The lead (ContactUs) a chat belongs to. */
+export interface ChatLead {
+  id: string;
+  hid: string;
+  name: string | null;
+  stage: string | null;
+  source: string | null;
+}
+
+export interface ChatUsageRow {
+  chatId: string;
+  app: ChatApp;
+  /** the guest as saved with the AI use */
+  name: string | null;
+  contact: string | null;
+  /** AI replies that were sent; failed ones are never charged */
+  replies: number;
+  failed: number;
+  /** credits charged (₹1 each) */
+  credits: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  /** what the AI provider charged us */
+  costUsd: number;
+  lastUsedAt: Date;
+  lead: ChatLead | null;
+}
+
+export interface ChatUsagePage {
+  items: ChatUsageRow[];
+  page: number;
+  limit: number;
+  total: number;
+  /** every chat of the period and app, whatever the search */
+  totals: Pick<ChatUsageRow, "replies" | "failed" | "credits" | "totalTokens" | "costUsd"> & { chats: number };
+  /** replies from before the chat was saved with each use */
+  unlinked: { replies: number; credits: number };
+}
+
+export interface ChatUsageStore {
+  list(ndid: string, query: ChatUsageQuery): Promise<ChatUsagePage>;
+}
+
+/** When an alert last went out, and how many times for the same problem. */
+export interface SentAlert {
+  at: Date;
+  count: number;
+}
+
 export interface PoolStateStore {
   getSettings(): Promise<PoolSettings>;
   saveSettings(input: PoolSettingsInput, by: string, now: Date): Promise<Changed<PoolSettings>>;
-  lastAlert(kind: PoolAlertKind): Promise<Date | null>;
-  markAlert(kind: PoolAlertKind, at: Date): Promise<void>;
+  lastAlert(kind: PoolAlertKind): Promise<SentAlert | null>;
+  markAlert(kind: PoolAlertKind, sent: SentAlert): Promise<void>;
   lastSync(): Promise<SyncStatus | null>;
   saveSync(status: SyncStatus): Promise<void>;
   /** True when this caller now holds the lock until `until`. A held, unexpired lock answers false. */

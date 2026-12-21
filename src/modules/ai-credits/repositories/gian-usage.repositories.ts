@@ -76,6 +76,10 @@ export class TrackedCostRepository implements TrackedCostStore {
     return rows.map(({ _id, ...rest }) => ({ ..._id, httpStatus: _id.httpStatus ?? null, errorType: _id.errorType ?? null, ...rest }));
   }
 
+  async answeredSince(since: Date): Promise<boolean> {
+    return (await AiProviderCall.exists({ provider: "openai", status: "success", createdAt: { $gt: since } })) !== null;
+  }
+
   async byService(since: Date): Promise<ServiceUsage[]> {
     const rows = await AiProviderCall.aggregate<{
       _id: { service: string; provider: string; model: string };

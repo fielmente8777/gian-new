@@ -5,6 +5,7 @@ import {
   TopUpNotFoundError,
   type Actor,
   type AiCreditsPort,
+  type ChatUsagePage,
   type CreditPackage,
   type CreditSettings,
   type GianAuditEntry,
@@ -29,6 +30,7 @@ import type {
   CreatePackageBody,
   CreatePricingBody,
   CreateTopUpBody,
+  ChatUsageQueryInput,
   LedgerQuery,
   UpdatePackageBody,
   UpdatePricingBody,
@@ -318,6 +320,12 @@ export class AdminAiCreditsService {
       nextCursor: page.nextCursor,
       ...counts,
     };
+  }
+
+  /** Which guests (leads) the AI answered in the last `days` days, and what each chat used. */
+  async chats(admin: AdminRecord, ndid: string, { days, ...query }: ChatUsageQueryInput): Promise<ChatUsagePage> {
+    const profile = await this.visible(admin, ndid);
+    return this.credits.chats.list(profile.ndid, { ...query, from: new Date(this.now().getTime() - days * DAY_MS) });
   }
 
   async client(admin: AdminRecord, ndid: string): Promise<AiClientDetail> {

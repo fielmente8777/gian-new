@@ -157,6 +157,25 @@ describe("admin AI credits", () => {
       assert.equal(all.data.items.find((c: { ndid: string }) => c.ndid === "midori").level, "critical");
     });
 
+    it("AI use per guest chat: own clients only, 30 days and most credits first by default", async () => {
+      const lead = { id: "l1", hid: "26723586", name: "Asha", stage: "Open", source: "whatsapp" };
+      ai.chats.rows.set("corbett", [
+        {
+          chatId: "c1", app: "whatsapp", name: "Asha", contact: "919800000001", replies: 4, failed: 1, credits: 2,
+          inputTokens: 900, outputTokens: 100, totalTokens: 1000, costUsd: 0.02, lastUsedAt: new Date(), lead,
+        },
+      ]);
+      const res = await json(await call("GET", `${AI}/clients/corbett/chats?search=asha`, viewer));
+      assert.deepEqual(res.data.items[0].lead, lead);
+      assert.equal(res.data.totals.credits, 2);
+      const { query } = ai.chats.asked[0]!;
+      assert.deepEqual([query.search, query.sort, query.page, query.limit], ["asha", "credits", 1, 25]);
+      assert.ok(Math.abs(Date.now() - 30 * 86_400_000 - query.from.getTime()) < 60_000);
+
+      assert.equal((await call("GET", `${AI}/clients/midori/chats`, viewer)).status, 404);
+      assert.equal((await call("GET", `${AI}/clients/corbett/chats?app=fax`, viewer)).status, 400);
+    });
+
     it("company-wide screens need credits.pricing", async () => {
       for (const path of [
         "/overview",

@@ -3,6 +3,8 @@ import type { AdminGoogleAdsController } from "../controllers/admin-google-ads.c
 import {
   GoogleAdsAccountsQueryDto,
   GoogleAnalyticsListQueryDto,
+  GoogleAnalyticsPropertyParamsDto,
+  GoogleAnalyticsReportQueryDto,
   GoogleAdsBudgetDto,
   GoogleAdsCampaignParamsDto,
   GoogleAdsChangesQueryDto,
@@ -57,6 +59,26 @@ export class AdminGoogleAdsRoutes extends BaseRoutes {
       },
       manage,
       c.analytics,
+    );
+    this.get(
+      "/analytics/:ndid/:hid",
+      {
+        summary: "One property's Google Analytics, like the hotel's own page",
+        description:
+          "Visitors per day (and the period before), traffic sources, pages, events, devices, places and Google " +
+          "searches. Kept 10 minutes. A part Google refuses is null and named in `failed`.",
+        params: GoogleAnalyticsPropertyParamsDto,
+        query: GoogleAnalyticsReportQueryDto,
+        response: { schema: googleAdsObjectSchema, description: "{ connection, reports }" },
+        errors: {
+          404: "GOOGLE_NOT_CONNECTED (also for a property outside yours)",
+          409: "GOOGLE_SIGN_IN_EXPIRED | GOOGLE_NO_ACCESS",
+          429: "GOOGLE_RATE_LIMITED",
+          503: "GOOGLE_NOT_CONFIGURED | GOOGLE_UNAVAILABLE",
+        },
+      },
+      manage,
+      c.analyticsReports,
     );
     this.get(
       "/accounts",

@@ -24,6 +24,10 @@ import {
   type OpenAiCosts,
   type PackageInput,
   type PoolAlertKind,
+  type ChatUsageQuery,
+  type ChatUsageRow,
+  type ChatUsageStore,
+  type SentAlert,
   type PoolSettings,
   type PoolSettingsInput,
   type PoolStateStore,
@@ -395,6 +399,12 @@ export class InMemoryTrackedCosts implements TrackedCostStore {
 
   failureRows: ProviderFailure[] = [];
   serviceRows: ServiceUsage[] = [];
+  /** when OpenAI last answered a call */
+  lastAnswer: Date | null = null;
+
+  async answeredSince(since: Date) {
+    return this.lastAnswer !== null && this.lastAnswer > since;
+  }
 
   async failures(since: Date) {
     return this.failureRows.filter((r) => r.lastAt >= since);
@@ -402,6 +412,33 @@ export class InMemoryTrackedCosts implements TrackedCostStore {
 
   async byService(since: Date) {
     return this.serviceRows.filter((r) => r.lastAt >= since);
+  }
+}
+
+/** Rows per client; the query is kept so tests can check it. */
+export class InMemoryChatUsage implements ChatUsageStore {
+  rows = new Map<string, ChatUsageRow[]>();
+  asked: { ndid: string; query: ChatUsageQuery }[] = [];
+
+  async list(ndid: string, query: ChatUsageQuery) {
+    this.asked.push({ ndid, query });
+    const items = this.rows.get(ndid) ?? [];
+    const sum = (k: "replies" | "failed" | "credits" | "totalTokens" | "costUsd") => items.reduce((n, r) => n + r[k], 0);
+    return {
+      items,
+      page: query.page,
+      limit: query.limit,
+      total: items.length,
+      totals: {
+        chats: items.length,
+        replies: sum("replies"),
+        failed: sum("failed"),
+        credits: sum("credits"),
+        totalTokens: sum("totalTokens"),
+        costUsd: sum("costUsd"),
+      },
+      unlinked: { replies: 0, credits: 0 },
+    };
   }
 }
 
@@ -430,7 +467,7 @@ export class InMemoryTopUps implements TopUpStore {
 
 export class InMemoryPoolState implements PoolStateStore {
   settings: PoolSettings = { ...DEFAULT_POOL_SETTINGS };
-  readonly alerts = new Map<PoolAlertKind, Date>();
+  readonly alerts = new Map<PoolAlertKind, SentAlert>();
   sync: SyncStatus | null = null;
   readonly locks = new Map<string, { owner: string; until: Date }>();
 
@@ -449,8 +486,8 @@ export class InMemoryPoolState implements PoolStateStore {
     return this.alerts.get(kind) ?? null;
   }
 
-  async markAlert(kind: PoolAlertKind, at: Date) {
-    this.alerts.set(kind, at);
+  async markAlert(kind: PoolAlertKind, sent: SentAlert) {
+    this.alerts.set(kind, sent);
   }
 
   async lastSync() {
@@ -542,6 +579,7 @@ export class TestAiCredits {
     readonly mailer: RecordingMailer,
     readonly whatsapp: RecordingWhatsapp,
     readonly usageApi: FakeOpenAiUsage,
+    readonly chats: InMemoryChatUsage,
   ) {}
 
   static create(options: { recipients?: string[]; openai?: boolean; supportEmail?: string } = {}): TestAiCredits {
@@ -556,6 +594,7 @@ export class TestAiCredits {
     const mailer = new RecordingMailer();
     const whatsapp = new RecordingWhatsapp();
     const usageApi = new FakeOpenAiUsage();
+    const chats = new InMemoryChatUsage();
     const module = new AiCreditsModule({
       logger: pino({ level: "silent" }),
       mailer,
@@ -567,6 +606,7 @@ export class TestAiCredits {
       whatsapp,
       overrides: {
         wallets,
+        chats,
         catalogue,
         gianAudit,
         costs,
@@ -590,6 +630,7 @@ export class TestAiCredits {
       mailer,
       whatsapp,
       usageApi,
+      chats,
     );
   }
 }

@@ -70,7 +70,11 @@ Costs come from OpenAI's Costs API (`GET /v1/organization/costs`, Admin key), sy
 the gap is usage gian didn't record or models without a price row.
 
 Alerts: when remaining < `lowPoolUsd` (default $25) or runway < `lowRunwayDays` (default 5), every
-active super admin and any extra address in Settings gets one email per condition per 24 hours.
+active super admin, Eazotel support and any extra address in Settings is emailed, and the alert
+numbers get a WhatsApp. The same goes for "out of credit" (OpenAI refusing calls). One message a day
+at most, and `alertMaxReminders` (default 3) per problem; then silence until OpenAI has credit again
+(a top-up or balance recorded, or OpenAI answering calls). Running out is told at once, even when
+"low" already went out that day.
 
 ### How to record an OpenAI top-up
 

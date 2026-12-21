@@ -6,6 +6,7 @@ import { OpenAiAdminClient } from "../../integrations/openai/openai-admin.client
 import type { OpenAiAdminConfig } from "../../integrations/openai/openai-admin.config.js";
 import type { Logger } from "../../shared/logger/logger.js";
 import type { AppModule } from "../../shared/module/app-module.js";
+import { ChatUsageRepository } from "./repositories/chat-usage.repository.js";
 import { CreditCatalogueRepository } from "./repositories/credit-catalogue.repository.js";
 import { GianAuditRepository, TrackedCostRepository } from "./repositories/gian-usage.repositories.js";
 import {
@@ -20,6 +21,7 @@ import { CostSyncService } from "./services/cost-sync.service.js";
 import { PoolAlertService } from "./services/pool-alert.service.js";
 import type {
   AlertRecipients,
+  ChatUsageStore,
   CreditCatalogueStore,
   GianAuditStore,
   OpenAiCosts,
@@ -37,6 +39,8 @@ export const GIAN_PRICING_CACHE_SECONDS = 30;
 /** What the admin module uses. Every part is a class or a store, so tests swap in fakes. */
 export interface AiCreditsPort {
   wallets: WalletStore;
+  /** AI use per guest chat, with its lead */
+  chats: ChatUsageStore;
   catalogue: CreditCatalogueStore;
   gianAudit: GianAuditStore;
   topUps: TopUpStore;
@@ -67,6 +71,7 @@ export interface AiCreditsModuleDeps {
   whatsapp?: WhatsappSender | null;
   overrides?: {
     wallets?: WalletStore;
+    chats?: ChatUsageStore;
     catalogue?: CreditCatalogueStore;
     gianAudit?: GianAuditStore;
     costs?: ProviderCostStore;
@@ -122,7 +127,7 @@ export class AiCreditsModule implements AppModule {
       state,
       client !== null,
     );
-    const alerts = new PoolAlertService(pool, state, deps.recipients, deps.mailer, deps.logger, deps.consoleUrl, {
+    const alerts = new PoolAlertService(pool, state, this.owned.topUps, tracked, deps.recipients, deps.mailer, deps.logger, deps.consoleUrl, {
       alwaysEmail: deps.supportEmail ? [deps.supportEmail] : [],
       whatsapp: deps.whatsapp ?? null,
     });
@@ -135,6 +140,7 @@ export class AiCreditsModule implements AppModule {
 
     this.port = {
       wallets,
+      chats: overrides.chats ?? new ChatUsageRepository(),
       catalogue,
       gianAudit: overrides.gianAudit ?? new GianAuditRepository(),
       topUps: this.owned.topUps,

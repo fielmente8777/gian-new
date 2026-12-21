@@ -24,11 +24,19 @@ export class AnalyticsService {
   ): Promise<{ connection: AnalyticsConnection; result: ReportResult<N> }> {
     const connection = await this.connections.find(await this.access.read(ctx, hid));
     if (!connection) throw new GoogleNotConnectedError();
+    return { connection, result: await this.read(connection, name, range) };
+  }
+
+  /** One report of a connection the caller has already checked. */
+  async read<N extends ReportName>(
+    { email, propertyId }: AnalyticsConnection,
+    name: N,
+    range: DateRange,
+  ): Promise<ReportResult<N>> {
     const { specs, read } = ANALYTICS_REPORTS[name];
-    const { email, propertyId } = connection;
     const rows = await this.cache.get(["analytics", email, propertyId, name, range.startDate, range.endDate], () =>
       this.google.use(email, (api, token) => api.reports(token, propertyId, range, specs)),
     );
-    return { connection, result: read(rows) as ReportResult<N> };
+    return read(rows) as ReportResult<N>;
   }
 }

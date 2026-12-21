@@ -1,4 +1,9 @@
-import { StaffAnalyticsConnectionsRepository } from "../../google-analytics/index.js";
+import {
+  GoogleNotConnectedError,
+  GoogleNotConfiguredError,
+  StaffAnalyticsConnectionsRepository,
+  type StaffAnalyticsReportsService,
+} from "../../google-analytics/index.js";
 import type { AdminClientStates, ClientState, ClientStateCounts } from "./admin-client-states.service.js";
 import {
   GoogleAdsAccountNotLinkedError,
@@ -43,6 +48,7 @@ export class AdminGoogleAdsService {
     private readonly audit: AdminAuditService,
     private readonly states?: AdminClientStates,
     private readonly analyticsConnections: Pick<StaffAnalyticsConnectionsRepository, "listAll"> = new StaffAnalyticsConnectionsRepository(),
+    private readonly analyticsReader: Pick<StaffAnalyticsReportsService, "all"> | null = null,
   ) {}
 
   /**
@@ -68,6 +74,15 @@ export class AdminGoogleAdsService {
       items: query.state ? matching.filter((r) => r.clientState === query.state) : matching,
       stateCounts,
     };
+  }
+
+  /** One property's Analytics page. Only a connection this admin sees in the list above. */
+  async analyticsReports(admin: AdminRecord, ndid: string, hid: string, range: { startDate: string; endDate: string }) {
+    if (!this.analyticsReader) throw new GoogleNotConfiguredError();
+    const row = (await this.analytics(admin, {})).items.find((r) => r.ndid === ndid && r.hid === hid);
+    if (!row?.googleEmail || !row.propertyId) throw new GoogleNotConnectedError();
+    const connection = { email: row.googleEmail, propertyId: row.propertyId };
+    return { connection: row, reports: await this.analyticsReader.all({ ndid, hid }, connection, range) };
   }
 
   async overview() {
