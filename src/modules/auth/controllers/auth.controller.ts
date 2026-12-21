@@ -48,20 +48,26 @@ export class AuthController extends BaseController {
     private readonly cookie: RefreshCookie,
     /** sign-in methods that also need the emailed code (AUTH_LOGIN_CODE_METHODS) */
     private readonly codeMethods: ReadonlySet<"password" | "google"> = new Set(),
+    /** people who can open every client's account: a password alone is not enough for them */
+    private readonly opensClients: (email: string) => Promise<boolean> = async () => false,
   ) {
     super();
   }
 
   // ── step 1 ──────────────────────────────────────────────────────────────
 
-  /** A right password signs in at once (a session), or emails a code when the setting asks for one. */
+  /**
+   * A right password signs in at once (a session), or emails a code when the setting asks for
+   * one. The admin console team always gets the code: their sign-in opens every client.
+   */
   async login(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
-    if (this.codeMethods.has("password")) {
-      this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(req.body as LoginInput, client)));
+    const input = req.body as LoginInput;
+    if (this.codeMethods.has("password") || (await this.opensClients(input.email))) {
+      this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(input, client)));
       return;
     }
-    const { user, staff } = await this.auth.loginWithPassword(req.body as LoginInput, client);
+    const { user, staff } = await this.auth.loginWithPassword(input, client);
     this.ok(res, await this.startSession(req, res, user, staff));
   }
 

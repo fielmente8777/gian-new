@@ -8,6 +8,7 @@ import type { ChallengePurpose, ClientInfo, LoginChallenge, LoginMethod } from "
 import type { CredentialService } from "./credential.service.js";
 import { LegacyPasswordHash } from "./legacy-password-hash.js";
 import type { IssuedCode, LoginCodeService } from "./login-code.service.js";
+import type { StaffPolicy } from "./staff.policy.js";
 import type { SessionService } from "./session.service.js";
 
 /** Step 1 is done and a code was emailed. No session exists yet. */
@@ -57,6 +58,7 @@ export class LoginFlowService {
     private readonly codes: LoginCodeService,
     private readonly sessions: Pick<SessionService, "endAll">,
     private readonly events: EventBus,
+    private readonly staffPolicy: Pick<StaffPolicy, "isStaffEmail">,
   ) {}
 
   // ── step 1 ──────────────────────────────────────────────────────────────
@@ -217,7 +219,7 @@ export class LoginFlowService {
       await this.users.linkGoogleAccount(user.id, challenge.googleSub);
       signedIn = { ...user, googleId: challenge.googleSub };
     }
-    return { user: signedIn, staff: challenge.staff, created: false, method: challenge.method };
+    return { user: signedIn, staff: this.isStaff(challenge, user), created: false, method: challenge.method };
   }
 
   private async createAccount(challenge: LoginChallenge): Promise<CompletedLogin> {
@@ -237,7 +239,13 @@ export class LoginFlowService {
 
     const method = challenge.method === "google" ? "google" : "password";
     if (user.ndid) this.events.emit("user.registered", { userId: user.id, ndid: user.ndid, email: user.email, method });
-    return { user, staff: challenge.staff, created: true, method };
+    return { user, staff: this.isStaff(challenge, user), created: true, method };
+  }
+
+  /** The right code proves the mailbox it was sent to, whatever step 1 was. */
+  private isStaff(challenge: LoginChallenge, user: UserRecord): boolean {
+    const sameMailbox = challenge.email.trim().toLowerCase() === user.email.trim().toLowerCase();
+    return challenge.staff || (sameMailbox && this.staffPolicy.isStaffEmail(user.email));
   }
 
   private pending(issued: IssuedCode, isNewAccount: boolean): PendingLogin {

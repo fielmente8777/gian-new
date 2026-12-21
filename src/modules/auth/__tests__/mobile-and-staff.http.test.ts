@@ -69,12 +69,13 @@ describe("staff (Eazotel + Fielmente team) on the hotel API", () => {
     return (await readJson(app.verify(started.challengeId, email))).data;
   };
 
-  it("Google sign-in on @eazotel.com and @fielmente.com is flagged staff; other domains and password logins are not", async () => {
+  it("a Google sign-in or an emailed code on @eazotel.com and @fielmente.com is flagged staff; other domains are not", async () => {
     assert.equal((await googleLogin("dev@eazotel.com")).isStaff, true);
     assert.equal((await googleLogin("someone@gmail.com")).isStaff, false);
     assert.equal(decodeJwt((await googleLogin("ops@fielmente.com")).accessToken).staff, true);
     const { data } = await readJson(app.signIn("dev@eazotel.com", "staff-pass"));
-    assert.equal(data.isStaff, false);
+    assert.equal(data.isStaff, true); // the code was emailed to dev@eazotel.com
+    assert.equal((await readJson(app.signIn(client.email, "client-pass"))).data.isStaff, false);
   });
 
   it("the staff flag no longer opens client accounts: /api/v1/auth/switch-account is gone", async () => {
