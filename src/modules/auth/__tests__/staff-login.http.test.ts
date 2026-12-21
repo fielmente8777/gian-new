@@ -21,14 +21,38 @@ describe("who may open client accounts, per way of signing in", () => {
   });
   after(() => app.close());
 
-  it("a password signs in at once and emails nothing, never as staff", async () => {
-    const sent = app.mailbox.sent.length;
-    for (const email of ["boss@eazotel.com", "odd@hotel.test"]) {
-      const res = await app.post(LOGIN, { email, password: "right-pass-1" });
+  it("Eazotel and Fielmente: password and Google are followed by the emailed code, then staff", async () => {
+    const starts = [
+      () => app.post(LOGIN, { email: "Boss@Eazotel.com", password: "right-pass-1" }),
+      () => app.post("/api/v1/auth/google", { idToken: "google:boss@eazotel.com:sub-boss@eazotel.com" }),
+    ];
+    for (const start of starts) {
+      const res = await start();
+      assert.equal(res.status, 200);
       const { data } = await readJson(res);
-      assert.ok(cookieOf(res), email);
-      assert.equal(data.isStaff, false, email);
-      assert.equal(decodeJwt(data.accessToken).staff, false, email);
+      assert.equal(data.accessToken, undefined);
+      assert.equal(cookieOf(res), undefined);
+      const done = await readJson(app.verify(data.challengeId, "boss@eazotel.com"));
+      assert.equal(done.data.isStaff, true);
+      assert.equal(decodeJwt(done.data.accessToken).staff, true);
+    }
+  });
+
+  it("a wrong password is refused and emails nothing", async () => {
+    const sent = app.mailbox.sent.length;
+    assert.equal((await app.post(LOGIN, { email: "boss@eazotel.com", password: "wrong-pass-1" })).status, 401);
+    assert.equal(app.mailbox.sent.length, sent);
+  });
+
+  it("hotels sign in with a password or Google at once, never as staff, and get no email", async () => {
+    const sent = app.mailbox.sent.length;
+    for (const res of [
+      await app.post(LOGIN, { email: "odd@hotel.test", password: "right-pass-1" }),
+      await app.post("/api/v1/auth/google", { idToken: "google:odd@hotel.test:sub-odd@hotel.test" }),
+    ]) {
+      const { data } = await readJson(res);
+      assert.ok(cookieOf(res));
+      assert.equal(data.isStaff, false);
     }
     assert.equal(app.mailbox.sent.length, sent);
   });

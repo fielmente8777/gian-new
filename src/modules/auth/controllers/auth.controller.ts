@@ -28,6 +28,7 @@ import { InvalidRefreshTokenError, RefreshInProgressError } from "../errors/auth
 import type { AuthService } from "../services/auth.service.js";
 import type { LoginFlowService } from "../services/login-flow.service.js";
 import type { SessionService } from "../services/session.service.js";
+import type { StaffPolicy } from "../services/staff.policy.js";
 import { AuthContext } from "../types/auth-context.js";
 import type { RefreshCookie } from "./refresh-cookie.js";
 
@@ -46,6 +47,8 @@ export class AuthController extends BaseController {
     private readonly flow: LoginFlowService,
     private readonly sessions: SessionService,
     private readonly cookie: RefreshCookie,
+    /** Eazotel and Fielmente emails: every way of signing in ends with the emailed code */
+    private readonly staffPolicy: Pick<StaffPolicy, "isStaffEmail">,
     /** sign-in methods that also need the emailed code (AUTH_LOGIN_CODE_METHODS) */
     private readonly codeMethods: ReadonlySet<"password" | "google"> = new Set(),
   ) {
@@ -54,14 +57,18 @@ export class AuthController extends BaseController {
 
   // ── step 1 ──────────────────────────────────────────────────────────────
 
-  /** A right password signs in at once (a session), or emails a code when the setting asks for one. */
+  /**
+   * A right password signs in at once (a session), or emails a code when the setting asks for
+   * one. Eazotel and Fielmente emails always get the code: their sign-in can open every client.
+   */
   async login(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
-    if (this.codeMethods.has("password")) {
-      this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(req.body as LoginInput, client)));
+    const input = req.body as LoginInput;
+    if (this.codeMethods.has("password") || this.staffPolicy.isStaffEmail(input.email)) {
+      this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(input, client)));
       return;
     }
-    const { user, staff } = await this.auth.loginWithPassword(req.body as LoginInput, client);
+    const { user, staff } = await this.auth.loginWithPassword(input, client);
     this.ok(res, await this.startSession(req, res, user, staff));
   }
 
@@ -72,15 +79,17 @@ export class AuthController extends BaseController {
 
   /**
    * Google already proved the person owns the address: a session at once (a new email becomes a
-   * new owner account, 201), or an emailed code when the setting asks for one.
+   * new owner account, 201), or an emailed code when the setting asks for one or the address is
+   * Eazotel's or Fielmente's.
    */
   async loginWithGoogle(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
-    if (this.codeMethods.has("google")) {
-      this.ok(res, PendingLoginDto.from(await this.flow.startWithGoogle(req.body as GoogleLoginBody, client)));
+    const input = req.body as GoogleLoginBody;
+    if (this.codeMethods.has("google") || this.staffPolicy.isStaffEmail(await this.flow.googleEmail(input))) {
+      this.ok(res, PendingLoginDto.from(await this.flow.startWithGoogle(input, client)));
       return;
     }
-    const { user, staff, created } = await this.auth.loginWithGoogle(req.body as GoogleLoginBody, client);
+    const { user, staff, created } = await this.auth.loginWithGoogle(input, client);
     const body = await this.startSession(req, res, user, staff);
     if (created) this.created(res, body);
     else this.ok(res, body);

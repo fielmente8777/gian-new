@@ -167,7 +167,14 @@ export class AuthModule implements AppModule {
         .trim()
         .toLowerCase();
     this.router = new AuthRoutes(
-      new AuthController(auth, flow, sessions, new RefreshCookie(config), new Set(config.AUTH_LOGIN_CODE_METHODS)),
+      new AuthController(
+        auth,
+        flow,
+        sessions,
+        new RefreshCookie(config),
+        staffPolicy,
+        new Set(config.AUTH_LOGIN_CODE_METHODS),
+      ),
       this.authenticate,
       {
         login: loginLimit(),
