@@ -31,7 +31,7 @@ export class AccountsModule implements AppModule {
     const store = overrides.store ?? new AccountRepository();
     const controller = new AccountsController(
       new AccountProvisioningService(store, config, logger, overrides.now),
-      new PropertiesService(store, logger),
+      new PropertiesService(store, config, logger),
     );
     const limit = RateLimiter.create({ windowMs: 60_000, limit: 10 });
     this.router = new AccountsRoutes(controller, auth, limit).router;

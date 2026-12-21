@@ -35,9 +35,17 @@ export class CreatePropertyDto extends BaseDto {
   static override readonly schema = z.object({
     name: text(120).meta({ description: "the location's name, shown in the dashboards" }),
     city: text(80),
-    state: text(80),
+    state: optional(80),
     country: text(80),
     pinCode: optional(20),
+    phone: optional(30).meta({ description: "its reservation phone, with the country code; shown on its website" }),
+    email: z
+      .union([z.literal(""), z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address"))])
+      .optional()
+      .transform((value) => value || null)
+      .meta({ description: "its contact email; shown on its website" }),
+    category: optional(60).meta({ description: "the type of business of this location, e.g. Resort" }),
+    address: optional(300).meta({ description: "street address; shown on its website" }),
   });
 }
 export type CreatePropertyBody = z.infer<typeof CreatePropertyDto.schema>;

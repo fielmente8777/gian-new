@@ -278,23 +278,46 @@ describe("POST /api/v1/properties: adding a location", () => {
     const store = new MemoryStore();
     const account = await service(store).create(ctx(), form);
     (store.engines[0]!.Details as Doc).Gateway = { Type: "razorpay", API_KEY: "k", SECRET_KEY: "s" };
-    const added = await new PropertiesService(store, logger).add(ctx(), { name: "Radiance Udaipur", city: "Udaipur", state: "Rajasthan", country: "India", pinCode: null });
+    const added = await new PropertiesService(store, config, logger).add(ctx(), { name: "Radiance Udaipur", city: "Udaipur", state: "Rajasthan", country: "India", pinCode: null });
 
     assert.notEqual(added.hid, account.hid);
     assert.deepEqual((store.profiles[0]!.hotels as Doc)[added.hid], { local: "Radiance Udaipur", city: "Udaipur", state: "Rajasthan", country: "India", pinCode: null });
     assert.ok((store.websites[0]!.hotels as Doc)[account.hid], "the first location has website content");
-    assert.deepEqual(
-      (store.websites[0]!.hotels as Doc)[added.hid],
-      (store.websites[0]!.hotels as Doc)[account.hid],
-    );
+    const { Footer, Location, Engine, ...copied } = (store.websites[0]!.hotels as Doc)[added.hid] as Doc;
+    const { Footer: firstFooter, Location: _l, Engine: firstEngine, ...original } = (store.websites[0]!.hotels as Doc)[account.hid] as Doc;
+    assert.deepEqual(copied, original);
+    // no phone or email was sent: the first location's stay, the place is its own
+    assert.deepEqual(Footer, { ...(firstFooter as Doc), City: "Udaipur", Address: "Radiance Udaipur, Udaipur, Rajasthan, India" });
+    assert.match(String(Location), /maps-key&q=Radiance%20Udaipur\+Udaipur\+Rajasthan\+India$/);
+    assert.equal(Engine, `https://engine.eazotel.com?id=n1&hid=${added.hid}`);
+    assert.equal(firstEngine, `https://engine.eazotel.com?id=n1&hid=${account.hid}`, "the first location is untouched");
     const engine = store.engines.find((e) => e.hId === added.hid)!;
     assert.equal((engine.Details as Doc).HotelName, "Radiance Udaipur");
     assert.deepEqual((engine.Details as Doc).Gateway, { Type: "", SECRET_KEY: "", API_KEY: "" });
   });
 
+  it("keeps the sign-up details of the new location and shows them on its website and engine", async () => {
+    const store = new MemoryStore();
+    const account = await service(store).create(ctx(), form);
+    const added = await new PropertiesService(store, config, logger).add(ctx(), {
+      name: "Radiance Goa", city: "Panaji", state: null, country: "India", pinCode: "403001",
+      phone: "+919800000001", email: "goa@radiance.test", category: "Resort", address: "1 Beach Road, Panaji",
+    });
+    assert.deepEqual((store.profiles[0]!.hotels as Doc)[added.hid], {
+      local: "Radiance Goa", city: "Panaji", state: null, country: "India", pinCode: "403001",
+      phone: "+919800000001", email: "goa@radiance.test", category: "Resort", address: "1 Beach Road, Panaji",
+    });
+    const own = { Phone: "+919800000001", WhatsApp: "+919800000001", Email: "goa@radiance.test", City: "Panaji", Address: "1 Beach Road, Panaji" };
+    const site = (hid: string) => ((store.websites[0]!.hotels as Doc)[hid] as Doc).Footer as Doc;
+    const engine = (hid: string) => ((store.engines.find((e) => e.hId === hid)!.Details as Doc).Footer) as Doc;
+    for (const footer of [site(added.hid), engine(added.hid)]) assert.deepEqual({ ...footer, ...own }, footer);
+    assert.equal(site(account.hid).Phone, form.hotelPhone, "the first location keeps its phone");
+    assert.equal(engine(account.hid).Phone, form.hotelPhone);
+  });
+
   it("needs a set-up account", async () => {
     await assert.rejects(
-      new PropertiesService(new MemoryStore(), logger).add(ctx(), { name: "X", city: "a", state: "b", country: "c", pinCode: null }),
+      new PropertiesService(new MemoryStore(), config, logger).add(ctx(), { name: "X", city: "a", state: "b", country: "c", pinCode: null }),
       { code: "ACCOUNT_NOT_SET_UP" },
     );
   });

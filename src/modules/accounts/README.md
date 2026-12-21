@@ -42,6 +42,11 @@ first location's website content, as nexon does. It also gives the location its 
 record (the first one's look, with empty gateway keys), so its engine link works from the start.
 nexon did not do this.
 
+It takes what the sign-up form takes: name, phone, email, type of business, address, city, state,
+country and PIN code. They are kept on `hotels.<hid>` (`phone`, `email`, `category`, `address` next to
+nexon's fields) and shown in the footer and map of the new location's website and booking engine.
+Without a phone or email, the first location's are shown.
+
 ## Settings
 
 | Env | Default | What |
