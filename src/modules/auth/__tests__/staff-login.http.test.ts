@@ -14,35 +14,23 @@ describe("who may open client accounts, per way of signing in", () => {
   const LOGIN = "/api/v1/auth/login";
 
   before(async () => {
-    app = await startApp({ AUTH_LOGIN_CODE_METHODS: "" }, { adminTeam: ["boss@eazotel.com", "odd@hotel.test"] });
-    for (const email of ["boss@eazotel.com", "notteam@eazotel.com", "odd@hotel.test"]) {
+    app = await startApp({ AUTH_LOGIN_CODE_METHODS: "" });
+    for (const email of ["boss@eazotel.com", "odd@hotel.test"]) {
       app.users.add({ email, googleId: `sub-${email}` }, LegacyPasswordHash.of("right-pass-1"));
     }
   });
   after(() => app.close());
 
-  it("admin team: a password is followed by the emailed code, then they are staff", async () => {
-    const res = await app.post(LOGIN, { email: " Boss@Eazotel.com ".trim(), password: "right-pass-1" });
-    const { data } = await readJson(res);
-    assert.equal(data.accessToken, undefined);
-    assert.equal(cookieOf(res), undefined);
-    const done = await readJson(app.verify(data.challengeId, "boss@eazotel.com"));
-    assert.equal(done.data.isStaff, true);
-    assert.equal(decodeJwt(done.data.accessToken).staff, true);
-  });
-
-  it("admin team: a wrong password is refused and emails nothing", async () => {
+  it("a password signs in at once and emails nothing, never as staff", async () => {
     const sent = app.mailbox.sent.length;
-    assert.equal((await app.post(LOGIN, { email: "boss@eazotel.com", password: "wrong-pass-1" })).status, 401);
-    assert.equal(app.mailbox.sent.length, sent);
-  });
-
-  it("everyone else signs in with a password at once, never as staff", async () => {
-    for (const email of ["notteam@eazotel.com", "odd@hotel.test"]) {
-      const { data } = await readJson(app.post(LOGIN, { email, password: "right-pass-1" }));
+    for (const email of ["boss@eazotel.com", "odd@hotel.test"]) {
+      const res = await app.post(LOGIN, { email, password: "right-pass-1" });
+      const { data } = await readJson(res);
+      assert.ok(cookieOf(res), email);
       assert.equal(data.isStaff, false, email);
       assert.equal(decodeJwt(data.accessToken).staff, false, email);
     }
+    assert.equal(app.mailbox.sent.length, sent);
   });
 
   it("the code-only sign-in is staff on our domains, not elsewhere", async () => {

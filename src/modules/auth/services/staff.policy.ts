@@ -4,8 +4,8 @@
  * The email domain alone proves nothing: anyone can sign up with password and type
  * "someone@eazotel.com", and nexon even lets a hotel give its team members role "owner".
  * So staff = a sign-in that proved the person can read a mailbox on a staff domain: Google
- * (verified email) or our emailed code. A password alone never is; the admin console team is
- * asked for the emailed code after it (AuthController.login).
+ * (verified email) or our emailed code. A password alone never is: it
+ * signs in to the person's own account only.
  */
 export class StaffPolicy {
   private readonly domains: ReadonlySet<string>;

@@ -96,14 +96,12 @@ export class Container {
         return { to: to ? [to] : [], hotelName: profile?.hotelName ?? null };
       },
     });
-    let isAdminTeam: (email: string) => Promise<boolean> = async () => false;
     const auth = new AuthModule({
       config: config.auth,
       logger: this.logger,
       events: this.events,
       users: users.port,
       mailer,
-      isAdminTeam: (email) => isAdminTeam(email),
     });
     // the hotel dashboard's one start-up call
     const session = new SessionModule({
@@ -444,7 +442,6 @@ export class Container {
       guestRequests: guestRequests.port,
     });
     superAdmins = () => admin.superAdminEmails();
-    isAdminTeam = (email) => admin.isActiveMember(email);
 
     this.modules = [
       health,
