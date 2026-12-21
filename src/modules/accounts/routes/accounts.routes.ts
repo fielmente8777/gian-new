@@ -35,7 +35,8 @@ export class AccountsRoutes extends BaseRoutes {
         summary: "Add another location to the account",
         description:
           "Replaces nexon /multilocation/addlocations/dashboard. The new location starts with a copy of the first " +
-          "location's website content and booking engine look (no gateway keys). Account admins only.",
+          "location's website content and booking engine look (no gateway keys), showing its own phone, email, " +
+          "address and map when they are sent. Account admins only.",
         body: CreatePropertyDto,
         response: { status: 201, schema: propertySchema },
         errors: { 403: "ACCOUNT_ADMIN_ONLY", 404: "ACCOUNT_NOT_SET_UP" },

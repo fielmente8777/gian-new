@@ -27,9 +27,6 @@ const yymmdd = (date: Date) => date.toISOString().slice(2, 10);
 /** The values nexon put into its templates, from the form. */
 export function templateValues({ plan, config }: StepContext): TemplateFiller {
   const { input, ndid, hid, domain } = plan;
-  const place = [input.hotelName, input.hotelName, input.state, input.city, input.country]
-    .map((part) => encodeURIComponent(part ?? ""))
-    .join("+");
   return new TemplateFiller({
     ndid,
     hid,
@@ -50,9 +47,13 @@ export function templateValues({ plan, config }: StepContext): TemplateFiller {
     fontColor: "#0A3A75",
     boardColor: "#0A3A75",
     engineLink: engineLink(config, ndid, hid),
-    mapsEmbedUrl: `https://www.google.com/maps/embed/v1/place?key=${config.ACCOUNTS_GOOGLE_MAPS_EMBED_KEY}&q=${place}`,
+    mapsEmbedUrl: mapsEmbedUrl(config, [input.hotelName, input.hotelName, input.state, input.city, input.country]),
   });
 }
+
+/** The Google map on a website's contact page, searched by these words. */
+export const mapsEmbedUrl = (config: AccountsConfig, place: (string | null)[]) =>
+  `https://www.google.com/maps/embed/v1/place?key=${config.ACCOUNTS_GOOGLE_MAPS_EMBED_KEY}&q=${place.map((part) => encodeURIComponent(part ?? "")).join("+")}`;
 
 export const engineLink = (config: AccountsConfig, ndid: string, hid: string) =>
   `${config.ACCOUNTS_ENGINE_URL.replace(/\/+$/, "")}?id=${ndid}&hid=${hid}`;

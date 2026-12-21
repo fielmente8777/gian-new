@@ -21,9 +21,14 @@ export interface NewAccountInput {
 export interface NewPropertyInput {
   name: string;
   city: string;
-  state: string;
+  state: string | null;
   country: string;
   pinCode: string | null;
+  /** its own contact details, as the sign-up form collects them; without them the first location's stay */
+  phone?: string | null;
+  email?: string | null;
+  category?: string | null;
+  address?: string | null;
 }
 
 export type ProvisioningStepName =
