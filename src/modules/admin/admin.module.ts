@@ -474,6 +474,11 @@ export class AdminModule implements AppModule {
     ).router;
   }
 
+  /** Is this an active admin console user? Their dashboard password sign-in also needs a code. */
+  async isActiveMember(email: string): Promise<boolean> {
+    return (await this.stores.admins.findByEmail(email))?.status === "active";
+  }
+
   /** Emails of the active super admins (who gets company-wide alerts, such as a low OpenAI pool). */
   async superAdminEmails(): Promise<string[]> {
     const team = await this.stores.admins.list();

@@ -30,7 +30,7 @@ const RELAXED_LIMITS = {
 };
 
 /** The real App + AuthModule over HTTP, with in-memory stores instead of MongoDB. */
-export async function startApp(env: Record<string, string> = {}) {
+export async function startApp(env: Record<string, string> = {}, { adminTeam = [] as string[] } = {}) {
   const config = testConfig({ ...RELAXED_LIMITS, ...env });
   const logger = pino({ level: "silent" });
   const users = new InMemoryUsers();
@@ -44,6 +44,7 @@ export async function startApp(env: Record<string, string> = {}) {
     events,
     users,
     mailer: mailbox,
+    isAdminTeam: async (email) => adminTeam.includes(email),
     overrides: { credentials: new InMemoryCredentials(), refreshTokens, challenges, google: new FakeGoogle() },
   });
   const server = new App({ config: config.app, logger, modules: [auth] }).express.listen(0);

@@ -1,7 +1,6 @@
 import type { UsersPort } from "../../users/index.js";
 import { AccountInactiveError, InvalidTokenError } from "../errors/auth.errors.js";
 import type { LegacyTokenService } from "../services/legacy-token.service.js";
-import type { StaffPolicy } from "../services/staff.policy.js";
 import { AuthContext } from "../types/auth-context.js";
 import type { TokenStrategy } from "./token.strategy.js";
 
@@ -10,9 +9,8 @@ import type { TokenStrategy } from "./token.strategy.js";
  * current dashboard and Android app keep working without logging in again. The token only
  * holds an email, so the user is loaded on every request (what gian's authMiddleware does).
  *
- * Staff with an old token: the token cannot say how the user logged in, so staff = an email
- * on a staff domain whose account has been linked to Google (only a Google sign-in links it).
- * New tokens use the stricter rule (this very login was Google). Remove with the old clients.
+ * Never staff: an old token cannot say how the person logged in, and nexon's login needs only a
+ * password. Staff sign in again (Google or an emailed code) to open client accounts.
  */
 export class LegacyTokenStrategy implements TokenStrategy {
   readonly algorithm = "HS256";
@@ -20,7 +18,6 @@ export class LegacyTokenStrategy implements TokenStrategy {
   constructor(
     private readonly legacyTokens: LegacyTokenService,
     private readonly users: Pick<UsersPort, "findByEmail">,
-    private readonly staffPolicy: StaffPolicy,
   ) {}
 
   async authenticate(token: string): Promise<AuthContext> {
@@ -28,7 +25,6 @@ export class LegacyTokenStrategy implements TokenStrategy {
     const user = await this.users.findByEmail(email);
     if (!user) throw new InvalidTokenError();
     if (!user.isActive) throw new AccountInactiveError();
-    const staff = user.googleId !== null && this.staffPolicy.isStaffEmail(user.email);
-    return AuthContext.fromUser(user, "legacy", null, { staff });
+    return AuthContext.fromUser(user, "legacy", null);
   }
 }

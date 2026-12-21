@@ -53,6 +53,8 @@ export interface AuthModuleDeps {
   users: UsersPort;
   /** sends the login, sign-up and password-reset codes */
   mailer: Mailer;
+  /** an active admin console user? (asked at sign-in: the admin module is built after this one) */
+  isAdminTeam?: (email: string) => Promise<boolean>;
   /** Tests replace the Mongo stores and Google with fakes. */
   overrides?: {
     credentials?: CredentialStore;
@@ -142,11 +144,11 @@ export class AuthModule implements AppModule {
       },
       logger,
     );
-    const flow = new LoginFlowService(users, passwordLogin, googleLogin, credentials, codes, sessions, events);
+    const flow = new LoginFlowService(users, passwordLogin, googleLogin, credentials, codes, sessions, events, staffPolicy);
 
     // request authentication: our tokens always, old nexon tokens while the secret is set
     const strategies: TokenStrategy[] = [new AccessTokenStrategy(this.tokens)];
-    if (legacyTokens.enabled) strategies.push(new LegacyTokenStrategy(legacyTokens, users, staffPolicy));
+    if (legacyTokens.enabled) strategies.push(new LegacyTokenStrategy(legacyTokens, users));
     this.authenticate = new AuthenticateMiddleware(strategies);
 
     // HTTP
@@ -166,8 +168,17 @@ export class AuthModule implements AppModule {
       String(req.body?.email ?? req.body?.challengeId ?? "")
         .trim()
         .toLowerCase();
+    const opensClients = async (email: string) =>
+      staffPolicy.isStaffEmail(email) && ((await deps.isAdminTeam?.(email.trim().toLowerCase())) ?? false);
     this.router = new AuthRoutes(
-      new AuthController(auth, flow, sessions, new RefreshCookie(config), new Set(config.AUTH_LOGIN_CODE_METHODS)),
+      new AuthController(
+        auth,
+        flow,
+        sessions,
+        new RefreshCookie(config),
+        new Set(config.AUTH_LOGIN_CODE_METHODS),
+        opensClients,
+      ),
       this.authenticate,
       {
         login: loginLimit(),
