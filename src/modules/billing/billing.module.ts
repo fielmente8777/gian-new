@@ -3,7 +3,7 @@ import type { Router } from "express";
 import type { Mailer } from "../../integrations/mail/mailer.js";
 import type { RazorpayConfig } from "../../integrations/razorpay/razorpay.config.js";
 import { RazorpayClient, type PaymentGateway } from "../../integrations/razorpay/razorpay.client.js";
-import { ZohoBooksClient, type ZohoBooksApi } from "../../integrations/zoho/zoho-books.client.js";
+import { ZohoBooksClient, type ZohoBooksApi, type ZohoLedgerApi } from "../../integrations/zoho/zoho-books.client.js";
 import type { ZohoConfig } from "../../integrations/zoho/zoho.config.js";
 import type { Logger } from "../../shared/logger/logger.js";
 import type { AppModule } from "../../shared/module/app-module.js";
@@ -32,7 +32,10 @@ import { ZohoCustomersService } from "./services/zoho-customers.service.js";
 import { ZohoInvoicingService } from "./services/zoho-invoicing.service.js";
 import { ZohoPoller } from "./services/zoho-poller.js";
 import { ZohoSyncService } from "./services/zoho-sync.service.js";
+import { ZohoBooksRepository } from "./repositories/zoho-books.repository.js";
 import { ZohoRepository } from "./repositories/zoho.repository.js";
+import { ZohoBooksService } from "./services/zoho-books.service.js";
+import type { ZohoBooksStore } from "./types/zoho-books.types.js";
 import type { ZohoStore } from "./types/zoho.types.js";
 import type {
   BillingDetailsStore,
@@ -75,6 +78,9 @@ export interface BillingModuleDeps {
     gateway?: PaymentGateway | null;
     zohoStore?: ZohoStore;
     zohoApi?: ZohoBooksApi | null;
+    /** the Zoho dashboard's copy and its Zoho calls; left out = Mongo, and the real client when there is one */
+    zohoBooksStore?: ZohoBooksStore;
+    zohoLedgerApi?: ZohoLedgerApi | null;
     /** base64 32-byte key for the stored Zoho refresh token */
     zohoTokenKey?: string;
     now?: () => Date;
@@ -88,7 +94,13 @@ export interface BillingPort {
   invoices: InvoiceService;
   /** staff make Zoho invoices for a client with the same prices as the dashboard */
   checkout: CheckoutService;
-  zoho: { connection: ZohoConnectionService; customers: ZohoCustomersService; sync: ZohoSyncService };
+  zoho: {
+    connection: ZohoConnectionService;
+    customers: ZohoCustomersService;
+    sync: ZohoSyncService;
+    /** the console's Zoho Books dashboard: local copy, figures and invoice actions */
+    books: ZohoBooksService;
+  };
   /** how many full and front-desk users a hotel's plan pays for (the team module checks it) */
   seats: SeatAllowanceService;
   /** AI credit recharges, paid like plans */
@@ -110,6 +122,7 @@ export class BillingModule implements AppModule {
     invoices: InvoiceStore;
     details: BillingDetailsStore;
     zoho: ZohoStore;
+    zohoBooks: ZohoBooksStore;
   };
   private readonly zohoPoller: ZohoPoller | null;
 
@@ -123,6 +136,7 @@ export class BillingModule implements AppModule {
       invoices: overrides.invoices ?? new InvoiceRepository(),
       details: overrides.billingDetails ?? new BillingDetailsRepository(),
       zoho: overrides.zohoStore ?? new ZohoRepository(),
+      zohoBooks: overrides.zohoBooksStore ?? new ZohoBooksRepository(),
     };
     const gateway = overrides.gateway !== undefined ? overrides.gateway : RazorpayClient.fromConfig(deps.razorpay);
     if (!gateway) logger.warn("RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET not set: online payments are off");
@@ -250,14 +264,29 @@ export class BillingModule implements AppModule {
       now,
     );
     const zohoCustomers = new ZohoCustomersService(zohoConnection, zohoApi, this.stores.zoho, zohoInvoicing, now);
-    this.zohoPoller = deps.schedule ? new ZohoPoller(zohoSync, zohoConnected, logger) : null;
+    const zohoBooks = new ZohoBooksService(
+      this.stores.zohoBooks,
+      zohoConnection,
+      overrides.zohoLedgerApi !== undefined
+        ? overrides.zohoLedgerApi
+        : zohoApi instanceof ZohoBooksClient
+          ? zohoApi
+          : null,
+      (invoiceId) => zohoSync.syncInvoice(invoiceId),
+      async () => (await catalogue.settings()).gstPercent,
+      logger,
+      now,
+    );
+    this.zohoPoller = deps.schedule
+      ? new ZohoPoller(zohoSync, zohoConnected, logger, () => zohoBooks.scheduledRefresh())
+      : null;
 
     this.port = {
       catalogue,
       reports: new BillingReportsService(this.stores.payments, deps.subscriptions, now),
       invoices,
       checkout,
-      zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync },
+      zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync, books: zohoBooks },
       seats: new SeatAllowanceService(deps.subscriptions, catalogueStore, now),
       aiCredits: aiCreditCheckout,
     };
@@ -284,6 +313,7 @@ export class BillingModule implements AppModule {
     if (offers instanceof OfferRepository) await offers.ensureIndexes();
     if (payments instanceof PaymentRepository) await payments.ensureIndexes();
     if (this.stores.zoho instanceof ZohoRepository) await this.stores.zoho.ensureIndexes();
+    if (this.stores.zohoBooks instanceof ZohoBooksRepository) await this.stores.zohoBooks.ensureIndexes();
     this.zohoPoller?.start();
   }
 

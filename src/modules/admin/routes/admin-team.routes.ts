@@ -3,6 +3,7 @@ import type { AdminTeamController } from "../controllers/admin-team.controller.j
 import {
   AddTeamMemberDto,
   invitedMemberSchema,
+  rolesSchema,
   teamListSchema,
   teamMemberSchema,
   TeamMemberParamsDto,
@@ -10,13 +11,25 @@ import {
 } from "../dtos/admin-team.dto.js";
 import type { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 
-/** /api/v1/admin/team/*, super admins only. */
+/** /api/v1/admin/team/*, tech and super admins only (team.manage). */
 export class AdminTeamRoutes extends BaseRoutes {
   constructor(c: AdminTeamController, auth: AdminAuthenticateMiddleware) {
     super("/admin/team", { tag: "Admin team" });
     const manage = auth.require("team.manage");
 
     this.get("/", { summary: "Everyone on the team", response: { schema: teamListSchema } }, manage, c.list);
+    this.get(
+      "/roles",
+      {
+        summary: "The roles and every permission, in words",
+        description:
+          "Each role: who it is for, whether it has every permission and every client, and the permissions a new " +
+          "person in it starts with. The tech role is only listed for the tech team.",
+        response: { schema: rolesSchema },
+      },
+      manage,
+      c.roles,
+    );
     this.post(
       "/",
       {
@@ -49,11 +62,16 @@ export class AdminTeamRoutes extends BaseRoutes {
         summary: "Change a staff member",
         description:
           "Role, status, name, advanced permissions or assigned properties. Disabling someone also ends their " +
-          "sessions. Nobody can change their own role or status, and the team keeps at least two active super admins.",
+          "sessions. Nobody can change their own role or status, and the team keeps at least two active tech or " +
+          "super admins. Tech members are hidden from everyone who isn't tech (404), and only a tech gives the tech role.",
         params: TeamMemberParamsDto,
         body: UpdateTeamMemberDto,
         response: { schema: teamMemberSchema },
-        errors: { 404: "TEAM_MEMBER_NOT_FOUND", 409: "CANNOT_CHANGE_OWN_ACCESS, SUPER_ADMIN_MINIMUM" },
+        errors: {
+          403: "TECH_ONLY",
+          404: "TEAM_MEMBER_NOT_FOUND",
+          409: "CANNOT_CHANGE_OWN_ACCESS, SUPER_ADMIN_MINIMUM",
+        },
       },
       manage,
       c.update,

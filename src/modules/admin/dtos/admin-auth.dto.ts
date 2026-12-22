@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ADMIN_ROLES } from "../constants/admin-permissions.js";
+
 import { BaseDto } from "../../../shared/http/base-dto.js";
 import type { Session } from "../../auth/index.js";
 import { AdminPermissions } from "../services/admin-permissions.service.js";
@@ -45,7 +47,7 @@ export const adminProfileSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string().nullable(),
-  role: z.enum(["super_admin", "admin"]),
+  role: z.enum(ADMIN_ROLES),
   permissions: z.array(z.string()).meta({ example: ["clients.view", "credits.view"] }),
   allProperties: z.boolean().meta({ description: "super admin: sees every property" }),
   assignedProperties: z.array(z.object({ ndid: z.string(), hid: z.string() })),
@@ -73,7 +75,7 @@ export class AdminResponseDto {
       name: admin.name,
       role: admin.role,
       permissions: AdminPermissions.effective(admin),
-      allProperties: AdminPermissions.isSuperAdmin(admin),
+      allProperties: AdminPermissions.seesAllClients(admin),
       assignedProperties: admin.assignedProperties,
     };
   }

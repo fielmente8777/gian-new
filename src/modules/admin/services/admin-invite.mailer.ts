@@ -1,8 +1,11 @@
+import { ADMIN_ROLE_INFO } from "../constants/admin-permissions.js";
 import type { Mailer } from "../../../integrations/mail/mailer.js";
 import type { Logger } from "../../../shared/logger/logger.js";
 import type { AdminRecord } from "../types/admin.types.js";
 
-const ROLE_LABEL: Record<AdminRecord["role"], string> = { super_admin: "super admin", admin: "admin" };
+const ROLE_LABEL: Record<AdminRecord["role"], string> = Object.fromEntries(
+  Object.entries(ADMIN_ROLE_INFO).map(([role, info]) => [role, info.label.toLowerCase()]),
+) as Record<AdminRecord["role"], string>;
 
 /**
  * The email a new staff member gets when a super admin adds them: the console's link and how

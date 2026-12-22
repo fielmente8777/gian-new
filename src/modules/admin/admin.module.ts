@@ -69,6 +69,7 @@ import { AdminCampaignSenderController } from "./controllers/admin-campaign-send
 import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
 import { AdminMetaPagesController } from "./controllers/admin-meta-pages.controller.js";
 import { AdminRemindersController } from "./controllers/admin-reminders.controller.js";
+import { AdminZohoBooksController } from "./controllers/admin-zoho-books.controller.js";
 import { AdminZohoController } from "./controllers/admin-zoho.controller.js";
 import { AdminSubscriptionsController } from "./controllers/admin-subscriptions.controller.js";
 import { AdminRefreshCookie } from "./controllers/admin-refresh-cookie.js";
@@ -97,6 +98,7 @@ import { AdminCampaignSenderRoutes } from "./routes/admin-campaign-sender.routes
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
 import { AdminMetaPagesRoutes } from "./routes/admin-meta-pages.routes.js";
 import { AdminRemindersRoutes } from "./routes/admin-reminders.routes.js";
+import { AdminZohoBooksRoutes } from "./routes/admin-zoho-books.routes.js";
 import { AdminZohoRoutes } from "./routes/admin-zoho.routes.js";
 import { AdminSubscriptionsRoutes } from "./routes/admin-subscriptions.routes.js";
 import { AdminTeamRoutes } from "./routes/admin-team.routes.js";
@@ -125,6 +127,7 @@ import { CampaignSenderRepository } from "./repositories/campaign-sender.reposit
 import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
 import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
+import { AdminZohoBooksService } from "./services/admin-zoho-books.service.js";
 import { AdminZohoService } from "./services/admin-zoho.service.js";
 import { AdminSubscriptionsService } from "./services/admin-subscriptions.service.js";
 import { AdminClientStates } from "./services/admin-client-states.service.js";
@@ -442,6 +445,11 @@ export class AdminModule implements AppModule {
         new AdminCampaignSenderController(new AdminCampaignSenderService(new CampaignSenderRepository(), profiles, audit)),
         this.authenticate,
       ),
+      // before AdminZohoRoutes: /admin/zoho/books/* must not fall into its /admin/zoho/* routes
+      new AdminZohoBooksRoutes(
+        new AdminZohoBooksController(new AdminZohoBooksService(billing, profiles, audit)),
+        this.authenticate,
+      ),
       new AdminZohoRoutes(new AdminZohoController(new AdminZohoService(billing, profiles, audit)), this.authenticate),
       new AdminRemindersRoutes(
         new AdminRemindersController(new AdminRemindersService(reminders, audit, mailer.delivers)),
@@ -464,7 +472,11 @@ export class AdminModule implements AppModule {
           ]
         : []),
       new AdminAuditRoutes(
-        new AdminAuditController(audit, new AdminAuditDetailService(this.stores.auditLog, profiles, clientArchive)),
+        new AdminAuditController(
+          audit,
+          new AdminAuditDetailService(this.stores.auditLog, profiles, clientArchive),
+          team,
+        ),
         this.authenticate,
       ),
       new AdminClientDeletionsRoutes(

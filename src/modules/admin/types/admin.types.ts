@@ -1,6 +1,6 @@
-import type { AdminAdvancedPermission } from "../constants/admin-permissions.js";
+import type { AdminAdvancedPermission, AdminRoleName } from "../constants/admin-permissions.js";
 
-export type AdminRole = "super_admin" | "admin";
+export type AdminRole = AdminRoleName;
 export type AdminStatus = "active" | "disabled";
 
 /** One property given to an admin. Several admins may hold the same property, with no limit. */
@@ -120,6 +120,12 @@ export const ADMIN_AUDIT_ACTIONS = [
   "zoho.invoice_created",
   "zoho.invoice_applied",
   "zoho.invoice_ignored",
+  "zoho.invoice_reminded",
+  "zoho.invoice_marked_sent",
+  "zoho.invoice_voided",
+  "zoho.invoice_written_off",
+  "zoho.payment_recorded",
+  "zoho.books_refreshed",
   "credits.granted",
   "credits.deducted",
   "credits.wallet_suspended",
@@ -183,6 +189,8 @@ export interface AdminAuditQuery {
   action?: AdminAuditAction;
   /** Entries where this person acted or was acted on. */
   email?: string;
+  /** Leave out entries where any of these acted or were acted on (the tech team, for non-tech viewers). */
+  hideEmails?: string[];
 }
 
 export interface AdminAuditPage {

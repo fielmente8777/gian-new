@@ -1,11 +1,18 @@
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
-import { ADMIN_ADVANCED_PERMISSIONS } from "../constants/admin-permissions.js";
+import {
+  ADMIN_ADVANCED_PERMISSIONS,
+  ADMIN_BASE_PERMISSIONS,
+  ADMIN_PERMISSION_TEXT,
+  ADMIN_ROLE_INFO,
+  ADMIN_ROLES,
+  ADMIN_SUPER_PERMISSIONS,
+} from "../constants/admin-permissions.js";
 import type { AdminRecord } from "../types/admin.types.js";
 
 const name = z.string().trim().max(120);
-const role = z.enum(["super_admin", "admin"]);
+const role = z.enum(ADMIN_ROLES);
 const status = z.enum(["active", "disabled"]);
 // "trade_directory.manage" was an advanced permission before it became a base one: a saved list may still
 // hold it, so it is dropped here instead of failing the save
@@ -76,6 +83,22 @@ export const teamListSchema = z.object({ members: z.array(teamMemberSchema) });
 
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
+export const rolesSchema = z.object({
+  roles: z.array(
+    z.object({
+      id: role,
+      label: z.string(),
+      description: z.string(),
+      allPermissions: z.boolean(),
+      allClients: z.boolean(),
+      preset: z.array(z.string()),
+    }),
+  ),
+  permissions: z.array(
+    z.object({ id: z.string(), text: z.string(), kind: z.enum(["base", "advanced", "super_only"]) }),
+  ),
+});
+
 export class TeamResponseDto {
   static member(admin: AdminRecord): TeamMember {
     return {
@@ -88,6 +111,22 @@ export class TeamResponseDto {
       advancedPermissions: admin.advancedPermissions,
       assignedProperties: admin.assignedProperties,
       lastLoginAt: admin.lastLoginAt?.toISOString() ?? null,
+    };
+  }
+
+  static roles(includeTech: boolean): z.infer<typeof rolesSchema> {
+    const perm = (kind: "base" | "advanced" | "super_only") => (id: keyof typeof ADMIN_PERMISSION_TEXT) => ({
+      id,
+      text: ADMIN_PERMISSION_TEXT[id],
+      kind,
+    });
+    return {
+      roles: ADMIN_ROLES.filter((id) => includeTech || id !== "tech").map((id) => ({ id, ...ADMIN_ROLE_INFO[id], preset: [...ADMIN_ROLE_INFO[id].preset] })),
+      permissions: [
+        ...ADMIN_BASE_PERMISSIONS.map(perm("base")),
+        ...ADMIN_ADVANCED_PERMISSIONS.map(perm("advanced")),
+        ...ADMIN_SUPER_PERMISSIONS.map(perm("super_only")),
+      ],
     };
   }
 

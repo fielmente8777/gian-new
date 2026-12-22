@@ -1,7 +1,8 @@
 /**
- * What staff can do. Base permissions come with every admin account. Advanced permissions are
- * given to an admin one by one by a super admin. Super-only permissions can never be given:
- * the only way to get them is the super_admin role. A super admin always has all of them.
+ * What staff can do. Base permissions come with every account. Advanced permissions are given
+ * one by one (each role starts from a preset that can be edited per person). Super-only
+ * permissions can never be given: only the tech and super_admin roles have them, and those two
+ * always have every permission.
  */
 export const ADMIN_BASE_PERMISSIONS = [
   "clients.view",
@@ -53,3 +54,109 @@ export const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = [
   ...ADMIN_ADVANCED_PERMISSIONS,
   ...ADMIN_SUPER_PERMISSIONS,
 ];
+
+/**
+ * The roles, most powerful first (owner's decisions 2026-12-22):
+ * - tech: the technical team. Everything a super admin has. Hidden from everyone who isn't tech;
+ *   only a tech can make someone tech or change one.
+ * - super_admin: everything.
+ * - accounts: the accounts team: billing, Zoho Books, payment setup, subscriptions and credits.
+ * - manager: runs clients across the company: every client, the client tools.
+ * - account_manager: looks after their own clients (the properties assigned to them).
+ * - admin: base access plus whatever is given, on their assigned properties.
+ * The team always keeps at least two active tech or super admins.
+ */
+export const ADMIN_ROLES = ["tech", "super_admin", "accounts", "manager", "account_manager", "admin"] as const;
+export type AdminRoleName = (typeof ADMIN_ROLES)[number];
+
+export interface AdminRoleInfo {
+  label: string;
+  description: string;
+  /** every permission, whatever is saved on the person */
+  allPermissions: boolean;
+  /** every client; false = only their assigned properties */
+  allClients: boolean;
+  /** the advanced permissions a new person in this role starts with (editable per person) */
+  preset: readonly AdminAdvancedPermission[];
+}
+
+export const ADMIN_ROLE_INFO: Record<AdminRoleName, AdminRoleInfo> = {
+  tech: {
+    label: "Tech team",
+    description: "Every permission and every client.",
+    allPermissions: true,
+    allClients: true,
+    preset: [],
+  },
+  super_admin: {
+    label: "Super admin",
+    description: "Everything, including the team and the activity log. Can't change the tech team.",
+    allPermissions: true,
+    allClients: true,
+    preset: [],
+  },
+  accounts: {
+    label: "Accounts",
+    description: "Money: billing, Zoho Books, payments and webhooks, subscriptions and credits. Every client.",
+    allPermissions: false,
+    allClients: true,
+    preset: ["billing.view", "billing.manage", "subscriptions.manage", "credits.manage", "credits.pricing"],
+  },
+  manager: {
+    label: "Manager",
+    description: "Runs every client: their team, apps, pages, ads and subscriptions. Sees billing.",
+    allPermissions: false,
+    allClients: true,
+    preset: [
+      "clients.open_account",
+      "clients.team",
+      "clients.integrations",
+      "clients.trash",
+      "subscriptions.manage",
+      "credits.manage",
+      "billing.view",
+      "meta_pages.manage",
+      "google_ads.manage",
+    ],
+  },
+  account_manager: {
+    label: "Account manager",
+    description: "Looks after their own clients only (the properties given to them).",
+    allPermissions: false,
+    allClients: false,
+    preset: ["clients.open_account", "clients.team", "clients.integrations"],
+  },
+  admin: {
+    label: "Admin",
+    description: "Base access, plus what is ticked, on the properties given to them.",
+    allPermissions: false,
+    allClients: false,
+    preset: [],
+  },
+};
+
+/** What each permission lets someone do, in words (the console shows these). */
+export const ADMIN_PERMISSION_TEXT: Record<AdminPermission, string> = {
+  "clients.view": "See clients and their details",
+  "clients.edit": "Edit client profiles",
+  "subscriptions.view": "See subscriptions",
+  "credits.view": "See AI credits",
+  "app_usage.view": "See how the mobile app is used (counts only)",
+  "trade_directory.manage": "Run the Trade Directory",
+  "subscriptions.manage": "Pause, renew, expire and change a client's plan and apps",
+  "credits.manage": "Give and take AI credits",
+  "credits.pricing": "Set AI credit packages and prices",
+  "clients.open_account": "Open a client's dashboard as them",
+  "billing.view": "See revenue, payments, invoices and Zoho Books",
+  "billing.manage": "Plans, prices, offers, GST, Zoho Books actions and where hotels pay",
+  "meta_pages.manage": "Facebook pages and which client gets their leads",
+  "google_ads.manage": "Google Ads accounts and campaigns",
+  "clients.trash": "Move clients to the trash and restore them",
+  "clients.team": "Add, edit and remove a client's dashboard logins",
+  "clients.integrations": "Connect and disconnect a client's apps (Meta, WhatsApp, Exotel, Gmail, Analytics)",
+  "email_checks.manage": "Paid mailbox checks: on/off and daily limits",
+  "app_assets.manage": "The mobile app's pictures and icons",
+  "team.manage": "Add and change staff (tech and super admin only)",
+  "audit.view": "Read the activity log (tech and super admin only)",
+  "clients.delete": "Delete clients for good (tech and super admin only)",
+};

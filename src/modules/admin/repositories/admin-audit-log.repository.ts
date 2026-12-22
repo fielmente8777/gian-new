@@ -16,11 +16,15 @@ export class AdminAuditLogRepository implements AdminAuditStore {
     await AdminAuditLogModel.create({ ...entry, at });
   }
 
-  async list({ limit, before, action, email }: AdminAuditQuery): Promise<AdminAuditPage> {
+  async list({ limit, before, action, email, hideEmails }: AdminAuditQuery): Promise<AdminAuditPage> {
     const filter: FilterQuery<AdminAuditLogDocument> = {};
     if (before) filter._id = { $lt: ObjectIds.parse(before) };
     if (action) filter.action = action;
     if (email) filter.$or = [{ actorEmail: email }, { targetEmail: email }];
+    if (hideEmails?.length) {
+      filter.actorEmail = { $nin: hideEmails };
+      filter.targetEmail = { $nin: hideEmails };
+    }
 
     // one extra row tells us whether an older page exists
     const docs = await AdminAuditLogModel.find(filter)

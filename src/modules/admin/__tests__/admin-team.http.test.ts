@@ -23,7 +23,13 @@ import type { AdminRecord } from "../types/admin.types.js";
 import { InMemoryHotelNotifications } from "../../hotel-notifications/__tests__/fakes.js";
 import { TestMetaPages } from "../../meta-pages/__tests__/fakes.js";
 import { InMemoryClientArchive, InMemoryClientTrash } from "../../client-archive/__tests__/fakes.js";
-import { FakeClientAccounts, FakeMailbox, InMemoryAdmins, InMemoryAuditLog, InMemoryChallenges } from "./fakes.js";
+import {
+  FakeClientAccounts,
+  FakeMailbox,
+  InMemoryAdmins,
+  InMemoryAuditLog,
+  InMemoryChallenges,
+} from "./fakes.js";
 
 // The real App and AdminModule over HTTP, with in-memory stores, a fake Google and a fake mailbox.
 
@@ -307,6 +313,88 @@ describe("admin team and audit log", () => {
       const second = admins.add({ email: "second@eazotel.com", role: "super_admin" });
       admins.add({ email: "off@eazotel.com", role: "super_admin", status: "disabled" });
       assert.equal((await call("PATCH", `${TEAM}/${second.id}`, bossToken, { status: "disabled" })).status, 409);
+    });
+  });
+
+  describe("roles: tech, accounts, managers (owner's rules 2026-12-22)", () => {
+    it("lists every role with its preset and every permission in words", async () => {
+      const res = await call("GET", `${TEAM}/roles`, bossToken);
+      assert.equal(res.status, 200);
+      const { roles, permissions } = (await json(res)).data;
+      assert.deepEqual(
+        roles.map((r: { id: string }) => r.id),
+        ["super_admin", "accounts", "manager", "account_manager", "admin"],
+      );
+      assert.ok(roles.find((r: { id: string }) => r.id === "accounts").preset.includes("billing.manage"));
+      assert.ok(permissions.some((p: { id: string; kind: string }) => p.id === "team.manage" && p.kind === "super_only"));
+      assert.equal((await call("GET", `${TEAM}/roles`, staffToken)).status, 403);
+    });
+
+    it("the tech team is hidden from everyone who isn't tech", async () => {
+      const dev = admins.add({ email: "dev@eazotel.com", role: "tech" });
+      await call("PATCH", `${TEAM}/${staff.id}`, bossToken, { name: "Seen" }); // boss's own line stays
+
+      // not in the team list, the role list or the activity log
+      const listed = (await json(await call("GET", TEAM, bossToken))).data.members;
+      assert.ok(!listed.some((m: { email: string }) => m.email === dev.email));
+      const roles = (await json(await call("GET", `${TEAM}/roles`, bossToken))).data.roles;
+      assert.ok(!roles.some((r: { id: string }) => r.id === "tech"));
+
+      // their id answers "not found", whatever is asked
+      for (const body of [{ name: "Dev" }, { status: "disabled" }, { role: "admin" }]) {
+        const res = await call("PATCH", `${TEAM}/${dev.id}`, bossToken, body);
+        assert.equal(res.status, 404, JSON.stringify(body));
+      }
+      assert.equal((await call("POST", `${TEAM}/${dev.id}/invite`, bossToken)).status, 404);
+
+      // only a tech can give the tech role
+      const add = await call("POST", TEAM, bossToken, { email: "new@eazotel.com", role: "tech" });
+      assert.equal(add.status, 403);
+      assert.equal((await json(add)).error.code, "TECH_ONLY");
+      assert.equal((await call("PATCH", `${TEAM}/${staff.id}`, bossToken, { role: "tech" })).status, 403);
+
+      // a tech sees and changes everyone, and their own work stays out of others' activity log
+      const { token } = await signIn(dev.email);
+      const all = (await json(await call("GET", TEAM, token))).data.members;
+      assert.ok(all.some((m: { email: string }) => m.email === dev.email));
+      assert.ok((await json(await call("GET", `${TEAM}/roles`, token))).data.roles.some((r: { id: string }) => r.id === "tech"));
+      assert.equal((await call("POST", TEAM, token, { email: "lead@eazotel.com", role: "tech" })).status, 201);
+      await call("PATCH", `${TEAM}/${staff.id}`, token, { name: "By tech" });
+      const bossLog = (await json(await call("GET", AUDIT, bossToken))).data.items;
+      assert.ok(bossLog.length > 0);
+      assert.ok(!bossLog.some((e: { actorEmail: string; targetEmail: string | null }) => e.actorEmail === dev.email || e.targetEmail === dev.email));
+      const techLog = (await json(await call("GET", AUDIT, token))).data.items;
+      assert.ok(techLog.some((e: { actorEmail: string }) => e.actorEmail === dev.email));
+    });
+
+    it("a tech has every permission, including the team and the activity log", async () => {
+      const dev = admins.add({ email: "dev@eazotel.com", role: "tech" });
+      const { token } = await signIn(dev.email);
+      assert.equal((await call("GET", TEAM, token)).status, 200);
+      assert.equal((await call("GET", AUDIT, token)).status, 200);
+    });
+
+    it("a super admin's access can be turned off by hand (no Google Workspace check), keeping two", async () => {
+      const second = admins.add({ email: "second@eazotel.com", role: "super_admin" });
+      const outside = admins.add({ email: "partner@gmail.com", role: "super_admin" });
+      assert.equal((await call("PATCH", `${TEAM}/${outside.id}`, bossToken, { status: "disabled" })).status, 200);
+      assert.equal((await call("PATCH", `${TEAM}/${second.id}`, bossToken, { role: "manager" })).status, 409);
+      // a tech counts towards the two
+      admins.add({ email: "dev@eazotel.com", role: "tech" });
+      assert.equal((await call("PATCH", `${TEAM}/${second.id}`, bossToken, { role: "manager" })).status, 200);
+    });
+
+    it("other roles change freely, and accounts and managers see every client", async () => {
+      const res = await call("PATCH", `${TEAM}/${staff.id}`, bossToken, {
+        role: "accounts",
+        advancedPermissions: ["billing.view", "billing.manage"],
+      });
+      assert.equal(res.status, 200);
+      const { token } = await signIn(staff.email);
+      const me = (await json(await call("GET", "/api/v1/admin/auth/me", token))).data;
+      assert.equal(me.role ?? me.user?.role, "accounts");
+      assert.equal((await call("PATCH", `${TEAM}/${staff.id}`, bossToken, { role: "account_manager" })).status, 200);
+      assert.equal((await call("PATCH", `${TEAM}/${staff.id}`, bossToken, { status: "disabled" })).status, 200);
     });
   });
 

@@ -3,6 +3,7 @@
 //
 //   npx tsx scripts/create-admin.ts you@eazotel.com "Your Name"
 //   npx tsx scripts/create-admin.ts someone@eazotel.com "Their Name" --role admin
+import { ADMIN_ROLES } from "../src/modules/admin/constants/admin-permissions.js";
 import { parseArgs } from "node:util";
 
 import { z } from "zod";
@@ -14,7 +15,7 @@ import type { AdminRole } from "../src/modules/admin/types/admin.types.js";
 import { Database } from "../src/shared/database/database.js";
 import { LoggerFactory } from "../src/shared/logger/logger.js";
 
-const USAGE = 'Usage: npx tsx scripts/create-admin.ts <email> ["Full Name"] [--role super_admin|admin]';
+const USAGE = 'Usage: npx tsx scripts/create-admin.ts <email> ["Full Name"] [--role tech|super_admin|accounts|manager|account_manager|admin]';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -22,7 +23,7 @@ const { values, positionals } = parseArgs({
 });
 
 const email = z.email().safeParse(positionals[0]?.trim().toLowerCase());
-const role = z.enum(["super_admin", "admin"]).safeParse(values.role);
+const role = z.enum(ADMIN_ROLES).safeParse(values.role);
 if (!email.success || !role.success) {
   console.error(USAGE);
   process.exit(1);

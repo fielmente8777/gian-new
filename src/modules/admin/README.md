@@ -29,18 +29,29 @@ Access tokens hold only the admin's id and session. Role and permissions are rea
 
 ## Roles and permissions
 
-| | Super admin | Admin |
-|---|---|---|
-| Properties | All | Those in `assignedProperties`, with no limit. Several admins may hold the same one |
-| Base permissions (`clients.view`, `clients.edit`, `subscriptions.view`, `credits.view`) | Yes | Yes, automatically |
-| Advanced permissions (`subscriptions.manage`, `credits.manage`, `credits.pricing`, `clients.open_account`, `billing.view`, `billing.manage`, `meta_pages.manage`, `clients.trash`) | Yes | Only when a super admin gives them |
-| Super-only permissions (`team.manage`, `audit.view`, `clients.delete`) | Yes | Never. They can't be given, only the role carries them |
+Six roles (2026-12-22). The list, labels and preset permissions live in `constants/admin-permissions.ts` (`ADMIN_ROLES`, `ADMIN_ROLE_INFO`); `GET /admin/team/roles` gives them to the console.
+
+| Role | Permissions | Clients | Notes |
+|---|---|---|---|
+| `tech` (Tech team) | All, including the super-only ones | All | Hidden from everyone who isn't tech; counts towards the two |
+| `super_admin` | All, including the super-only ones | All | Counts towards the two |
+| `accounts` | Base + preset `billing.view`, `billing.manage`, `subscriptions.manage`, `credits.manage`, `credits.pricing` | All | |
+| `manager` | Base + preset `clients.open_account`, `clients.team`, `clients.integrations`, `clients.trash`, `subscriptions.manage`, `credits.manage`, `billing.view`, `meta_pages.manage`, `google_ads.manage` | All | |
+| `account_manager` | Base + preset `clients.open_account`, `clients.team`, `clients.integrations` | Only `assignedProperties` | |
+| `admin` | Base + whatever is ticked | Only `assignedProperties` | |
+
+A preset is only what the console ticks when the role is picked. The saved `advancedPermissions` are what count, and any advanced permission can be added or removed per person. Super-only permissions (`team.manage`, `audit.view`, `clients.delete`) come only with tech and super admin.
+
+**Tech and super admin:**
+
+- The tech team is hidden from everyone who isn't tech: left out of `GET /admin/team`, of the role list (`GET /admin/team/roles`) and of the activity log (lines they did or that are about them). A tech member's id answers `404` to anyone else. Only a tech can give the tech role (`403 TECH_ONLY`).
+- At least two active tech or super admins must stay (`SUPER_ADMIN_MINIMUM`).
 
 Rules live in `AdminPermissions`. Protect a route with `auth.require("credits.manage")`.
 
 ## Team management
 
-Super admins only.
+Tech and super admins only (`team.manage`).
 
 | Route | What it does |
 |---|---|
@@ -50,7 +61,7 @@ Super admins only.
 
 Changes apply on the person's next request. Disabling someone also ends their sessions, so turning them back on later doesn't bring old browser sessions back.
 
-**The team can't lock itself out:** nobody can change their own role or status (`CANNOT_CHANGE_OWN_ACCESS`), and a change that would leave fewer than two active super admins is refused (`SUPER_ADMIN_MINIMUM`). While the team has only one super admin, they can add a second one here.
+**The team can't lock itself out:** nobody can change their own role or status (`CANNOT_CHANGE_OWN_ACCESS`), and a change that would leave fewer than two active tech or super admins is refused (`SUPER_ADMIN_MINIMUM`). While the team has only one, they can add a second one here. No Google Workspace check: someone whose Google account is gone can no longer sign in, and the team turns them off here by hand.
 
 The team screen picks properties by searching clients. The API itself doesn't check that a property exists, so a script sending a wrong ndid or hid saves it as sent.
 

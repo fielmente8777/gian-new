@@ -1,3 +1,4 @@
+import { ADMIN_ROLES } from "../constants/admin-permissions.js";
 import { model, Schema, type Types } from "mongoose";
 
 import type { AdminRole, AdminStatus, AssignedProperty } from "../types/admin.types.js";
@@ -27,7 +28,7 @@ const adminUserSchema = new Schema<AdminUserDocument>(
   {
     email: { type: String, required: true, lowercase: true, trim: true },
     name: { type: String, default: null },
-    role: { type: String, enum: ["super_admin", "admin"], required: true },
+    role: { type: String, enum: ADMIN_ROLES, required: true },
     status: { type: String, enum: ["active", "disabled"], default: "active" },
     googleId: { type: String, default: null },
     advancedPermissions: { type: [String], default: [] },
