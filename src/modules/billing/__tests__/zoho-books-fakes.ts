@@ -1,3 +1,12 @@
+import type {
+  NewZohoCreditNote,
+  NewZohoExpense,
+  NewZohoRefund,
+  ZohoAccount,
+  ZohoCreditNoteSummary,
+  ZohoExpenseSummary,
+  ZohoRecurringSummary,
+} from "../../../integrations/zoho/zoho-books-extras.js";
 import {
   ZohoError,
   type NewZohoPayment,
@@ -144,6 +153,20 @@ export class FakeZohoLedger implements ZohoLedgerApi {
   readonly calls: string[] = [];
   readonly reminders: { invoiceId: string; to: string[] }[] = [];
   readonly recorded: NewZohoPayment[] = [];
+  readonly creditNotes = new Map<string, ZohoCreditNoteSummary>();
+  readonly recurringProfiles = new Map<string, ZohoRecurringSummary>();
+  readonly expenses = new Map<string, ZohoExpenseSummary>();
+  readonly refunds: (NewZohoRefund & { creditNoteId: string })[] = [];
+  readonly createdExpenses: NewZohoExpense[] = [];
+  chart: ZohoAccount[] = [
+    { accountId: "acc-rent", name: "Rent", type: "expense", active: true },
+    { accountId: "acc-ads", name: "Advertising", type: "expense", active: true },
+    { accountId: "acc-bank", name: "HDFC current", type: "bank", active: true },
+    { accountId: "acc-cash", name: "Petty cash", type: "cash", active: true },
+    { accountId: "acc-sales", name: "Sales", type: "income", active: true },
+  ];
+  /** these lists answer with an error (e.g. a Zoho feature that is off) */
+  readonly failingLists = new Set<"creditNotePage" | "recurringPage" | "expensePage">();
   /** throw Zoho's "too many requests" from this call number on */
   rateLimitAfter = Infinity;
   pageSize = 2;
@@ -253,11 +276,167 @@ export class FakeZohoLedger implements ZohoLedgerApi {
     this.addPayment({ paymentId, amount: input.amount, date: input.date, mode: input.mode, customerId: inv.customerId });
     return { paymentId };
   }
+
+  // ─── credit notes, recurring invoices, expenses ──────────────────────────────────────
+
+  addCreditNote(partial: Partial<ZohoCreditNoteSummary> & { creditNoteId: string }): ZohoCreditNoteSummary {
+    const note: ZohoCreditNoteSummary = {
+      number: `CN-${partial.creditNoteId}`,
+      status: "open",
+      customerId: "cust-1",
+      customerName: "Green Castle",
+      referenceNumber: "",
+      date: "2026-12-10",
+      total: 500,
+      balance: 500,
+      currencyCode: "INR",
+      lastModifiedTime: `2026-12-10T10:00:00+0530#${++this.seq}`,
+      ...partial,
+    };
+    this.creditNotes.set(note.creditNoteId, note);
+    return note;
+  }
+
+  addRecurring(partial: Partial<ZohoRecurringSummary> & { recurringId: string }): ZohoRecurringSummary {
+    const profile: ZohoRecurringSummary = {
+      name: `Monthly ${partial.recurringId}`,
+      status: "active",
+      customerId: "cust-1",
+      customerName: "Green Castle",
+      frequency: "months",
+      repeatEvery: 1,
+      startDate: "2026-01-01",
+      endDate: "",
+      nextInvoiceDate: "2027-01-01",
+      lastSentDate: "2026-12-01",
+      total: 1180,
+      currencyCode: "INR",
+      lastModifiedTime: `2026-12-01T10:00:00+0530#${++this.seq}`,
+      ...partial,
+    };
+    this.recurringProfiles.set(profile.recurringId, profile);
+    return profile;
+  }
+
+  addExpense(partial: Partial<ZohoExpenseSummary> & { expenseId: string }): ZohoExpenseSummary {
+    const expense: ZohoExpenseSummary = {
+      date: "2026-12-12",
+      accountName: "Rent",
+      paidThroughAccountName: "HDFC current",
+      description: "",
+      total: 2000,
+      currencyCode: "INR",
+      isBillable: false,
+      referenceNumber: "",
+      customerId: "",
+      customerName: "",
+      vendorName: "",
+      status: "non-billable",
+      lastModifiedTime: `2026-12-12T10:00:00+0530#${++this.seq}`,
+      ...partial,
+    };
+    this.expenses.set(expense.expenseId, expense);
+    return expense;
+  }
+
+  private list<T>(name: "creditNotePage" | "recurringPage" | "expensePage", rows: T[], page: number) {
+    this.call(name);
+    if (this.failingLists.has(name)) throw new ZohoError(400, "This feature is not enabled for your organization", 1002);
+    return this.page(rows, page);
+  }
+
+  async creditNotePage(_t: unknown, _org: string, page: number) {
+    return this.list("creditNotePage", [...this.creditNotes.values()].sort((a, b) => b.date.localeCompare(a.date)), page);
+  }
+  async creditNote(_t: unknown, _org: string, id: string) {
+    this.call("creditNote");
+    const row = this.creditNotes.get(id);
+    return row ? { ...row } : null;
+  }
+  async createCreditNote(_t: unknown, _org: string, input: NewZohoCreditNote) {
+    this.call("createCreditNote");
+    const total = input.lineItems.reduce((s, l) => s + l.rate * l.quantity, 0) * (input.lineItems[0]?.taxId ? 1.18 : 1);
+    return this.addCreditNote({
+      creditNoteId: `cn-${++this.seq}`,
+      customerId: input.customerId,
+      date: input.date,
+      referenceNumber: input.referenceNumber,
+      total: Math.round(total * 100) / 100,
+      balance: Math.round(total * 100) / 100,
+    });
+  }
+  async applyCreditNote(_t: unknown, _org: string, id: string, invoiceId: string, amount: number) {
+    this.call("applyCreditNote");
+    const note = this.creditNotes.get(id)!;
+    const left = Math.round((note.balance - amount) * 100) / 100;
+    this.creditNotes.set(id, { ...note, balance: left, status: left <= 0 ? "closed" : "open" });
+    const inv = this.invoices.get(invoiceId)!;
+    const balance = Math.round((inv.balance - amount) * 100) / 100;
+    this.touch(invoiceId, { balance, status: balance <= 0 ? "paid" : "partially_paid" });
+  }
+  async refundCreditNote(_t: unknown, _org: string, id: string, input: NewZohoRefund) {
+    this.call("refundCreditNote");
+    this.refunds.push({ ...input, creditNoteId: id });
+    const note = this.creditNotes.get(id)!;
+    const left = Math.round((note.balance - input.amount) * 100) / 100;
+    this.creditNotes.set(id, { ...note, balance: left, status: left <= 0 ? "closed" : "open" });
+  }
+  async voidCreditNote(_t: unknown, _org: string, id: string) {
+    this.call("voidCreditNote");
+    this.creditNotes.set(id, { ...this.creditNotes.get(id)!, status: "void", balance: 0 });
+  }
+
+  async recurringPage(_t: unknown, _org: string, page: number) {
+    return this.list("recurringPage", [...this.recurringProfiles.values()], page);
+  }
+  async recurring(_t: unknown, _org: string, id: string) {
+    this.call("recurring");
+    const row = this.recurringProfiles.get(id);
+    return row ? { ...row } : null;
+  }
+  async stopRecurring(_t: unknown, _org: string, id: string) {
+    this.call("stopRecurring");
+    this.recurringProfiles.set(id, { ...this.recurringProfiles.get(id)!, status: "stopped" });
+  }
+  async resumeRecurring(_t: unknown, _org: string, id: string) {
+    this.call("resumeRecurring");
+    this.recurringProfiles.set(id, { ...this.recurringProfiles.get(id)!, status: "active" });
+  }
+
+  async expensePage(_t: unknown, _org: string, page: number) {
+    return this.list("expensePage", [...this.expenses.values()].sort((a, b) => b.date.localeCompare(a.date)), page);
+  }
+  async expense(_t: unknown, _org: string, id: string) {
+    this.call("expense");
+    const row = this.expenses.get(id);
+    return row ? { ...row } : null;
+  }
+  async createExpense(_t: unknown, _org: string, input: NewZohoExpense) {
+    this.call("createExpense");
+    this.createdExpenses.push(input);
+    return this.addExpense({
+      expenseId: `ex-${++this.seq}`,
+      date: input.date,
+      total: input.amount,
+      accountName: this.chart.find((a) => a.accountId === input.accountId)?.name ?? "",
+      description: input.description,
+      referenceNumber: input.referenceNumber,
+    });
+  }
+  async deleteExpense(_t: unknown, _org: string, id: string) {
+    this.call("deleteExpense");
+    this.expenses.delete(id);
+  }
+  async accounts() {
+    this.call("accounts");
+    return this.chart.map((a) => ({ ...a }));
+  }
 }
 
 /** A connected Zoho organisation, without the OAuth part (tested in zoho.test.ts). */
 export const connectedZoho = {
   configured: true,
+  taxes: async () => [{ id: "tax-gst18", name: "GST18", percentage: 18 }],
   session: async () => ({
     connection: { orgId: "org-1" },
     access: { accessToken: "token", apiDomain: "https://zoho.test" },

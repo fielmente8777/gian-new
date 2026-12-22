@@ -182,7 +182,7 @@ export class AdminZohoBooksService {
   }
 
   /** null = every customer; otherwise the Zoho customers linked to the clients this person holds */
-  private async customerScope(admin: AdminRecord): Promise<string[] | null> {
+  async customerScope(admin: AdminRecord): Promise<string[] | null> {
     const scope = AdminPermissions.propertyScope(admin);
     if (!scope) return null;
     const links = await this.billing.zoho.customers.links();
@@ -190,7 +190,7 @@ export class AdminZohoBooksService {
   }
 
   /** Zoho customer → the client it is linked to, with the hotel's name */
-  private async hotelsOf(customerIds: string[]): Promise<Map<string, { ndid: string; hotelName: string | null }>> {
+  async hotelsOf(customerIds: string[]): Promise<Map<string, { ndid: string; hotelName: string | null }>> {
     const wanted = new Set(customerIds.filter(Boolean));
     const out = new Map<string, { ndid: string; hotelName: string | null }>();
     if (!wanted.size) return out;
@@ -203,7 +203,7 @@ export class AdminZohoBooksService {
   }
 
   /** a scoped staff member may act only on invoices of their own clients (else: not found) */
-  private async visibleInvoice(admin: AdminRecord, invoiceId: string): Promise<void> {
+  async visibleInvoice(admin: AdminRecord, invoiceId: string): Promise<void> {
     const customerIds = await this.customerScope(admin);
     if (!customerIds) return;
     const invoice = await this.books.invoice(invoiceId);
@@ -235,7 +235,7 @@ export class AdminZohoBooksService {
     );
   }
 
-  private log(
+  log(
     admin: AdminRecord,
     action: AdminAuditAction,
     ndid: string | null,

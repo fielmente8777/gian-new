@@ -171,6 +171,59 @@ describe("admin Zoho Books", () => {
     assert.ok(auditLog.rows.some((r) => r.action === "zoho.customer_linked" && r.targetId === "gc"));
   });
 
+  it("credit notes, recurring invoices and expenses: scoped staff see their clients' only, and no expenses", async () => {
+    await connect();
+    const contact = await billing.zoho.createContact({ accessToken: "", apiDomain: "" }, "org-1", {
+      name: "Greencastle",
+      email: null,
+      phone: null,
+    });
+    assert.equal((await call("PUT", `${ZOHO}/links/gc`, boss, { contactId: contact.contactId })).status, 200);
+    billing.ledger.addCreditNote({ creditNoteId: "mine", customerId: contact.contactId });
+    billing.ledger.addCreditNote({ creditNoteId: "theirs", customerId: "someone-else" });
+    billing.ledger.addRecurring({ recurringId: "r-theirs", customerId: "someone-else" });
+    billing.ledger.addExpense({ expenseId: "e1" });
+    await billing.port.zoho.books.run("full");
+
+    const scoped = admins.add({
+      email: "accounts-gc@eazotel.com",
+      advancedPermissions: ["billing.view", "billing.manage"],
+      assignedProperties: [{ ndid: "gc", hid: "h1" }],
+    });
+    await signIn(scoped);
+    const BOOKS = `${ZOHO}/books`;
+
+    const notes = (await json(await call("GET", `${BOOKS}/credit-notes`, scoped))).data;
+    assert.deepEqual(notes.items.map((n: { creditNoteId: string }) => n.creditNoteId), ["mine"]);
+    assert.equal(notes.items[0].client.ndid, "gc");
+    assert.equal(notes.summary.openCount, 1);
+    assert.equal((await json(await call("GET", `${BOOKS}/recurring`, scoped))).data.total, 0);
+    assert.equal((await call("POST", `${BOOKS}/credit-notes/theirs/void`, scoped, { reason: "wrong one" })).status, 404);
+    assert.equal((await call("POST", `${BOOKS}/recurring/r-theirs/stop`, scoped, { reason: "client left" })).status, 404);
+
+    const refused = await call("GET", `${BOOKS}/expenses`, scoped);
+    assert.equal(refused.status, 403);
+    assert.equal((await json(refused)).error.code, "COMPANY_WIDE_ONLY");
+    const all = (await json(await call("GET", `${BOOKS}/expenses`, boss))).data;
+    assert.deepEqual(all.items.map((e: { expenseId: string }) => e.expenseId), ["e1"]);
+    assert.equal((await call("GET", `${BOOKS}/credit-notes`, staff)).status, 403, "no billing.view");
+
+    const added = await call("POST", `${BOOKS}/expenses`, boss, {
+      accountId: "acc-ads",
+      paidThroughAccountId: "acc-bank",
+      date: "2026-01-05",
+      amountPaise: 250_000,
+      description: "Google Ads top-up",
+    });
+    assert.equal(added.status, 201);
+    assert.equal((await json(added)).data.expense.accountName, "Advertising");
+    assert.ok(auditLog.rows.some((r) => r.action === "zoho.expense_added" && r.actorEmail === boss.email));
+
+    const voided = await call("POST", `${BOOKS}/credit-notes/mine/void`, scoped, { reason: "issued twice" });
+    assert.equal(voided.status, 200);
+    assert.ok(auditLog.rows.some((r) => r.action === "zoho.credit_note_voided" && r.targetId === "gc"));
+  });
+
   it("matches names without the filler words, and by email", () => {
     const clients = [profiles.add("a", "Hotel Amaltas"), profiles.add("b", "Corbett The Grand")];
     const contact = (name: string, email: string | null = null) => ({

@@ -8,6 +8,18 @@ export { InvoiceService, type HotelInfo, type HotelLookup } from "./services/inv
 export { InvoiceBuilder } from "./services/invoice-builder.js";
 export type { ZohoBooksOverview } from "./services/zoho-books-analytics.js";
 export type { RecordPaymentInput, ZohoBooksStatus } from "./services/zoho-books.service.js";
+export type {
+  ExpenseAccounts,
+  NewCreditNoteInput,
+  NewExpenseInput,
+  RefundInput,
+} from "./services/zoho-books-extras.service.js";
+export {
+  ZOHO_CREDIT_NOTE_FILTERS,
+  ZOHO_RECURRING_FILTERS,
+  type ZohoCreditNoteFilter,
+  type ZohoRecurringFilter,
+} from "./types/zoho-books-extras.types.js";
 export {
   ZOHO_BOOKS_INVOICE_FILTERS,
   ZOHO_BOOKS_INVOICE_SORTS,

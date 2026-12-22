@@ -32,9 +32,12 @@ import { ZohoCustomersService } from "./services/zoho-customers.service.js";
 import { ZohoInvoicingService } from "./services/zoho-invoicing.service.js";
 import { ZohoPoller } from "./services/zoho-poller.js";
 import { ZohoSyncService } from "./services/zoho-sync.service.js";
+import { ZohoBooksExtrasRepository } from "./repositories/zoho-books-extras.repository.js";
 import { ZohoBooksRepository } from "./repositories/zoho-books.repository.js";
 import { ZohoRepository } from "./repositories/zoho.repository.js";
+import { ZohoBooksExtrasService } from "./services/zoho-books-extras.service.js";
 import { ZohoBooksService } from "./services/zoho-books.service.js";
+import type { ZohoBooksExtrasStore } from "./types/zoho-books-extras.types.js";
 import type { ZohoBooksStore } from "./types/zoho-books.types.js";
 import type { ZohoStore } from "./types/zoho.types.js";
 import type {
@@ -80,6 +83,8 @@ export interface BillingModuleDeps {
     zohoApi?: ZohoBooksApi | null;
     /** the Zoho dashboard's copy and its Zoho calls; left out = Mongo, and the real client when there is one */
     zohoBooksStore?: ZohoBooksStore;
+    /** the copy of credit notes, recurring invoices and expenses */
+    zohoBooksExtrasStore?: ZohoBooksExtrasStore;
     zohoLedgerApi?: ZohoLedgerApi | null;
     /** base64 32-byte key for the stored Zoho refresh token */
     zohoTokenKey?: string;
@@ -100,6 +105,8 @@ export interface BillingPort {
     sync: ZohoSyncService;
     /** the console's Zoho Books dashboard: local copy, figures and invoice actions */
     books: ZohoBooksService;
+    /** credit notes, recurring invoices and expenses on the same dashboard */
+    extras: ZohoBooksExtrasService;
   };
   /** how many full and front-desk users a hotel's plan pays for (the team module checks it) */
   seats: SeatAllowanceService;
@@ -123,6 +130,7 @@ export class BillingModule implements AppModule {
     details: BillingDetailsStore;
     zoho: ZohoStore;
     zohoBooks: ZohoBooksStore;
+    zohoBooksExtras: ZohoBooksExtrasStore;
   };
   private readonly zohoPoller: ZohoPoller | null;
 
@@ -137,6 +145,7 @@ export class BillingModule implements AppModule {
       details: overrides.billingDetails ?? new BillingDetailsRepository(),
       zoho: overrides.zohoStore ?? new ZohoRepository(),
       zohoBooks: overrides.zohoBooksStore ?? new ZohoBooksRepository(),
+      zohoBooksExtras: overrides.zohoBooksExtrasStore ?? new ZohoBooksExtrasRepository(),
     };
     const gateway = overrides.gateway !== undefined ? overrides.gateway : RazorpayClient.fromConfig(deps.razorpay);
     if (!gateway) logger.warn("RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET not set: online payments are off");
@@ -264,19 +273,31 @@ export class BillingModule implements AppModule {
       now,
     );
     const zohoCustomers = new ZohoCustomersService(zohoConnection, zohoApi, this.stores.zoho, zohoInvoicing, now);
-    const zohoBooks = new ZohoBooksService(
-      this.stores.zohoBooks,
-      zohoConnection,
+    const zohoLedger =
       overrides.zohoLedgerApi !== undefined
         ? overrides.zohoLedgerApi
         : zohoApi instanceof ZohoBooksClient
           ? zohoApi
-          : null,
+          : null;
+    const zohoBooks = new ZohoBooksService(
+      this.stores.zohoBooks,
+      zohoConnection,
+      zohoLedger,
       (invoiceId) => zohoSync.syncInvoice(invoiceId),
       async () => (await catalogue.settings()).gstPercent,
       logger,
       now,
     );
+    const zohoExtras = new ZohoBooksExtrasService(
+      this.stores.zohoBooksExtras,
+      zohoBooks,
+      this.stores.zohoBooks,
+      zohoConnection,
+      zohoLedger,
+      logger,
+      now,
+    );
+    for (const section of zohoExtras.sections()) zohoBooks.addSection(section);
     this.zohoPoller = deps.schedule
       ? new ZohoPoller(zohoSync, zohoConnected, logger, () => zohoBooks.scheduledRefresh())
       : null;
@@ -286,7 +307,7 @@ export class BillingModule implements AppModule {
       reports: new BillingReportsService(this.stores.payments, deps.subscriptions, now),
       invoices,
       checkout,
-      zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync, books: zohoBooks },
+      zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync, books: zohoBooks, extras: zohoExtras },
       seats: new SeatAllowanceService(deps.subscriptions, catalogueStore, now),
       aiCredits: aiCreditCheckout,
     };
@@ -314,6 +335,7 @@ export class BillingModule implements AppModule {
     if (payments instanceof PaymentRepository) await payments.ensureIndexes();
     if (this.stores.zoho instanceof ZohoRepository) await this.stores.zoho.ensureIndexes();
     if (this.stores.zohoBooks instanceof ZohoBooksRepository) await this.stores.zohoBooks.ensureIndexes();
+    if (this.stores.zohoBooksExtras instanceof ZohoBooksExtrasRepository) await this.stores.zohoBooksExtras.ensureIndexes();
     this.zohoPoller?.start();
   }
 
