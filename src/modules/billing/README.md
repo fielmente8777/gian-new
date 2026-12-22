@@ -181,6 +181,18 @@ A second way to pay, for the team that already invoices in Zoho Books. Razorpay 
 
 **Connection:** one OAuth connection for Eazotel's organisation (`ZohoConnectionService`): a one-time `state` in `zoho_oauth_states` (10 minutes, TTL index), the refresh token AES-256-GCM encrypted with `ZOHO_TOKEN_KEY` (`TokenCipher`), access tokens refreshed when they expire. Env: `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_ACCOUNTS_URL`, `ZOHO_API_URL` (India data centre by default), `ZOHO_TOKEN_KEY`, `ZOHO_WEBHOOK_TOKEN`. Redirect URI: `<PUBLIC_URL>/api/v1/billing/zoho/callback`. Client: `src/integrations/zoho/zoho-books.client.ts` (fetch + zod, no SDK). Tests: `__tests__/zoho.test.ts` over `FakeZohoBooks`.
 
+## Zoho Books dashboard (added 2026-12-22)
+
+The admin console's Billing → Zoho Books tabs (Overview, Invoices, Payments, Calculator) read a **local copy** of Zoho Books, because Zoho has no reports API and allows about 100 calls a minute and 1,000–10,000 a day (by Zoho plan).
+
+- **Copy** (`ZohoBooksService`, `zoho_books_invoices`, `zoho_books_payments`, state in `zoho_connection` `_id: "books_mirror"`): the 30-minute `ZohoPoller` tick reads what changed (invoices newest change first, payments newest date first, stopping at the first page with nothing new, at most 5 pages), and everything once a day (at most 100 pages of 200 each). A complete full read deletes rows that are gone from Zoho. One run at a time across servers (a lease with a heartbeat; a run quiet for 5 minutes is taken over), pages 0.7 s apart, a stop on Zoho's "too many calls" (kept as `lastError`, the next tick continues). Staff's Refresh runs in the background; a manual full read at most every 15 minutes.
+- **Figures** (`ZohoBooksAnalytics`, pure): invoiced (sent invoices in the range; drafts and void left out), collected (payments in the range), outstanding / overdue / aging as of today ("overdue" is worked out from the due date, not Zoho's last word), GST worked out at the billing GST rate (Zoho's list has no tax split), 12 months, top customers, payment methods.
+- **Actions** (billing.manage, logged): payment reminder (Zoho's own email to the customer's contacts, once per invoice per 12 hours, claimed atomically), mark sent, void (nothing paid yet), write off, record a payment (at most the balance, not in the future; a plan invoice that becomes paid renews the plan through `ZohoSyncService.syncInvoice`). Each action reads the invoice from Zoho first, refuses a second click on the same invoice while one is in flight, and updates the copy from Zoho's answer. Zoho's refusals come back as `ZOHO_REJECTED` with Zoho's message.
+- **Calculator**: `POST /admin/zoho/books/quote` is `CheckoutService.quote` for a client, or for a new hotel. Nothing is saved.
+- Scoped staff (assigned properties) see only Zoho customers linked to their clients.
+- Routes: `/api/v1/admin/zoho/books/*` (admin module, `AdminZohoBooksService`). Tests: `__tests__/zoho-books.test.ts`.
+- Next (owner, 2026-12-22): credit notes, recurring invoices, expenses.
+
 ## AI credit recharges
 
 Hotels buy AI credits the same way they buy plans (`services/ai-credit-checkout.service.ts`):

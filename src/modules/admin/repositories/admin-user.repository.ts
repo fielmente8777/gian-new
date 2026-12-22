@@ -49,7 +49,8 @@ export class AdminUserRepository implements AdminUserStore {
   }
 
   countActiveSuperAdmins(): Promise<number> {
-    return AdminUserModel.countDocuments({ role: "super_admin", status: "active" }).exec();
+    // tech and super admins together: the people who can manage the team
+    return AdminUserModel.countDocuments({ role: { $in: ["tech", "super_admin"] }, status: "active" }).exec();
   }
 
   /** scripts/create-admin.ts: adds the person, or restores an existing one to this role. */

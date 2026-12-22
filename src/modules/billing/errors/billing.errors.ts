@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   NotFoundError,
   ServiceUnavailableError,
+  TooManyRequestsError,
   UnprocessableError,
 } from "../../../shared/errors/http-errors.js";
 
@@ -168,6 +169,33 @@ export class ZohoInvoiceNotApplicableError extends ConflictError {
     super("Only a paid invoice that hasn't been applied or set aside can be applied", {
       code: "ZOHO_INVOICE_NOT_APPLICABLE",
     });
+  }
+}
+
+/** Zoho Books refused a change; the message is Zoho's own, for staff to read. */
+export class ZohoRejectedError extends UnprocessableError {
+  constructor(message: string) {
+    super(`Zoho Books said: ${message}`, { code: "ZOHO_REJECTED" });
+  }
+}
+
+export class ZohoRateLimitedError extends TooManyRequestsError {
+  constructor() {
+    super("Zoho Books' call limit is reached for now. Try again in a few minutes.", { code: "ZOHO_RATE_LIMITED" });
+  }
+}
+
+/** The action doesn't fit the invoice as it is now (e.g. voiding a paid invoice). */
+export class ZohoActionNotAllowedError extends ConflictError {
+  constructor(message: string) {
+    super(message, { code: "ZOHO_ACTION_NOT_ALLOWED" });
+  }
+}
+
+/** The same thing is already being done (a refresh running, a click on the same invoice in flight). */
+export class ZohoBusyError extends ConflictError {
+  constructor(message: string) {
+    super(message, { code: "ZOHO_BUSY" });
   }
 }
 

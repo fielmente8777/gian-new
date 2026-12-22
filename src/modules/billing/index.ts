@@ -6,6 +6,14 @@ export type { BillingOverview } from "./services/billing-reports.service.js";
 export type { SeatAllowance, SeatAllowanceService } from "./services/seat-allowance.service.js";
 export { InvoiceService, type HotelInfo, type HotelLookup } from "./services/invoice.service.js";
 export { InvoiceBuilder } from "./services/invoice-builder.js";
+export type { ZohoBooksOverview } from "./services/zoho-books-analytics.js";
+export type { RecordPaymentInput, ZohoBooksStatus } from "./services/zoho-books.service.js";
+export {
+  ZOHO_BOOKS_INVOICE_FILTERS,
+  ZOHO_BOOKS_INVOICE_SORTS,
+  type ZohoBooksInvoiceFilter,
+  type ZohoBooksInvoiceSort,
+} from "./types/zoho-books.types.js";
 export type {
   AppInput,
   BillingCycle,

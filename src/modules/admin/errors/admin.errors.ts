@@ -157,9 +157,16 @@ export class CannotChangeOwnAccessError extends ConflictError {
 
 export class SuperAdminMinimumError extends ConflictError {
   constructor(minimum: number) {
-    super(`The team must keep at least ${minimum} active super admins. Promote someone else first.`, {
+    super(`The team must keep at least ${minimum} active tech or super admins. Promote someone else first.`, {
       code: "SUPER_ADMIN_MINIMUM",
     });
+  }
+}
+
+/** Something only the tech team may do, such as giving the tech role (owner's rule 2026-12-22). */
+export class TechOnlyError extends ForbiddenError {
+  constructor(message = "This role can't be given from your account.") {
+    super(message, { code: "TECH_ONLY" });
   }
 }
 

@@ -16,8 +16,14 @@ export class AdminTeamController extends BaseController {
     super();
   }
 
-  async list(_req: Request, res: Response): Promise<void> {
-    this.ok(res, TeamResponseDto.list(await this.team.list()));
+  async list(req: Request, res: Response): Promise<void> {
+    this.ok(res, TeamResponseDto.list(await this.team.list(AdminAuthenticateMiddleware.of(req))));
+  }
+
+  /** The tech role is only listed for the tech team. */
+  async roles(req: Request, res: Response): Promise<void> {
+    const viewer = AdminAuthenticateMiddleware.of(req);
+    this.ok(res, TeamResponseDto.roles(viewer.role === "tech"));
   }
 
   async add(req: Request, res: Response): Promise<void> {

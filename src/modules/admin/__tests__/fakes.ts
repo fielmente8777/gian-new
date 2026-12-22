@@ -70,7 +70,7 @@ export class InMemoryAdmins implements AdminUserStore {
   }
 
   async countActiveSuperAdmins() {
-    return [...this.rows.values()].filter((a) => a.role === "super_admin" && a.status === "active").length;
+    return [...this.rows.values()].filter((a) => (a.role === "super_admin" || a.role === "tech") && a.status === "active").length;
   }
 }
 
@@ -153,12 +153,13 @@ export class InMemoryAuditLog implements AdminAuditStore {
     });
   }
 
-  async list({ limit, before, action, email }: AdminAuditQuery) {
+  async list({ limit, before, action, email, hideEmails }: AdminAuditQuery) {
     const matching = [...this.rows]
       .reverse()
       .filter((row) => !before || row.id < before)
       .filter((row) => !action || row.action === action)
-      .filter((row) => !email || row.actorEmail === email || row.targetEmail === email);
+      .filter((row) => !email || row.actorEmail === email || row.targetEmail === email)
+      .filter((row) => !hideEmails?.some((e) => e === row.actorEmail || e === row.targetEmail));
     const items = matching.slice(0, limit);
     return { items, nextCursor: matching.length > limit ? (items.at(-1)?.id ?? null) : null };
   }
@@ -191,3 +192,4 @@ export class FakeClientAccounts {
     return { token: `client-token-for:${accountEmail}`, expiresAt: new Date(Date.now() + 3_600_000) };
   }
 }
+

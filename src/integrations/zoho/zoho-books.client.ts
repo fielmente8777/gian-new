@@ -79,6 +79,83 @@ export interface ZohoBooksApi {
   recentlyPaid(token: ZohoAccess, orgId: string, page: number): Promise<{ items: ZohoInvoice[]; hasMore: boolean }>;
 }
 
+/** An invoice as Zoho's invoice list shows it: what the console's dashboard needs. Rupees. */
+export interface ZohoInvoiceSummary {
+  invoiceId: string;
+  number: string;
+  /** draft, sent, viewed, overdue, partially_paid, unpaid, paid, void */
+  status: string;
+  customerId: string;
+  customerName: string;
+  referenceNumber: string;
+  /** YYYY-MM-DD */
+  date: string;
+  dueDate: string;
+  total: number;
+  balance: number;
+  writeOffAmount: number;
+  currencyCode: string;
+  invoiceUrl: string | null;
+  lastPaymentDate: string | null;
+  remindersSent: number;
+  lastReminderSentDate: string | null;
+  /** Zoho's own change time, e.g. "2026-12-22T10:15:00+0530" */
+  lastModifiedTime: string;
+}
+
+/** A customer payment as Zoho's payment list shows it. Rupees. */
+export interface ZohoPaymentSummary {
+  paymentId: string;
+  number: string;
+  customerId: string;
+  customerName: string;
+  /** cash, check, creditcard, banktransfer, … as Zoho names it */
+  mode: string;
+  /** YYYY-MM-DD */
+  date: string;
+  amount: number;
+  /** received but not applied to an invoice yet */
+  unusedAmount: number;
+  referenceNumber: string;
+  /** "INV-001, INV-002" */
+  invoiceNumbers: string;
+  lastModifiedTime: string;
+}
+
+/** Payment modes Zoho Books accepts when a payment is recorded. */
+export const ZOHO_PAYMENT_MODES = ["banktransfer", "cash", "check", "creditcard", "bankremittance", "others"] as const;
+export type ZohoPaymentMode = (typeof ZOHO_PAYMENT_MODES)[number];
+
+export interface NewZohoPayment {
+  customerId: string;
+  invoiceId: string;
+  /** rupees */
+  amount: number;
+  /** YYYY-MM-DD */
+  date: string;
+  mode: ZohoPaymentMode;
+  referenceNumber: string;
+  description: string;
+}
+
+/**
+ * The console's Zoho Books dashboard: read every invoice and payment (page by page, to keep a
+ * local copy within Zoho's call limits) and the money actions staff may take on an invoice.
+ */
+export interface ZohoLedgerApi {
+  /** invoices, most recently changed first */
+  invoicePage(token: ZohoAccess, orgId: string, page: number): Promise<{ items: ZohoInvoiceSummary[]; hasMore: boolean }>;
+  invoiceSummary(token: ZohoAccess, orgId: string, invoiceId: string): Promise<ZohoInvoiceSummary | null>;
+  /** customer payments, newest payment date first */
+  paymentPage(token: ZohoAccess, orgId: string, page: number): Promise<{ items: ZohoPaymentSummary[]; hasMore: boolean }>;
+  /** Zoho's own payment reminder email, to the customer's contacts; answers who it went to */
+  sendReminder(token: ZohoAccess, orgId: string, invoiceId: string): Promise<{ to: string[] }>;
+  voidInvoice(token: ZohoAccess, orgId: string, invoiceId: string): Promise<void>;
+  writeOff(token: ZohoAccess, orgId: string, invoiceId: string): Promise<void>;
+  markSent(token: ZohoAccess, orgId: string, invoiceId: string): Promise<void>;
+  recordPayment(token: ZohoAccess, orgId: string, input: NewZohoPayment): Promise<{ paymentId: string }>;
+}
+
 /** A usable access token and the API domain it belongs to. */
 export interface ZohoAccess {
   accessToken: string;
@@ -140,12 +217,47 @@ const invoiceSchema = z.object({
     .default([]),
 });
 
+const text = z.string().nullish().transform((v) => v ?? "");
+const money = z.coerce.number().nullish().transform((v) => v ?? 0);
+const invoiceSummarySchema = z.object({
+  invoice_id: z.coerce.string(),
+  invoice_number: text,
+  status: text,
+  customer_id: z.coerce.string().nullish().transform((v) => v ?? ""),
+  customer_name: text,
+  reference_number: text,
+  date: text,
+  due_date: text,
+  total: money,
+  balance: money,
+  write_off_amount: money,
+  currency_code: z.string().nullish().transform((v) => v || "INR"),
+  invoice_url: z.string().nullish(),
+  last_payment_date: z.string().nullish(),
+  reminders_sent: z.coerce.number().nullish().transform((v) => v ?? 0),
+  last_reminder_sent_date: z.string().nullish(),
+  last_modified_time: text,
+});
+const paymentSummarySchema = z.object({
+  payment_id: z.coerce.string(),
+  payment_number: text,
+  customer_id: z.coerce.string().nullish().transform((v) => v ?? ""),
+  customer_name: text,
+  payment_mode: text,
+  date: text,
+  amount: money,
+  unused_amount: money,
+  reference_number: text,
+  invoice_numbers: text,
+  last_modified_time: text,
+});
+
 /**
  * Zoho Books v3 over fetch (no SDK), with Zoho's OAuth: one connection for Eazotel's own
  * organisation, made once by a super admin from the admin console. Every answer is checked
  * with zod before it is used. Amounts are rupees, as Zoho keeps them.
  */
-export class ZohoBooksClient implements ZohoBooksApi {
+export class ZohoBooksClient implements ZohoBooksApi, ZohoLedgerApi {
   constructor(
     private readonly config: { clientId: string; clientSecret: string; accountsUrl: string; apiUrl: string },
   ) {}
@@ -312,6 +424,127 @@ export class ZohoBooksClient implements ZohoBooksApi {
     };
   }
 
+  async invoicePage(token: ZohoAccess, orgId: string, page: number) {
+    const body = await this.call(token, "GET", "/invoices", orgId, {
+      sort_column: "last_modified_time",
+      sort_order: "D",
+      page: String(page),
+      per_page: String(PAGE_SIZE),
+    });
+    const parsed = z
+      .object({ invoices: z.array(invoiceSummarySchema).default([]), page_context: pageContext })
+      .parse(body);
+    return {
+      items: parsed.invoices.map((i) => ZohoBooksClient.invoiceSummary(i)),
+      hasMore: parsed.page_context?.has_more_page === true,
+    };
+  }
+
+  async invoiceSummary(token: ZohoAccess, orgId: string, invoiceId: string) {
+    try {
+      const body = await this.call(token, "GET", `/invoices/${encodeURIComponent(invoiceId)}`, orgId);
+      return ZohoBooksClient.invoiceSummary(z.object({ invoice: invoiceSummarySchema }).parse(body).invoice);
+    } catch (err) {
+      if (err instanceof ZohoError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  async paymentPage(token: ZohoAccess, orgId: string, page: number) {
+    const body = await this.call(token, "GET", "/customerpayments", orgId, {
+      sort_column: "date",
+      sort_order: "D",
+      page: String(page),
+      per_page: String(PAGE_SIZE),
+    });
+    const parsed = z
+      .object({ customerpayments: z.array(paymentSummarySchema).default([]), page_context: pageContext })
+      .parse(body);
+    return {
+      items: parsed.customerpayments.map(
+        (p): ZohoPaymentSummary => ({
+          paymentId: p.payment_id,
+          number: p.payment_number,
+          customerId: p.customer_id,
+          customerName: p.customer_name,
+          mode: p.payment_mode,
+          date: p.date,
+          amount: p.amount,
+          unusedAmount: p.unused_amount,
+          referenceNumber: p.reference_number,
+          invoiceNumbers: p.invoice_numbers,
+          lastModifiedTime: p.last_modified_time,
+        }),
+      ),
+      hasMore: parsed.page_context?.has_more_page === true,
+    };
+  }
+
+  /**
+   * Zoho's "Remind customer": reads Zoho's own reminder email (its template, the customer's
+   * contacts) and sends it as it is, so the wording is what the accounts team set in Zoho.
+   */
+  async sendReminder(token: ZohoAccess, orgId: string, invoiceId: string) {
+    const path = `/invoices/${encodeURIComponent(invoiceId)}/paymentreminder`;
+    const draft = z
+      .object({
+        data: z.object({
+          to_contacts: z
+            .array(z.object({ email: z.string().nullish(), selected: z.boolean().nullish() }))
+            .default([]),
+          subject: z.string().nullish(),
+          body: z.string().nullish(),
+        }),
+      })
+      .parse(await this.call(token, "GET", path, orgId));
+    const contacts = draft.data.to_contacts.filter((c) => c.email);
+    const chosen = contacts.some((c) => c.selected) ? contacts.filter((c) => c.selected) : contacts;
+    const to = [...new Set(chosen.map((c) => c.email!.trim()).filter(Boolean))];
+    if (!to.length) throw new ZohoError(422, "This customer has no email address in Zoho Books", null);
+    await this.call(
+      token,
+      "POST",
+      path,
+      orgId,
+      {},
+      {
+        to_mail_ids: to,
+        ...(draft.data.subject ? { subject: draft.data.subject } : {}),
+        ...(draft.data.body ? { body: draft.data.body } : {}),
+      },
+    );
+    return { to };
+  }
+
+  async voidInvoice(token: ZohoAccess, orgId: string, invoiceId: string) {
+    await this.call(token, "POST", `/invoices/${encodeURIComponent(invoiceId)}/status/void`, orgId);
+  }
+
+  async writeOff(token: ZohoAccess, orgId: string, invoiceId: string) {
+    await this.call(token, "POST", `/invoices/${encodeURIComponent(invoiceId)}/writeoff`, orgId);
+  }
+
+  async recordPayment(token: ZohoAccess, orgId: string, input: NewZohoPayment) {
+    const body = await this.call(
+      token,
+      "POST",
+      "/customerpayments",
+      orgId,
+      {},
+      {
+        customer_id: input.customerId,
+        payment_mode: input.mode,
+        amount: input.amount,
+        date: input.date,
+        reference_number: input.referenceNumber,
+        description: input.description,
+        invoices: [{ invoice_id: input.invoiceId, amount_applied: input.amount }],
+      },
+    );
+    const parsed = z.object({ payment: z.object({ payment_id: z.coerce.string() }) }).parse(body);
+    return { paymentId: parsed.payment.payment_id };
+  }
+
   private async token(params: Record<string, string>): Promise<ZohoTokens> {
     const query = new URLSearchParams({
       ...params,
@@ -374,6 +607,28 @@ export class ZohoBooksClient implements ZohoBooksApi {
       email: c.email || null,
       phone: c.mobile || c.phone || null,
       status: c.status,
+    };
+  }
+
+  private static invoiceSummary(i: z.infer<typeof invoiceSummarySchema>): ZohoInvoiceSummary {
+    return {
+      invoiceId: i.invoice_id,
+      number: i.invoice_number,
+      status: i.status,
+      customerId: i.customer_id,
+      customerName: i.customer_name,
+      referenceNumber: i.reference_number,
+      date: i.date,
+      dueDate: i.due_date,
+      total: i.total,
+      balance: i.balance,
+      writeOffAmount: i.write_off_amount,
+      currencyCode: i.currency_code,
+      invoiceUrl: i.invoice_url || null,
+      lastPaymentDate: i.last_payment_date || null,
+      remindersSent: i.reminders_sent,
+      lastReminderSentDate: i.last_reminder_sent_date || null,
+      lastModifiedTime: i.last_modified_time,
     };
   }
 
