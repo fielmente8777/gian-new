@@ -7,8 +7,8 @@ import { LegacyPasswordHash } from "../services/legacy-password-hash.js";
 import { LegacyTokenStrategy } from "../strategies/legacy-token.strategy.js";
 import { cookieOf, readJson, startApp } from "./test-app.js";
 
-// Live settings (no code after a password). Staff can open every client's account, so only a
-// proven mailbox makes a sign-in staff.
+// Live settings (no code after a password or Google, 2026-12-22). Staff can open every client's
+// account, so only a proven mailbox (Google or the emailed code) makes a sign-in staff.
 describe("who may open client accounts, per way of signing in", () => {
   let app: Awaited<ReturnType<typeof startApp>>;
   const LOGIN = "/api/v1/auth/login";
@@ -21,20 +21,44 @@ describe("who may open client accounts, per way of signing in", () => {
   });
   after(() => app.close());
 
-  it("Eazotel and Fielmente: password and Google are followed by the emailed code, then staff", async () => {
-    const starts = [
-      () => app.post(LOGIN, { email: "Boss@Eazotel.com", password: "right-pass-1" }),
-      () => app.post("/api/v1/auth/google", { idToken: "google:boss@eazotel.com:sub-boss@eazotel.com" }),
-    ];
-    for (const start of starts) {
-      const res = await start();
-      assert.equal(res.status, 200);
-      const { data } = await readJson(res);
-      assert.equal(data.accessToken, undefined);
-      assert.equal(cookieOf(res), undefined);
-      const done = await readJson(app.verify(data.challengeId, "boss@eazotel.com"));
-      assert.equal(done.data.isStaff, true);
-      assert.equal(decodeJwt(done.data.accessToken).staff, true);
+  it("Eazotel and Fielmente sign in at once with a password or Google, no email, and both are staff", async () => {
+    const sent = app.mailbox.sent.length;
+    const byPassword = await app.post(LOGIN, { email: "Boss@Eazotel.com", password: "right-pass-1" });
+    assert.ok(cookieOf(byPassword));
+    const password = (await readJson(byPassword)).data;
+    assert.equal(password.isStaff, true);
+    assert.equal(decodeJwt(password.accessToken).staff, true);
+
+    const byGoogle = await app.post("/api/v1/auth/google", { idToken: "google:boss@eazotel.com:sub-boss@eazotel.com" });
+    assert.ok(cookieOf(byGoogle));
+    const google = (await readJson(byGoogle)).data;
+    assert.equal(google.isStaff, true);
+    assert.equal(decodeJwt(google.accessToken).staff, true);
+    assert.equal(app.mailbox.sent.length, sent);
+  });
+
+  it("AUTH_STAFF_CODE_METHODS brings back the code after a staff password or Google, then staff", async () => {
+    const strict = await startApp({ AUTH_LOGIN_CODE_METHODS: "", AUTH_STAFF_CODE_METHODS: "password,google" });
+    try {
+      strict.users.add({ email: "boss@eazotel.com", googleId: "sub-boss@eazotel.com" }, LegacyPasswordHash.of("right-pass-1"));
+      strict.users.add({ email: "odd@hotel.test" }, LegacyPasswordHash.of("right-pass-1"));
+      const starts = [
+        () => strict.post(LOGIN, { email: "Boss@Eazotel.com", password: "right-pass-1" }),
+        () => strict.post("/api/v1/auth/google", { idToken: "google:boss@eazotel.com:sub-boss@eazotel.com" }),
+      ];
+      for (const start of starts) {
+        const res = await start();
+        const { data } = await readJson(res);
+        assert.equal(data.accessToken, undefined);
+        assert.equal(cookieOf(res), undefined);
+        const done = await readJson(strict.verify(data.challengeId, "boss@eazotel.com"));
+        assert.equal(done.data.isStaff, true);
+      }
+      // hotels still sign in at once
+      const hotel = await readJson(strict.post(LOGIN, { email: "odd@hotel.test", password: "right-pass-1" }));
+      assert.ok(hotel.data.accessToken);
+    } finally {
+      await strict.close();
     }
   });
 

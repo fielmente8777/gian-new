@@ -90,6 +90,11 @@ const schema = z.object({
   AUTH_STAFF_EMAIL_DOMAINS: csv
     .pipe(z.array(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "a domain like eazotel.com")))
     .default(["eazotel.com", "fielmente.com"]),
+  // Staff emails whose password or Google sign-in is followed by the emailed code. Empty
+  // (owner, 2026-12-22): everyone signs in at once; only "email me a code" asks for one, and a
+  // staff password, Google or code all show every client. "password,google" brings back the
+  // 2026-12-21 rule (code after those; a password alone is staff only for the list below).
+  AUTH_STAFF_CODE_METHODS: csv.pipe(z.array(z.enum(["password", "google"]))).default([]),
   // Staff logins that need no emailed code: password or Google alone opens every client (owner's
   // decision, 2026-12-21, for the company's own login). Their password is then the only lock on
   // all client accounts. Set to "" to ask for the code again.

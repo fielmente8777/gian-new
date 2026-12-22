@@ -47,8 +47,8 @@ export class AuthController extends BaseController {
     private readonly flow: LoginFlowService,
     private readonly sessions: SessionService,
     private readonly cookie: RefreshCookie,
-    /** Eazotel and Fielmente emails: every way of signing in ends with the emailed code */
-    private readonly staffPolicy: Pick<StaffPolicy, "needsCode" | "isNoCodeStaff">,
+    /** Eazotel and Fielmente emails: the code only when AUTH_STAFF_CODE_METHODS asks for it */
+    private readonly staffPolicy: Pick<StaffPolicy, "needsCode" | "passwordIsStaff">,
     /** sign-in methods that also need the emailed code (AUTH_LOGIN_CODE_METHODS) */
     private readonly codeMethods: ReadonlySet<"password" | "google"> = new Set(),
   ) {
@@ -58,19 +58,19 @@ export class AuthController extends BaseController {
   // ── step 1 ──────────────────────────────────────────────────────────────
 
   /**
-   * A right password signs in at once (a session), or emails a code when the setting asks for
-   * one. Eazotel and Fielmente emails get the code (their sign-in can open every client), except
-   * the logins in AUTH_STAFF_NO_CODE_EMAILS.
+   * A right password signs in at once (a session), or emails a code when a setting asks for one
+   * (AUTH_LOGIN_CODE_METHODS for everyone, AUTH_STAFF_CODE_METHODS for Eazotel and Fielmente).
+   * A staff-domain password is staff (sees the clients) unless AUTH_STAFF_CODE_METHODS asks for the code.
    */
   async login(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
     const input = req.body as LoginInput;
-    if (this.codeMethods.has("password") || this.staffPolicy.needsCode(input.email)) {
+    if (this.codeMethods.has("password") || this.staffPolicy.needsCode(input.email, "password")) {
       this.ok(res, PendingLoginDto.from(await this.flow.startWithPassword(input, client)));
       return;
     }
     const { user } = await this.auth.loginWithPassword(input, client);
-    this.ok(res, await this.startSession(req, res, user, this.staffPolicy.isNoCodeStaff(user.email)));
+    this.ok(res, await this.startSession(req, res, user, this.staffPolicy.passwordIsStaff(user.email)));
   }
 
   async requestCode(req: Request, res: Response): Promise<void> {
@@ -80,13 +80,13 @@ export class AuthController extends BaseController {
 
   /**
    * Google already proved the person owns the address: a session at once (a new email becomes a
-   * new owner account, 201), or an emailed code when the setting asks for one or the address is
-   * Eazotel's or Fielmente's.
+   * new owner account, 201), or an emailed code when a setting asks for one. A verified Google
+   * sign-in on a staff domain is staff.
    */
   async loginWithGoogle(req: Request, res: Response): Promise<void> {
     const client = RequestClient.of(req);
     const input = req.body as GoogleLoginBody;
-    if (this.codeMethods.has("google") || this.staffPolicy.needsCode(await this.flow.googleEmail(input))) {
+    if (this.codeMethods.has("google") || this.staffPolicy.needsCode(await this.flow.googleEmail(input), "google")) {
       this.ok(res, PendingLoginDto.from(await this.flow.startWithGoogle(input, client)));
       return;
     }
