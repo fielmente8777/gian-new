@@ -191,7 +191,20 @@ The admin console's Billing → Zoho Books tabs (Overview, Invoices, Payments, C
 - **Calculator**: `POST /admin/zoho/books/quote` is `CheckoutService.quote` for a client, or for a new hotel. Nothing is saved.
 - Scoped staff (assigned properties) see only Zoho customers linked to their clients.
 - Routes: `/api/v1/admin/zoho/books/*` (admin module, `AdminZohoBooksService`). Tests: `__tests__/zoho-books.test.ts`.
-- Next (owner, 2026-12-22): credit notes, recurring invoices, expenses.
+- Credit notes, recurring invoices and expenses: see below.
+
+## Zoho credit notes, recurring invoices, expenses (added 2026-12-22)
+
+Three more Billing → Zoho Books tabs, built the same way as the invoices copy.
+
+- **Copy** (`ZohoBooksExtrasService`; `zoho_books_credit_notes`, `zoho_books_recurring`, `zoho_books_expenses`; state in `zoho_connection` `_id: "books_extras"`, one `{lastReadAt, lastError, rows}` per section): each is a section added to `ZohoBooksService` (`addSection`), so it is read in the same 30-minute / daily run, under the same lease and pacing. A section that fails is noted on that section (shown on its tab) and the run goes on; only Zoho's "too many calls" stops the run.
+- **Credit notes**: list with filters (open, closed, draft, void), totals. Make one (lines in rupees, optional GST), optionally applied straight away to an invoice (at most what is due; "Make a credit note" on an invoice opens it prefilled). Apply to an invoice of the same customer (at most the credit left and the amount due; the invoice is then re-read, and a plan invoice that becomes paid renews the plan). Refund (from a bank/cash account, not in the future). Void (only if nothing was used).
+- **Recurring invoices**: list, average-month amount, what goes out in the next 30 days, the next 5. Stop (with a reason) and resume. New profiles are still made in Zoho itself.
+- **Expenses**: list, summary with categories (top 8 + Other) and 12 months of received vs spent. Add (category from the chart of accounts, paid from a bank/cash/card account, optional GST, not in the future) and delete (not if already invoiced). Company-wide only: scoped staff get `403 COMPANY_WIDE_ONLY`.
+- Scoped staff see credit notes and recurring invoices of their clients' Zoho customers only; someone else's gives 404.
+- Routes (admin module, `AdminZohoBooksExtrasService`, `/api/v1/admin/zoho/books/*`): `GET extras/status`, `GET|POST credit-notes`, `POST credit-notes/:id/apply|refunds|void`, `GET refund-accounts`, `GET recurring`, `POST recurring/:id/stop|resume`, `GET expenses`, `GET expenses/summary`, `GET expenses/options`, `POST expenses`, `POST expenses/:id/delete`. Lists need billing.view, actions billing.manage; every action is logged (`zoho.credit_note_*`, `zoho.recurring_*`, `zoho.expense_*`).
+- Tests: `__tests__/zoho-books-extras.test.ts`, `admin/__tests__/admin-zoho.http.test.ts`.
+- **Check on live after deploy** (field names not confirmed from Zoho's docs; the readers accept either form): credit-note list keys, recurring list key and id (`recurrence_id` / `recurring_invoice_id`), expense `paid_through_account_name` / `vendor_name`, the refund and apply bodies, and whether making a credit note needs an `account_id`.
 
 ## AI credit recharges
 

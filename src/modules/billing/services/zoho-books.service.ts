@@ -53,6 +53,22 @@ export interface ZohoBooksStatus extends ZohoBooksMirrorState {
   ready: boolean;
 }
 
+/**
+ * One more Zoho list the refresh copies along with invoices and payments (credit notes,
+ * recurring invoices, expenses). Its own failure is logged and noted on it; it doesn't stop the
+ * invoices and payments, except Zoho's call limit, which stops the whole run.
+ */
+export interface ZohoBooksMirrorSection<T = unknown> {
+  name: string;
+  page(api: ZohoLedgerApi, access: ZohoAccess, orgId: string, page: number): Promise<{ items: T[]; hasMore: boolean }>;
+  /** saves a page; answers how many rows were new or changed */
+  save(rows: T[], run: string): Promise<number>;
+  /** after a complete full read: removes rows deleted in Zoho */
+  removeNotSeen(run: string): Promise<number>;
+  /** after each run that reached it: null = read fine */
+  finished(error: string | null): Promise<void>;
+}
+
 export interface RecordPaymentInput {
   amountPaise: number;
   /** YYYY-MM-DD */
@@ -75,6 +91,7 @@ export interface RecordPaymentInput {
 export class ZohoBooksService {
   private readonly inFlight = new Set<string>();
   private readonly holder = `${process.pid}-${randomBytes(4).toString("hex")}`;
+  private readonly sections: ZohoBooksMirrorSection[] = [];
 
   constructor(
     private readonly store: ZohoBooksStore,
@@ -89,6 +106,11 @@ export class ZohoBooksService {
   ) {}
 
   // ─── the copy ──────────────────────────────────────────────────────────────────────────
+
+  /** Adds a Zoho list to every refresh, read after invoices and payments. */
+  addSection<T>(section: ZohoBooksMirrorSection<T>): void {
+    this.sections.push(section as ZohoBooksMirrorSection);
+  }
 
   async status(): Promise<ZohoBooksStatus> {
     const state = await this.store.mirrorState();
@@ -144,6 +166,7 @@ export class ZohoBooksService {
         const removed = await this.store.removeNotSeen(run);
         if (removed.invoices || removed.payments) this.logger.info(removed, "Zoho Books copy: rows deleted in Zoho removed");
       }
+      for (const section of this.sections) await this.readSection(section, kind, run, api, access, connection.orgId);
     } catch (err) {
       error = err instanceof ZohoError && ZohoBooksService.isRateLimit(err) ? "Zoho's call limit was reached; the next refresh continues" : ZohoBooksService.message(err);
       this.logger.warn({ err, kind }, "Zoho Books copy refresh stopped");
@@ -151,6 +174,29 @@ export class ZohoBooksService {
       await this.store.finishRun(this.holder, kind, error, this.now());
     }
     return true;
+  }
+
+  private async readSection(
+    section: ZohoBooksMirrorSection,
+    kind: ZohoBooksRunKind,
+    run: string,
+    api: ZohoLedgerApi,
+    access: ZohoAccess,
+    orgId: string,
+  ): Promise<void> {
+    await this.pause(PAGE_PAUSE_MS);
+    try {
+      const done = await this.readAll(kind, (n) => section.page(api, access, orgId, n), (rows) => section.save(rows, run));
+      if (kind === "full" && done) {
+        const removed = await section.removeNotSeen(run);
+        if (removed) this.logger.info({ section: section.name, removed }, "Zoho Books copy: rows deleted in Zoho removed");
+      }
+      await section.finished(null);
+    } catch (err) {
+      if (err instanceof ZohoError && ZohoBooksService.isRateLimit(err)) throw err;
+      this.logger.warn({ err, section: section.name }, "Zoho Books copy: this list could not be read");
+      await section.finished(ZohoBooksService.message(err)).catch(() => undefined);
+    }
   }
 
   /**
@@ -220,6 +266,24 @@ export class ZohoBooksService {
   }
 
   // ─── actions ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Reads one invoice from Zoho into the copy, after something outside this service changed it
+   * (a credit note applied to it). An invoice that became paid renews its plan, as a payment does.
+   */
+  async syncInvoice(invoiceId: string): Promise<ZohoBooksInvoice | null> {
+    const api = this.mustApi();
+    const { connection, access } = await this.connection.session();
+    const before = await this.store.invoice(invoiceId);
+    const fresh = await api.invoiceSummary(access, connection.orgId, invoiceId);
+    if (!fresh) return before;
+    await this.store.saveInvoices([this.invoiceRow(fresh, before?.seenRun ?? "action")]);
+    if (fresh.status === "paid" && before?.status !== "paid")
+      await this.afterPaid(invoiceId).catch((err: unknown) =>
+        this.logger.warn({ err, invoiceId }, "Zoho invoice paid; plan renewal waits for the 30-minute check"),
+      );
+    return this.store.invoice(invoiceId);
+  }
 
   /** Zoho's payment reminder email. Once per invoice per 12 hours from the console. */
   async remind(invoiceId: string): Promise<{ invoice: ZohoBooksInvoice; to: string[] }> {
@@ -318,11 +382,7 @@ export class ZohoBooksService {
       if (after) await this.store.saveInvoices([this.invoiceRow(after, run)]);
       return { ...result, invoice: (await this.store.invoice(invoiceId)) ?? before };
     } catch (err) {
-      if (err instanceof ZohoError) {
-        if (ZohoBooksService.isRateLimit(err)) throw new ZohoRateLimitedError();
-        throw new ZohoRejectedError(err.message);
-      }
-      throw err;
+      throw ZohoBooksService.forStaff(err);
     } finally {
       this.inFlight.delete(invoiceId);
     }
@@ -375,12 +435,18 @@ export class ZohoBooksService {
     return this.api;
   }
 
+  /** Zoho's refusals in words staff can act on (call limit, or Zoho's own message); anything else as it is. */
+  static forStaff(err: unknown): unknown {
+    if (err instanceof ZohoError) return ZohoBooksService.isRateLimit(err) ? new ZohoRateLimitedError() : new ZohoRejectedError(err.message);
+    return err;
+  }
+
   /** HTTP 429, or Zoho's own "too many requests" codes */
   static isRateLimit(err: ZohoError): boolean {
     return err.status === 429 || err.zohoCode === 44 || err.zohoCode === 45 || err.zohoCode === 1070;
   }
 
-  private static message(err: unknown): string {
+  static message(err: unknown): string {
     return (err instanceof Error ? err.message : String(err)).slice(0, 300);
   }
 }

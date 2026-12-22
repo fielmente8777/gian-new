@@ -18,6 +18,8 @@ import { BillingModule } from "../billing.module.js";
 import { BillingCatalogueService } from "../services/billing-catalogue.service.js";
 import { BillingReportsService } from "../services/billing-reports.service.js";
 import type { HotelInfo } from "../services/invoice.service.js";
+import { InMemoryZohoBooksExtrasStore } from "./zoho-books-extras-fakes.js";
+import { FakeZohoLedger, InMemoryZohoBooksStore } from "./zoho-books-fakes.js";
 import { FakeZohoBooks, InMemoryZohoStore, TEST_ZOHO_KEY, TEST_ZOHO_WEBHOOK_TOKEN } from "./zoho-fakes.js";
 import type {
   AppInput,
@@ -540,6 +542,10 @@ export class TestBillingPort {
     const mailbox = new FakeBillingMailbox();
     const zohoStore = new InMemoryZohoStore();
     const zoho = new FakeZohoBooks();
+    // the Zoho Books dashboard: its copy and the Zoho calls behind it
+    const booksStore = new InMemoryZohoBooksStore();
+    const booksExtrasStore = new InMemoryZohoBooksExtrasStore();
+    const ledger = new FakeZohoLedger();
     const activated: string[] = [];
     // the real module over in-memory stores and a fake Zoho; routes aren't mounted, so auth is a stand-in
     const module = new BillingModule({
@@ -572,6 +578,9 @@ export class TestBillingPort {
         gateway: null,
         zohoStore,
         zohoApi: zoho,
+        zohoBooksStore: booksStore,
+        zohoBooksExtrasStore: booksExtrasStore,
+        zohoLedgerApi: ledger,
         zohoTokenKey: TEST_ZOHO_KEY,
         now,
       },
@@ -585,6 +594,9 @@ export class TestBillingPort {
       mailbox,
       zohoStore,
       zoho,
+      booksStore,
+      booksExtrasStore,
+      ledger,
       activated,
       port: module.port,
     };

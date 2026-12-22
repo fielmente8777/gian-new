@@ -69,6 +69,7 @@ import { AdminCampaignSenderController } from "./controllers/admin-campaign-send
 import { AdminGoogleAdsController } from "./controllers/admin-google-ads.controller.js";
 import { AdminMetaPagesController } from "./controllers/admin-meta-pages.controller.js";
 import { AdminRemindersController } from "./controllers/admin-reminders.controller.js";
+import { AdminZohoBooksExtrasController } from "./controllers/admin-zoho-books-extras.controller.js";
 import { AdminZohoBooksController } from "./controllers/admin-zoho-books.controller.js";
 import { AdminZohoController } from "./controllers/admin-zoho.controller.js";
 import { AdminSubscriptionsController } from "./controllers/admin-subscriptions.controller.js";
@@ -98,6 +99,7 @@ import { AdminCampaignSenderRoutes } from "./routes/admin-campaign-sender.routes
 import { AdminGoogleAdsRoutes } from "./routes/admin-google-ads.routes.js";
 import { AdminMetaPagesRoutes } from "./routes/admin-meta-pages.routes.js";
 import { AdminRemindersRoutes } from "./routes/admin-reminders.routes.js";
+import { AdminZohoBooksExtrasRoutes } from "./routes/admin-zoho-books-extras.routes.js";
 import { AdminZohoBooksRoutes } from "./routes/admin-zoho-books.routes.js";
 import { AdminZohoRoutes } from "./routes/admin-zoho.routes.js";
 import { AdminSubscriptionsRoutes } from "./routes/admin-subscriptions.routes.js";
@@ -127,6 +129,7 @@ import { CampaignSenderRepository } from "./repositories/campaign-sender.reposit
 import { AdminGoogleAdsService } from "./services/admin-google-ads.service.js";
 import { AdminMetaPagesService } from "./services/admin-meta-pages.service.js";
 import { AdminRemindersService } from "./services/admin-reminders.service.js";
+import { AdminZohoBooksExtrasService } from "./services/admin-zoho-books-extras.service.js";
 import { AdminZohoBooksService } from "./services/admin-zoho-books.service.js";
 import { AdminZohoService } from "./services/admin-zoho.service.js";
 import { AdminSubscriptionsService } from "./services/admin-subscriptions.service.js";
@@ -290,6 +293,7 @@ export class AdminModule implements AppModule {
 
     const audit = new AdminAuditService(this.stores.auditLog, logger);
     const invites = new AdminInviteMailer(mailer, config.ADMIN_CONSOLE_URL, logger);
+    const zohoBooks = new AdminZohoBooksService(billing, profiles, audit);
     const team = new AdminTeamService(this.stores.admins, audit, refreshTokens, invites);
 
     events.on("admin.login_denied", ({ email, reason, ip }) =>
@@ -446,8 +450,9 @@ export class AdminModule implements AppModule {
         this.authenticate,
       ),
       // before AdminZohoRoutes: /admin/zoho/books/* must not fall into its /admin/zoho/* routes
-      new AdminZohoBooksRoutes(
-        new AdminZohoBooksController(new AdminZohoBooksService(billing, profiles, audit)),
+      new AdminZohoBooksRoutes(new AdminZohoBooksController(zohoBooks), this.authenticate),
+      new AdminZohoBooksExtrasRoutes(
+        new AdminZohoBooksExtrasController(new AdminZohoBooksExtrasService(billing, zohoBooks)),
         this.authenticate,
       ),
       new AdminZohoRoutes(new AdminZohoController(new AdminZohoService(billing, profiles, audit)), this.authenticate),

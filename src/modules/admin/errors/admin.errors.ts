@@ -200,3 +200,10 @@ export class GoogleAdsAccountOutOfScopeError extends ForbiddenError {
     super("This Google Ads account belongs to a client outside your properties", { code: "GOOGLE_ADS_OUT_OF_SCOPE" });
   }
 }
+
+/** Expenses are the company's own spending: only staff who see every client see them. */
+export class CompanyWideOnlyError extends ForbiddenError {
+  constructor() {
+    super("Expenses are company-wide, so only staff who see every client can open them.", { code: "COMPANY_WIDE_ONLY" });
+  }
+}

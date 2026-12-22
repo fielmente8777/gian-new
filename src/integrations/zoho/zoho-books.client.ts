@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+import {
+  accountSchema,
+  creditNoteSchema,
+  expenseSchema,
+  recurringSchema,
+  type NewZohoCreditNote,
+  type NewZohoExpense,
+  type NewZohoRefund,
+  type ZohoExtrasApi,
+} from "./zoho-books-extras.js";
+
 const TIMEOUT_MS = 20_000;
 /** Zoho Books' own limit per list page */
 const PAGE_SIZE = 200;
@@ -142,7 +153,7 @@ export interface NewZohoPayment {
  * The console's Zoho Books dashboard: read every invoice and payment (page by page, to keep a
  * local copy within Zoho's call limits) and the money actions staff may take on an invoice.
  */
-export interface ZohoLedgerApi {
+export interface ZohoLedgerApi extends ZohoExtrasApi {
   /** invoices, most recently changed first */
   invoicePage(token: ZohoAccess, orgId: string, page: number): Promise<{ items: ZohoInvoiceSummary[]; hasMore: boolean }>;
   invoiceSummary(token: ZohoAccess, orgId: string, invoiceId: string): Promise<ZohoInvoiceSummary | null>;
@@ -545,6 +556,150 @@ export class ZohoBooksClient implements ZohoBooksApi, ZohoLedgerApi {
     return { paymentId: parsed.payment.payment_id };
   }
 
+  // ─── credit notes ────────────────────────────────────────────────────────────────────
+
+  async creditNotePage(token: ZohoAccess, orgId: string, page: number) {
+    const body = await this.call(token, "GET", "/creditnotes", orgId, {
+      sort_column: "date",
+      sort_order: "D",
+      page: String(page),
+      per_page: String(PAGE_SIZE),
+    });
+    const parsed = z.object({ creditnotes: z.array(creditNoteSchema).default([]), page_context: pageContext }).parse(body);
+    return { items: parsed.creditnotes, hasMore: parsed.page_context?.has_more_page === true };
+  }
+
+  async creditNote(token: ZohoAccess, orgId: string, creditNoteId: string) {
+    return this.one(token, orgId, `/creditnotes/${encodeURIComponent(creditNoteId)}`, "creditnote", creditNoteSchema);
+  }
+
+  async createCreditNote(token: ZohoAccess, orgId: string, input: NewZohoCreditNote) {
+    const body = await this.call(
+      token,
+      "POST",
+      "/creditnotes",
+      orgId,
+      {},
+      {
+        customer_id: input.customerId,
+        date: input.date,
+        reference_number: input.referenceNumber,
+        notes: input.notes,
+        line_items: input.lineItems.map((l) => ({
+          name: l.name,
+          description: l.description,
+          rate: l.rate,
+          quantity: l.quantity,
+          ...(l.taxId ? { tax_id: l.taxId } : {}),
+        })),
+      },
+    );
+    return z.object({ creditnote: creditNoteSchema }).parse(body).creditnote;
+  }
+
+  async applyCreditNote(token: ZohoAccess, orgId: string, creditNoteId: string, invoiceId: string, amount: number) {
+    await this.call(token, "POST", `/creditnotes/${encodeURIComponent(creditNoteId)}/invoices`, orgId, {}, {
+      invoices: [{ invoice_id: invoiceId, amount_applied: amount }],
+    });
+  }
+
+  async refundCreditNote(token: ZohoAccess, orgId: string, creditNoteId: string, input: NewZohoRefund) {
+    await this.call(token, "POST", `/creditnotes/${encodeURIComponent(creditNoteId)}/refunds`, orgId, {}, {
+      date: input.date,
+      refund_mode: input.mode,
+      amount: input.amount,
+      from_account_id: input.fromAccountId,
+      reference_number: input.referenceNumber,
+      description: input.description,
+    });
+  }
+
+  async voidCreditNote(token: ZohoAccess, orgId: string, creditNoteId: string) {
+    await this.call(token, "POST", `/creditnotes/${encodeURIComponent(creditNoteId)}/status/void`, orgId);
+  }
+
+  // ─── recurring invoices ──────────────────────────────────────────────────────────────
+
+  async recurringPage(token: ZohoAccess, orgId: string, page: number) {
+    const body = await this.call(token, "GET", "/recurringinvoices", orgId, {
+      page: String(page),
+      per_page: String(PAGE_SIZE),
+    });
+    const parsed = z
+      .object({ recurring_invoices: z.array(recurringSchema).default([]), page_context: pageContext })
+      .parse(body);
+    return { items: parsed.recurring_invoices, hasMore: parsed.page_context?.has_more_page === true };
+  }
+
+  async recurring(token: ZohoAccess, orgId: string, recurringId: string) {
+    return this.one(token, orgId, `/recurringinvoices/${encodeURIComponent(recurringId)}`, "recurring_invoice", recurringSchema);
+  }
+
+  async stopRecurring(token: ZohoAccess, orgId: string, recurringId: string) {
+    await this.call(token, "POST", `/recurringinvoices/${encodeURIComponent(recurringId)}/status/stop`, orgId);
+  }
+
+  async resumeRecurring(token: ZohoAccess, orgId: string, recurringId: string) {
+    await this.call(token, "POST", `/recurringinvoices/${encodeURIComponent(recurringId)}/status/resume`, orgId);
+  }
+
+  // ─── expenses ────────────────────────────────────────────────────────────────────────
+
+  async expensePage(token: ZohoAccess, orgId: string, page: number) {
+    const body = await this.call(token, "GET", "/expenses", orgId, {
+      sort_column: "date",
+      sort_order: "D",
+      page: String(page),
+      per_page: String(PAGE_SIZE),
+    });
+    const parsed = z.object({ expenses: z.array(expenseSchema).default([]), page_context: pageContext }).parse(body);
+    return { items: parsed.expenses, hasMore: parsed.page_context?.has_more_page === true };
+  }
+
+  async expense(token: ZohoAccess, orgId: string, expenseId: string) {
+    return this.one(token, orgId, `/expenses/${encodeURIComponent(expenseId)}`, "expense", expenseSchema);
+  }
+
+  async createExpense(token: ZohoAccess, orgId: string, input: NewZohoExpense) {
+    const body = await this.call(
+      token,
+      "POST",
+      "/expenses",
+      orgId,
+      {},
+      {
+        account_id: input.accountId,
+        paid_through_account_id: input.paidThroughAccountId,
+        date: input.date,
+        amount: input.amount,
+        ...(input.taxId ? { tax_id: input.taxId, is_inclusive_tax: input.isInclusiveTax } : {}),
+        reference_number: input.referenceNumber,
+        description: input.description,
+      },
+    );
+    return z.object({ expense: expenseSchema }).parse(body).expense;
+  }
+
+  async deleteExpense(token: ZohoAccess, orgId: string, expenseId: string) {
+    await this.call(token, "DELETE", `/expenses/${encodeURIComponent(expenseId)}`, orgId);
+  }
+
+  async accounts(token: ZohoAccess, orgId: string) {
+    const body = await this.call(token, "GET", "/chartofaccounts", orgId, { filter_by: "AccountType.Active" });
+    return z.object({ chartofaccounts: z.array(accountSchema).default([]) }).parse(body).chartofaccounts;
+  }
+
+  /** One record by id; null when Zoho has no such record (404). */
+  private async one<T>(token: ZohoAccess, orgId: string, path: string, key: string, schema: z.ZodType<T>): Promise<T | null> {
+    try {
+      const body = await this.call(token, "GET", path, orgId);
+      return z.object({ [key]: schema }).parse(body)[key] as T;
+    } catch (err) {
+      if (err instanceof ZohoError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
   private async token(params: Record<string, string>): Promise<ZohoTokens> {
     const query = new URLSearchParams({
       ...params,
@@ -570,7 +725,7 @@ export class ZohoBooksClient implements ZohoBooksApi, ZohoLedgerApi {
 
   private async call(
     token: ZohoAccess,
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     path: string,
     orgId: string | null,
     query: Record<string, string> = {},
