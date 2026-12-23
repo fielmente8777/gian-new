@@ -12,6 +12,7 @@ import type {
 } from "../types/google-ads.types.js";
 import { Gaql } from "./gaql.js";
 import type { GoogleAccess } from "./google-access.js";
+import type { InsightsSync } from "./insights-sync.js";
 
 /** one sync may take at most this long; then it stops with what it has saved */
 const RUN_LIMIT_MS = 10 * 60_000;
@@ -32,7 +33,9 @@ export class SyncFailure extends Error {
 /**
  * One sync run: pulls one Google Ads account from Google into gian's googleads* collections,
  * under the client the account is linked to. Steps, each saved before the next starts:
- *   campaigns -> ad groups -> ads -> keywords -> daily numbers (campaign rows, then ad rows).
+ *   campaigns -> ad groups -> ads -> keywords -> daily numbers (campaign rows, then ad rows)
+ *   -> the extra reports (InsightsSync: campaign details, keyword numbers, search terms, places,
+ *      age, gender, hours, networks, conversion actions, all conversions, impression share).
  * A heartbeat is sent between steps (so a slow run is not taken for a dead one), and the whole
  * run stops after 10 minutes. Parts Google can't give for some campaign types (ad numbers of
  * Performance Max, keywords) become warnings, not failures.
@@ -44,6 +47,8 @@ export class SyncService {
     private readonly connections: ConnectionStore,
     private readonly directory: DirectoryStore,
     private readonly data: AdsDataStore,
+    /** the extra reports (keywords, search terms, places …); left out in some tests */
+    private readonly insights?: InsightsSync,
   ) {}
 
   async run(run: SyncRun, heartbeat: () => Promise<void>): Promise<SyncCounts> {
@@ -114,6 +119,19 @@ export class SyncService {
         await beat();
 
         counts.metricRows = await this.metrics(api, auth, link, run, counts, beat);
+        await beat();
+
+        if (this.insights) {
+          const extra = await this.insights.run(
+            api,
+            auth,
+            link,
+            { start: run.start, end: run.end, campaignId: run.campaignId },
+            beat,
+          );
+          counts.insightRows = extra.rows;
+          counts.warnings.push(...extra.warnings);
+        }
       });
     } catch (err) {
       if (err instanceof SyncFailure) throw err;

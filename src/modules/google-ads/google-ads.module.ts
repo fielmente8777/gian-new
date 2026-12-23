@@ -16,12 +16,15 @@ import { DirectoryRepository } from "./repositories/directory.repository.js";
 import { LegacyRepository, type LegacyStore } from "./repositories/legacy.repository.js";
 import { LinksRepository } from "./repositories/links.repository.js";
 import { OAuthStatesRepository } from "./repositories/oauth-states.repository.js";
+import { InsightsRepository } from "./repositories/insights.repository.js";
 import { SyncRunsRepository } from "./repositories/sync-runs.repository.js";
 import { GoogleAdsRoutes } from "./routes/google-ads.routes.js";
 import { ConnectService } from "./services/connect.service.js";
 import { DiscoveryService } from "./services/discovery.service.js";
 import { GoogleAccess, type GoogleKit } from "./services/google-access.js";
 import { HotelGoogleAdsService, type PropertiesOf } from "./services/hotel-google-ads.service.js";
+import { InsightsService } from "./services/insights.service.js";
+import { InsightsSync } from "./services/insights-sync.js";
 import { LeadFormsService } from "./services/lead-forms.service.js";
 import { LinkService } from "./services/link.service.js";
 import { ManageService } from "./services/manage.service.js";
@@ -31,6 +34,7 @@ import { SyncQueueService } from "./services/sync-queue.service.js";
 import { SyncService } from "./services/sync.service.js";
 import { SyncWorker } from "./services/sync-worker.js";
 import type { AdsDataStore } from "./types/ads-data.types.js";
+import type { InsightsStore } from "./types/insights.types.js";
 import type {
   ChangeLog,
   ConnectionStore,
@@ -62,6 +66,7 @@ export interface GoogleAdsModuleDeps {
     states?: OAuthStateStore;
     changes?: ChangeLog;
     data?: AdsDataStore;
+    insights?: InsightsStore;
     legacy?: LegacyStore;
     /** null: Google not configured */
     kit?: GoogleKit | null;
@@ -72,7 +77,7 @@ export interface GoogleAdsModuleDeps {
  * Google Ads for hotels and for Eazotel staff. See README.md in this folder for the whole journey.
  *
  * Owns: google_ads_connections, google_ads_directory, google_ads_links, google_ads_sync_runs,
- * google_ads_oauth_states. Writes gian's googleads* collections (the data the screens and gian's
+ * google_ads_oauth_states, google_ads_insights (the extra reports). Writes gian's googleads* collections (the data the screens and gian's
  * monthly report read), google_ads_changes (shared log) and integrations.googleAdsInsight.
  * Staff reach it through the admin module (`staff`).
  */
@@ -91,6 +96,7 @@ export class GoogleAdsModule implements AppModule {
     states: OAuthStateStore;
     changes: ChangeLog;
     data: AdsDataStore;
+    insights: InsightsStore;
   };
 
   constructor(private readonly deps: GoogleAdsModuleDeps) {
@@ -103,8 +109,9 @@ export class GoogleAdsModule implements AppModule {
       states: overrides.states ?? new OAuthStatesRepository(),
       changes: overrides.changes ?? new ChangeLogRepository(),
       data: overrides.data ?? new AdsDataRepository(),
+      insights: overrides.insights ?? new InsightsRepository(),
     };
-    const { connections, directory, links, runs, states, changes, data } = this.stores;
+    const { connections, directory, links, runs, states, changes, data, insights } = this.stores;
     const legacy = overrides.legacy ?? new LegacyRepository();
 
     const { kit, missing } =
@@ -145,7 +152,7 @@ export class GoogleAdsModule implements AppModule {
     const reports = new ReportsService(links, data);
     const manage = new ManageService(google, connections, data, changes);
     const leadForms = new LeadFormsService(manage, links, changes, config.GOOGLE_ADS_LEAD_WEBHOOK_URL ?? null);
-    const sync = new SyncService(google, links, connections, directory, data);
+    const sync = new SyncService(google, links, connections, directory, data, new InsightsSync(insights));
     this.worker = new SyncWorker(runs, links, sync, queue, legacy, logger, config.GOOGLE_ADS_SYNC_CONCURRENCY);
     if (deps.schedule && config.GOOGLE_ADS_SYNC_ENABLED && kit) kick = () => this.worker.kick();
 
@@ -162,7 +169,17 @@ export class GoogleAdsModule implements AppModule {
       legacy,
       data,
     );
-    const hotel = new HotelGoogleAdsService(google, connect, linkService, reports, queue, manage, deps.properties);
+    const hotel = new HotelGoogleAdsService(
+      google,
+      connect,
+      linkService,
+      reports,
+      queue,
+      manage,
+      deps.properties,
+      new InsightsService(insights),
+      { normal: config.GOOGLE_ADS_DAILY_SYNC_DAYS, first: config.GOOGLE_ADS_SYNC_DAYS },
+    );
     // 10 sign-ins / account checks a minute per person is plenty and keeps Google's limits safe
     const connectLimit = RateLimiter.create({ windowMs: 60_000, limit: 10 });
     this.router = new GoogleAdsRoutes(new GoogleAdsController(hotel, connect), deps.auth, connectLimit).router;
@@ -179,6 +196,11 @@ export class GoogleAdsModule implements AppModule {
     if (s.data instanceof AdsDataRepository) {
       // gian's collections may hold rows that block an index: never stop the server for that
       await s.data.ensureIndexes().catch((err) => this.deps.logger.warn({ err }, "google ads: data indexes not built"));
+    }
+    if (s.insights instanceof InsightsRepository) {
+      await s.insights
+        .ensureIndexes()
+        .catch((err) => this.deps.logger.warn({ err }, "google ads: insights indexes not built"));
     }
     const { config, schedule } = this.deps;
     if (schedule && config.GOOGLE_ADS_SYNC_ENABLED && this.staff.configured) this.worker.start();

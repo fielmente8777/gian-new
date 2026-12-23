@@ -4,6 +4,8 @@ import type { ListQuery } from "../types/ads-data.types.js";
 import type { Actor, BreakdownLevel, SummaryLevel, SyncRun } from "../types/google-ads.types.js";
 import type { ConnectService } from "./connect.service.js";
 import type { GoogleAccess } from "./google-access.js";
+import type { InsightsService } from "./insights.service.js";
+import type { InsightLevel, InsightView } from "../types/insights.types.js";
 import type { LinkService } from "./link.service.js";
 import type { ManageService, NewSearchCampaign } from "./manage.service.js";
 import type { ReportsService } from "./reports.service.js";
@@ -14,6 +16,8 @@ export type PropertiesOf = (ndid: string) => Promise<string[]>;
 
 /** "Sync" with no account syncs every linked account, up to this many */
 const MAX_SYNC_ALL = 10;
+/** opening the page syncs an account whose newest data is older than this */
+const FRESH_MS = 6 * 3_600_000;
 
 /**
  * The hotel dashboard's Google Ads: everything is scoped to the signed-in client (ndid from the
@@ -29,6 +33,9 @@ export class HotelGoogleAdsService {
     private readonly queue: SyncQueueService,
     private readonly manage: ManageService,
     private readonly properties: PropertiesOf,
+    private readonly insightsService?: InsightsService,
+    /** days the page-open sync fetches: a few normally, the full window the first time */
+    private readonly openDays: { normal: number; first: number } = { normal: 3, first: 90 },
   ) {}
 
   async status(auth: AuthContext) {
@@ -144,6 +151,20 @@ export class HotelGoogleAdsService {
     return this.reports.breakdown((await this.reports.scope(auth.ndid)).scope, level, parentId, start, end);
   }
 
+  /** keywords, search terms, places, age, gender, hours, networks, conversion actions, overview */
+  async insights(
+    auth: AuthContext,
+    view: InsightView,
+    level: InsightLevel,
+    entityId: string,
+    start: string,
+    end: string,
+  ) {
+    if (!this.insightsService) throw new GoogleAdsInvalidChangeError("These reports are not available.");
+    const { scope } = await this.reports.scope(auth.ndid);
+    return this.insightsService.read(scope, view, level, entityId, start, end);
+  }
+
   // --- syncing
 
   /** Queues a sync of one account, or of every linked account; answers at once with the runs. */
@@ -164,6 +185,39 @@ export class HotelGoogleAdsService {
       runs.push((await this.queue.manual(link, actor, { days: input.days })).run);
     }
     return { runs };
+  }
+
+  /**
+   * Called when the hotel opens its Google Ads page: queues a short sync of each linked account
+   * whose data is older than 6 hours (at most one per account per 6-hour block, see
+   * SyncQueueService.onOpen). An account whose extra reports were never fetched gets the full
+   * window once. Answers the runs to follow (also ones already queued or running).
+   */
+  async syncOnOpen(auth: AuthContext): Promise<{ runs: SyncRun[]; fresh: string[] }> {
+    const runs: SyncRun[] = [];
+    const fresh: string[] = [];
+    const now = Date.now();
+    for (const link of (await this.links.list({ ndid: auth.ndid })).slice(0, MAX_SYNC_ALL)) {
+      const state = link.lastSync?.status;
+      if ((state === "queued" || state === "running") && link.lastSync?.runId) {
+        const current = await this.queue.status(link.lastSync.runId, [link.customerId]).catch(() => null);
+        if (current) runs.push(current);
+        continue;
+      }
+      const synced = link.lastSyncedAt ? new Date(link.lastSyncedAt).getTime() : 0;
+      // the extra reports were fetched by the last run (it counted them), or are saved already
+      const hasReports =
+        !this.insightsService ||
+        typeof link.lastSync?.counts?.insightRows === "number" ||
+        (await this.insightsService.hasReports({ ndid: auth.ndid, accountIds: [link.customerId] }));
+      if (hasReports && now - synced < FRESH_MS) {
+        fresh.push(link.customerId);
+        continue;
+      }
+      const { run } = await this.queue.onOpen(link, hasReports ? this.openDays.normal : this.openDays.first);
+      runs.push(run);
+    }
+    return { runs, fresh };
   }
 
   async run(auth: AuthContext, runId: string) {

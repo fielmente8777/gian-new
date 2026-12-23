@@ -12,6 +12,7 @@ import type {
   AdsDataStore,
   BreakdownRow,
   CampaignData,
+  CampaignFacts,
   KeywordData,
   ListQuery,
   MetricRow,
@@ -31,6 +32,8 @@ const COLLECTIONS = {
   daily: "googleadsmetricsdailies",
   /** campaign-level daily rows gian's monthly dashboard report reads */
   report: "googleadsmetrics",
+  /** gian-new's extra reports (InsightsRepository) */
+  insights: "google_ads_insights",
 } as const;
 
 const WRITE_BATCH = 1_000;
@@ -223,7 +226,7 @@ export class AdsDataRepository implements AdsDataStore {
   async removeAccount(ndid: string, customerId: string): Promise<Record<string, number>> {
     const filter = { ndid, accountId: customerId };
     const counts: Record<string, number> = {};
-    for (const name of ["campaigns", "adGroups", "ads", "keywords", "daily", "report"] as const) {
+    for (const name of ["campaigns", "adGroups", "ads", "keywords", "daily", "report", "insights"] as const) {
       counts[name] = (await this.col(name).deleteMany(filter)).deletedCount;
     }
     counts.accounts = (await this.col("accounts").deleteMany({ ndid, clientCustomerId: customerId })).deletedCount;
@@ -303,7 +306,7 @@ export class AdsDataRepository implements AdsDataStore {
     scope: ReadScope,
     accountId: string,
     query: ListQuery,
-  ): Promise<Page<CampaignData & { accountId: string }>> {
+  ): Promise<Page<CampaignData & { accountId: string } & CampaignFacts>> {
     if (!scope.accountIds.includes(accountId)) return AdsDataRepository.empty(query);
     return this.list("campaigns", { ndid: scope.ndid, accountId }, query, ["name"], (d) => ({
       accountId: String(d.accountId),
@@ -313,6 +316,13 @@ export class AdsDataRepository implements AdsDataStore {
       channelType: (d.channelType as string) ?? null,
       biddingStrategy: (d.biddingStrategy as string) ?? null,
       budget: typeof d.budget === "number" ? d.budget : null,
+      // from the campaign details query (InsightsSync); missing until a sync after 2026-12-23
+      servingStatus: (d.servingStatus as string) ?? null,
+      primaryStatus: (d.primaryStatus as string) ?? null,
+      primaryStatusReasons: Array.isArray(d.primaryStatusReasons) ? (d.primaryStatusReasons as string[]) : [],
+      optimizationScore: typeof d.optimizationScore === "number" ? d.optimizationScore : null,
+      startDate: (d.startDate as string) ?? null,
+      endDate: (d.endDate as string) ?? null,
     }));
   }
 

@@ -61,6 +61,35 @@ export class SyncQueueService {
     return created;
   }
 
+  /**
+   * The sync started when the hotel opens its Google Ads page: at most one per account per
+   * 6-hour block of the India day (unique `dailyKey`), so opening the page again, two tabs or two
+   * servers never queue twice. Not counted against the manual syncs of the day.
+   */
+  async onOpen(link: AccountLink, days: number): Promise<{ run: SyncRun; created: boolean }> {
+    const today = this.today();
+    const block = Math.floor(new Date(this.now().getTime() + IST_OFFSET_MS).getUTCHours() / 6);
+    const queued = await this.runs.enqueue({
+      customerId: link.customerId,
+      ndid: link.ndid,
+      trigger: "open",
+      requestedBy: { type: "system", id: null, email: null },
+      start: this.daysAgo(Math.min(Math.max(days, 1), 365) - 1),
+      end: today,
+      campaignId: null,
+      dailyKey: `${today}@open${block}`,
+    });
+    if (queued.created) {
+      await this.links.setSync(
+        link.customerId,
+        { status: "queued", at: this.now(), runId: queued.run.id, error: null, counts: null },
+        false,
+      );
+      this.kick();
+    }
+    return queued;
+  }
+
   async status(runId: string, customerIds: string[] | null): Promise<SyncRun> {
     const run = await this.runs.findById(runId);
     // a run of an account the caller can't see looks the same as no run

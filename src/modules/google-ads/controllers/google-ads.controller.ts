@@ -6,6 +6,7 @@ import type {
   BreakdownQuery,
   CreateCampaignBody,
   HotelLinkBody,
+  InsightsQuery,
   ListQueryValue,
   SetBudgetBody,
   SetStatusBody,
@@ -107,11 +108,31 @@ export class GoogleAdsController extends BaseController {
     this.ok(res, await this.hotel.breakdown(AuthContext.of(req), q.level, q.parentId, q.startDate, q.endDate));
   }
 
+  async insights(req: Request, res: Response): Promise<void> {
+    const q = req.validated?.query as InsightsQuery;
+    this.ok(
+      res,
+      await this.hotel.insights(
+        AuthContext.of(req),
+        q.view,
+        q.level,
+        this.params(req).entityId!,
+        q.startDate,
+        q.endDate,
+      ),
+    );
+  }
+
   // --- syncing
 
   async sync(req: Request, res: Response): Promise<void> {
     const body = req.body as SyncBody;
     const result = await this.hotel.sync(AuthContext.of(req), body);
+    res.status(202).json({ success: true, data: result });
+  }
+
+  async syncOnOpen(req: Request, res: Response): Promise<void> {
+    const result = await this.hotel.syncOnOpen(AuthContext.of(req));
     res.status(202).json({ success: true, data: result });
   }
 
