@@ -149,6 +149,13 @@ describe("google ads insights: reading Google's rows", () => {
     }
     assert.equal(InsightsGaql.placeId("geoTargetConstants/1007768"), "1007768");
   });
+
+  it("the places query selects campaign.status, which it is filtered on (Google refuses it otherwise)", () => {
+    for (const q of InsightsGaql.queries("location", "2026-12-01", "2026-12-02", null)) {
+      assert.match(q, /^SELECT [^]*campaign\.status[^]* FROM user_location_view/);
+      assert.match(q, /campaign\.status != 'REMOVED'/);
+    }
+  });
 });
 
 describe("google ads insights: syncing", () => {

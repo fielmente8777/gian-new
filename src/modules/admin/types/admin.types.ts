@@ -49,6 +49,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "team.saved_by_script",
   "client.updated",
   "client.account_opened",
+  // what a staff member did inside the client's dashboard after opening it (details.event, .summary)
+  "client.dashboard_action",
   "client.deleted",
   "client.archive_purged",
   "client.trashed",

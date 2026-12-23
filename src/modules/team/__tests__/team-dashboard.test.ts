@@ -108,3 +108,40 @@ describe("TeamDashboardService (the hotel dashboard's Add several)", () => {
     });
   });
 });
+
+describe("TeamDashboardService.report (what the dashboard says its user did)", () => {
+  const staffCtx = (ownerId: string) =>
+    new AuthContext({
+      userId: ownerId,
+      ndid: NDID,
+      email: "owner@hotel.com",
+      role: "superadmin",
+      isAdmin: true,
+      perms: [],
+      props: [],
+      isStaff: false,
+      actor: { sub: "admin-7", email: "sachin@eazotel.test" },
+      source: "legacy",
+      sessionId: null,
+    } as never);
+  const event = { action: "dashboard.action" as const, hid: "11111111", summary: "Opened lead Riya", details: { endpoint: "openLead" } };
+
+  it("the hotel's own user goes to the hotel log", async () => {
+    const { service, ctx, owner, activity } = setup();
+    assert.equal(await service.report(ctx(owner.id, true, []), [event]), 1);
+    assert.equal(activity.rows.length, 1);
+    assert.equal(activity.rows[0]!.actor.kind, "member");
+  });
+
+  it("a staff member inside the account goes to the audit sink under their own name, not the owner's", async () => {
+    const { users, owner, activity } = setup();
+    const sent: { staff: unknown; account: unknown; count: number }[] = [];
+    const members = new TeamMembersService(users, null as never, null as never, activity);
+    const service = new TeamDashboardService(members, users, async () => null, activity, () => new Date(), undefined, async (staff, account, lines) => {
+      sent.push({ staff, account, count: lines.length });
+    });
+    assert.equal(await service.report(staffCtx(owner.id), [event, event]), 2);
+    assert.deepEqual(sent, [{ staff: { id: "admin-7", email: "sachin@eazotel.test" }, account: { ndid: NDID, email: "owner@hotel.com" }, count: 2 }]);
+    assert.equal(activity.rows.length, 0);
+  });
+});

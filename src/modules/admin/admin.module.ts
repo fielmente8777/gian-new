@@ -117,6 +117,8 @@ import { AdminAuditDetailService } from "./services/admin-audit-detail.service.j
 import { AdminClientDeletionsService } from "./services/admin-client-deletions.service.js";
 import { AdminSubscriptionHistoryService } from "./services/admin-subscription-history.service.js";
 import { AdminAuditService } from "./services/admin-audit.service.js";
+import { AdminDashboardActivityService } from "./services/admin-dashboard-activity.service.js";
+import type { StaffActivitySink } from "../team/index.js";
 import { AdminAuthService } from "./services/admin-auth.service.js";
 import { AdminBillingService } from "./services/admin-billing.service.js";
 import { AdminClientContactsService } from "./services/admin-client-contacts.service.js";
@@ -234,6 +236,8 @@ export class AdminModule implements AppModule {
   readonly name = "admin";
   readonly router: Router;
   readonly authenticate: AdminAuthenticateMiddleware;
+  /** what staff do inside a client's dashboard (team module reports it): written to the audit log */
+  readonly dashboardActivity: StaffActivitySink;
 
   private readonly stores: {
     admins: AdminUserStore;
@@ -306,6 +310,8 @@ export class AdminModule implements AppModule {
     this.authenticate = new AdminAuthenticateMiddleware(tokens, this.stores.admins);
 
     const audit = new AdminAuditService(this.stores.auditLog, logger);
+    const dashboardActivity = new AdminDashboardActivityService(audit, profiles);
+    this.dashboardActivity = (staff, account, lines) => dashboardActivity.record(staff, account, lines);
     const whatsappWallet = new AdminWhatsappWalletService(this.stores.whatsappWallet, profiles, audit);
     const invites = new AdminInviteMailer(mailer, config.ADMIN_CONSOLE_URL, logger);
     const zohoBooks = new AdminZohoBooksService(billing, profiles, audit);

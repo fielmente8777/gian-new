@@ -11,7 +11,7 @@ import { TeamController } from "./controllers/team.controller.js";
 import { ActivityLogRepository } from "./repositories/activity-log.repository.js";
 import { WelcomeEmailRepository } from "./repositories/welcome-email.repository.js";
 import { TeamRoutes } from "./routes/team.routes.js";
-import { TeamDashboardService, type HotelLookup } from "./services/team-dashboard.service.js";
+import { TeamDashboardService, type HotelLookup, type StaffActivitySink } from "./services/team-dashboard.service.js";
 import { TeamMembersService } from "./services/team-members.service.js";
 import { WelcomeEmailMessage } from "./services/welcome-email.mailer.js";
 import { WelcomeEmailQueue } from "./services/welcome-email.queue.js";
@@ -33,6 +33,8 @@ export interface TeamModuleDeps {
   endSessions?: (userId: string) => Promise<void>;
   /** how many users the client's plan pays for (billing module); left out = no limit */
   seats?: SeatAllowanceLookup;
+  /** what Eazotel staff do inside a client's dashboard (admin audit log); left out = hotel log */
+  staffActivity?: StaffActivitySink;
   /** Tests replace the Mongo stores, the clock and the pause between emails. */
   overrides?: {
     welcomeEmails?: WelcomeEmailStore;
@@ -70,7 +72,7 @@ export class TeamModule implements AppModule {
     });
     const members = new TeamMembersService(users, this.welcomeQueue, welcomeStore, this.activity, now, deps.endSessions);
     const seats = new TeamSeatsService(users, deps.seats ?? null);
-    const dashboard = new TeamDashboardService(members, users, deps.hotels, this.activity, now, seats);
+    const dashboard = new TeamDashboardService(members, users, deps.hotels, this.activity, now, seats, deps.staffActivity ?? null);
 
     const activity = this.activity;
     this.port = {

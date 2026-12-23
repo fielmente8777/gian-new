@@ -9,6 +9,7 @@ export {
   type TeamMemberKind,
 } from "./constants/team-access.js";
 export { MAX_ROWS_PER_ADD } from "./services/team-members.service.js";
+export type { StaffActivitySink } from "./services/team-dashboard.service.js";
 export type {
   ActivityActor,
   ActivityEntry,

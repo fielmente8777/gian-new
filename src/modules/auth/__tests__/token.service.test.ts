@@ -88,7 +88,7 @@ describe("LegacyTokenService (nexon HS256 tokens)", () => {
     const payload = decodeJwt(token);
     assert.deepEqual(Object.keys(payload).sort(), ["Email", "exp"]);
     assert.ok(Math.abs(Number(payload.exp) - (Date.now() / 1000 + 15 * 86_400)) < 5);
-    assert.deepEqual(await legacy.verify(token), { email: "owner@hotel.test" });
+    assert.deepEqual(await legacy.verify(token), { email: "owner@hotel.test", act: null });
   });
 
   it("accepts a token nexon itself made (float exp, like Python's timestamp())", async () => {
@@ -97,7 +97,7 @@ describe("LegacyTokenService (nexon HS256 tokens)", () => {
       JSON.stringify({ Email: "old@hotel.test", exp: Date.now() / 1000 + 3600.123456 }),
     ).toString("base64url");
     const sig = createHmac("sha256", LEGACY_SECRET).update(`${header}.${body}`).digest("base64url");
-    assert.deepEqual(await legacy.verify(`${header}.${body}.${sig}`), { email: "old@hotel.test" });
+    assert.deepEqual(await legacy.verify(`${header}.${body}.${sig}`), { email: "old@hotel.test", act: null });
   });
 
   it("rejects guest ({ Number }) and admin ({ emailId }) tokens", async () => {

@@ -96,6 +96,17 @@ export interface DashboardActivityEvent {
   at?: Date | null;
 }
 
+/**
+ * Where an Eazotel staff member's own actions inside a client's dashboard go (after "Open
+ * dashboard"): the admin audit log, so the console's Activity page shows what they did there
+ * and the hotel's own log stays the hotel team's (owner's decision 2026-11-30).
+ */
+export type StaffActivitySink = (
+  staff: { id: string; email: string },
+  account: { ndid: string; email: string },
+  lines: NewActivityEntry[],
+) => Promise<void>;
+
 /** The client's name and properties, from the profiles module (the welcome email names them). */
 export type HotelLookup = (ndid: string) => Promise<{ hotelName: string | null; properties: ClientProperty[] } | null>;
 
@@ -116,6 +127,8 @@ export class TeamDashboardService {
     private readonly now: () => Date = () => new Date(),
     /** counts the team against the plan; without one nothing is limited (tests) */
     private readonly seatCounter: TeamSeatsService = new TeamSeatsService(users, null),
+    /** staff actions inside the account; without one they stay in the hotel log (tests) */
+    private readonly staffActivity: StaffActivitySink | null = null,
   ) {}
 
   /** Admins and users with "Team management" (usermanagement) on any property. */
@@ -196,7 +209,10 @@ export class TeamDashboardService {
   }
 
 
-  /** At most 20 events per call (the dashboard sends them in small batches). */
+  /**
+   * At most 20 events per call (the dashboard sends them in small batches). A staff member
+   * working inside the account (switch-in token names them) goes to the audit log instead.
+   */
   async report(ctx: AuthContext, events: DashboardActivityEvent[], ip?: string): Promise<number> {
     const actor = await this.actor(ctx);
     const now = this.now();
@@ -212,6 +228,10 @@ export class TeamDashboardService {
       ip: ip ?? null,
       at: e.at && e.at.getTime() > dayAgo && e.at.getTime() <= now.getTime() + 60_000 ? e.at : now,
     }));
+    if (ctx.actor && this.staffActivity) {
+      await this.staffActivity({ id: ctx.actor.sub, email: ctx.actor.email }, { ndid: ctx.ndid, email: ctx.email }, lines);
+      return lines.length;
+    }
     await this.activity.create(lines, now);
     return lines.length;
   }
