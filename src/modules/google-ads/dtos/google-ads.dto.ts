@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { BaseDto } from "../../../shared/http/base-dto.js";
+import { INSIGHT_VIEWS } from "../types/insights.types.js";
 
 /** Google Ads ids are digits; customer ids may be typed with dashes (123-456-7890). */
 export const customerId = z
@@ -68,6 +69,16 @@ export class BreakdownQueryDto extends BaseDto {
   });
 }
 export type BreakdownQuery = z.infer<typeof BreakdownQueryDto.schema>;
+
+export class InsightsQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    view: z.enum(INSIGHT_VIEWS),
+    level: z.enum(["account", "campaign", "adgroup"]),
+    startDate: day,
+    endDate: day,
+  });
+}
+export type InsightsQuery = z.infer<typeof InsightsQueryDto.schema>;
 
 export class ConnectStartDto extends BaseDto {
   static override readonly schema = z.object({

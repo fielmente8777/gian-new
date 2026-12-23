@@ -13,6 +13,16 @@ export interface CampaignData {
   budget: number | null;
 }
 
+/** campaign facts from the details query (InsightsSync), on the read side only */
+export interface CampaignFacts {
+  servingStatus: string | null;
+  primaryStatus: string | null;
+  primaryStatusReasons: string[];
+  optimizationScore: number | null;
+  startDate: string | null;
+  endDate: string | null;
+}
+
 export interface AdGroupData {
   campaignId: string;
   adGroupId: string;
@@ -153,7 +163,11 @@ export interface AdsDataStore {
   saveNewCampaign(ndid: string, customerId: string, campaign: CampaignData): Promise<void>;
 
   // --- read by the screens (always inside a scope) ---
-  campaigns(scope: ReadScope, accountId: string, query: ListQuery): Promise<Page<CampaignData & { accountId: string }>>;
+  campaigns(
+    scope: ReadScope,
+    accountId: string,
+    query: ListQuery,
+  ): Promise<Page<CampaignData & { accountId: string } & Partial<CampaignFacts>>>;
   adGroups(scope: ReadScope, campaignId: string, query: ListQuery): Promise<Page<AdGroupData & { accountId: string }>>;
   ads(scope: ReadScope, adGroupId: string, query: ListQuery): Promise<Page<AdData & { accountId: string }>>;
   /** the stored rows these ids belong to (to check a change targets this account) */

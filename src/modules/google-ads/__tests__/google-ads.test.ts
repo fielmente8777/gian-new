@@ -484,6 +484,28 @@ describe("google ads: syncing", () => {
   });
 });
 
+describe("google ads: sync when the page is opened", () => {
+  it("one per account per 6-hour block, not counted as manual, and the link shows it queued", async () => {
+    const t = build();
+    await connectAgency(t);
+    const { link } = await t.linkService.linkByStaff("5579949329", { ndid: "spa", hid: "1" }, staff);
+    t.runs.rows[0]!.status = "done";
+    let clock = new Date("2026-12-23T03:00:00Z"); // 08:30 in India: block 1
+    const queue = new SyncQueueService(t.runs, t.links, { syncDays: 90, dailySyncDays: 3, manualPerDay: 2 }, () => {}, () => clock);
+    const first = await queue.onOpen(link, 3);
+    assert.equal(first.created, true);
+    assert.equal(first.run.trigger, "open");
+    assert.equal(first.run.start, "2026-12-21");
+    first.run.status = "done";
+    t.runs.rows.find((r) => r.id === first.run.id)!.status = "done";
+    assert.equal((await queue.onOpen(link, 3)).created, false, "same block: the same run");
+    clock = new Date("2026-12-23T09:00:00Z"); // 14:30 in India: block 2
+    assert.equal((await queue.onOpen(link, 3)).created, true);
+    assert.equal(t.links.rows[0]?.lastSync?.status, "queued");
+    assert.equal(await t.runs.countManualSince("5579949329", new Date(0)), 0);
+  });
+});
+
 describe("staff performance: previous period", () => {
   it("is the same number of days just before the range", () => {
     assert.deepEqual(StaffSvcForRange.previousRange("2026-11-05", "2026-12-04"), { start: "2026-10-06", end: "2026-11-04" });

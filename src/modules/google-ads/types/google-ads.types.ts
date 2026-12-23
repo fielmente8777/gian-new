@@ -166,11 +166,14 @@ export interface SyncCounts {
   ads: number;
   keywords: number;
   metricRows: number;
+  /** rows of the extra reports (keywords, search terms, places …) */
+  insightRows?: number;
   /** parts that failed without stopping the run, e.g. ad-level numbers of a Performance Max campaign */
   warnings: string[];
 }
 
-export type SyncTrigger = "manual" | "link" | "daily";
+/** open: started when the hotel opened its Google Ads page with data older than 6 hours */
+export type SyncTrigger = "manual" | "link" | "daily" | "open";
 
 export interface SyncRun {
   id: string;

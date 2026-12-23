@@ -15,6 +15,7 @@ import {
   CustomerParamsDto,
   EntityParamsDto,
   HotelLinkDto,
+  InsightsQueryDto,
   ListQueryDto,
   listSchema,
   LocationsQueryDto,
@@ -215,6 +216,24 @@ export class GoogleAdsRoutes extends BaseRoutes {
       c.breakdown,
     );
 
+    this.get(
+      "/metrics/insights/:entityId",
+      {
+        summary: "Google Ads' other reports for an account, campaign or ad group",
+        description:
+          "view: keyword, searchTerm, location, age, gender, hour, network, conversionAction, overview " +
+          "(all conversions, view-through, interactions, top of page rates, Search impression share). " +
+          "Tables: rows (most spend first, up to 300) and truncated. hour: hours[24] and days[7] (1 Monday). " +
+          "synced false: never fetched yet (sync once). available false: Google gives this view per campaign " +
+          "only (hour, network, location, conversionAction, overview): ask for the campaign.",
+        params: EntityParamsDto,
+        query: InsightsQueryDto,
+        response: { schema: objectSchema },
+      },
+      signedIn,
+      c.insights,
+    );
+
     // ------------------------------------------------------------ syncing (background)
     this.post(
       "/sync",
@@ -228,6 +247,19 @@ export class GoogleAdsRoutes extends BaseRoutes {
       },
       signedIn,
       c.sync,
+    );
+    this.post(
+      "/sync/on-open",
+      {
+        summary: "The page was opened: sync accounts whose data is older than 6 hours (answers 202 at once)",
+        description:
+          "At most one sync per account per 6-hour block (India time), not counted against manual syncs. " +
+          "3 days normally; 90 days for an account whose extra reports were never fetched. " +
+          "runs: the runs to follow (also ones already running); fresh: accounts that needed nothing.",
+        response: { schema: objectSchema, description: "answered with HTTP 202: { runs, fresh }" },
+      },
+      signedIn,
+      c.syncOnOpen,
     );
     this.get(
       "/sync/runs/:runId",
