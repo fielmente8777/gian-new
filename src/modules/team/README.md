@@ -83,6 +83,7 @@ The hotel dashboard calls these with its own token (`/api/v1/team`):
   (any other change that was saved; `details.endpoint` names it). The account, the user and the
   IP come from the token and the request. Staff who opened the account from the console are
   recorded as `actor.kind = "staff"`.
+  A staff member inside the account (switch-in token with `act`) is sent to the admin audit log instead (`staffActivity` dep, `client.dashboard_action`).
 - `GET /team/activity`: the account's log. Admins and users with `usermanagement` only.
 - `GET /team/members`: the team page. It gives:
   - Everyone on the account. View-only logins are left out (they have their own screen), and password hashes are never sent.

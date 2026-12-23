@@ -119,6 +119,8 @@ What "off" does, who obeys it and the known gaps are in `../client-services/READ
 
 `POST /admin/clients/:ndid/open-account` signs staff in to the hotel dashboard as that hotel, for one hour (`AUTH_IMPERSONATION_TTL`, no refresh). It needs `clients.open_account`, and the client must be within the person's properties. It refuses a client with no account (`CLIENT_ACCOUNT_NOT_FOUND`) or a turned-off one (`CLIENT_ACCOUNT_INACTIVE`), and logs `client.account_opened`.
 
+The token names the staff member (`act: { sub: admin id, email }`; nexon and gian ignore it). So whatever they then do inside the dashboard (every saved change, opened lead or chat, and each page they open) that the dashboard reports to `POST /team/activity` is written here as `client.dashboard_action` under their own name (`details.event`, `.summary`, `.endpoint`, `.hid`), not into the hotel's own log as the owner (`AdminDashboardActivityService`, added 2026-12-23). Gian-new's own `ownContext` rule also applies: a switched-in staff member cannot change the owner's password or sessions.
+
 The token is nexon-style, because the hotel dashboard still calls nexon and gian (see the auth README). The admin console opens `<hotel dashboard>/staff-access#token=…&ndid=…&hid=…` in a new tab. The hotel dashboard stores the token and clears the address bar.
 
 This replaced switching by email domain. `/api/v1/auth/switch-account` is gone, and the old `/admin/switch-account` path always answers 403. nexon's own `/admin/switch-account` still signs a token for anyone until nginx sends that path here.

@@ -195,7 +195,7 @@ describe("auth over HTTP", () => {
       assert.deepEqual(Object.keys(ok).sort(), ["Message", "Status", "Token"]);
       assert.equal(ok.Status, true);
       assert.equal(ok.Message, "Login Successfully");
-      assert.deepEqual(await app.legacy.verify(ok.Token), { email: "Owner@Hotel.test" });
+      assert.deepEqual(await app.legacy.verify(ok.Token), { email: "Owner@Hotel.test", act: null });
 
       const bad = await app.post("/eazotel/ceateuser", { emailId: "owner@hotel.test", accesskey: "wrong" });
       assert.equal(bad.status, 200);

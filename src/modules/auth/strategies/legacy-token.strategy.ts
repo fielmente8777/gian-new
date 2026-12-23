@@ -10,7 +10,8 @@ import type { TokenStrategy } from "./token.strategy.js";
  * holds an email, so the user is loaded on every request (what gian's authMiddleware does).
  *
  * Never staff: an old token cannot say how the person logged in, and nexon's login needs only a
- * password. Staff sign in again (Google or an emailed code) to open client accounts.
+ * password. Staff sign in again (Google or an emailed code) to open client accounts; the token
+ * they get then names them (`act`), so the request is the account's but the actor is staff.
  */
 export class LegacyTokenStrategy implements TokenStrategy {
   readonly algorithm = "HS256";
@@ -21,10 +22,10 @@ export class LegacyTokenStrategy implements TokenStrategy {
   ) {}
 
   async authenticate(token: string): Promise<AuthContext> {
-    const { email } = await this.legacyTokens.verify(token);
+    const { email, act } = await this.legacyTokens.verify(token);
     const user = await this.users.findByEmail(email);
     if (!user) throw new InvalidTokenError();
     if (!user.isActive) throw new AccountInactiveError();
-    return AuthContext.fromUser(user, "legacy", null);
+    return AuthContext.fromUser(user, "legacy", null, { actor: act });
   }
 }

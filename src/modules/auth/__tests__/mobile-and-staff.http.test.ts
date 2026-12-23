@@ -122,4 +122,18 @@ describe("ClientAccountTokens (what the admin console's Open account uses)", () 
       app.close();
     }
   });
+
+  it("names the staff member (act), so the request is the account's but logged as theirs", async () => {
+    const app = await startApp();
+    try {
+      const owner = app.users.add({ email: "gm@sunrise-hotel.test" });
+      const { token } = await app.clientAccountTokens.issue(owner.email, { sub: "admin-1", email: "sachin@eazotel.test" });
+      assert.deepEqual(decodeJwt(token).act, { sub: "admin-1", email: "sachin@eazotel.test" });
+      const me = await readJson(app.get("/api/v1/auth/me", token));
+      assert.equal(me.data.email, owner.email);
+      assert.deepEqual(me.data.switchedBy, { email: "sachin@eazotel.test" });
+    } finally {
+      app.close();
+    }
+  });
 });

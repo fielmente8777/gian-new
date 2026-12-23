@@ -52,7 +52,8 @@ export interface OpenedAccount extends ClientAccountToken {
 }
 
 export interface ClientAccountIssuer {
-  issue(accountEmail: string): Promise<ClientAccountToken>;
+  /** `staff` goes into the token, so what they then do in the dashboard is logged as theirs. */
+  issue(accountEmail: string, staff: { sub: string; email: string }): Promise<ClientAccountToken>;
 }
 
 /** A client's switchable services, what actually runs, and the leads waiting for the hotel. */
@@ -227,7 +228,7 @@ export class AdminClientsService {
     if (!owner) throw new ClientAccountNotFoundError();
     if (!owner.isActive) throw new ClientAccountInactiveError();
 
-    const access = await this.accounts.issue(owner.email);
+    const access = await this.accounts.issue(owner.email, { sub: admin.id, email: admin.email });
     await this.audit.record({
       action: "client.account_opened",
       actorId: admin.id,

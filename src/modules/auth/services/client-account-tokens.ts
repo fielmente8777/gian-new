@@ -1,4 +1,5 @@
 import { ServiceUnavailableError } from "../../../shared/errors/http-errors.js";
+import type { Actor } from "../types/auth.types.js";
 import type { LegacyTokenService } from "./legacy-token.service.js";
 
 export interface ClientAccountToken {
@@ -12,9 +13,8 @@ export interface ClientAccountToken {
  * the person's assigned properties.
  *
  * It is a nexon-style token, because the hotel dashboard still calls nexon and gian, which
- * only understand those. It is short-lived (AUTH_IMPERSONATION_TTL) and has no refresh. Once
- * the dashboard runs on gian-new tokens, issue an access token with an `act` claim instead,
- * so every request names the staff member.
+ * only understand those. It is short-lived (AUTH_IMPERSONATION_TTL) and has no refresh. Its
+ * `act` claim names the staff member, so gian-new logs what they do inside the account as theirs.
  */
 export class ClientAccountTokens {
   constructor(
@@ -22,13 +22,13 @@ export class ClientAccountTokens {
     private readonly ttlSeconds: number,
   ) {}
 
-  async issue(accountEmail: string): Promise<ClientAccountToken> {
+  async issue(accountEmail: string, staff?: Actor): Promise<ClientAccountToken> {
     if (!this.legacyTokens.enabled) {
       throw new ServiceUnavailableError("Opening client accounts needs AUTH_LEGACY_JWT_SECRET on the server", {
         code: "CLIENT_ACCOUNT_UNAVAILABLE",
       });
     }
     const expiresAt = new Date(Date.now() + this.ttlSeconds * 1000);
-    return { token: await this.legacyTokens.sign(accountEmail, this.ttlSeconds), expiresAt };
+    return { token: await this.legacyTokens.sign(accountEmail, this.ttlSeconds, staff), expiresAt };
   }
 }

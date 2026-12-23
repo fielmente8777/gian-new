@@ -38,7 +38,7 @@ import { MediaModule } from "./modules/media/index.js";
 import { AppAssetsModule } from "./modules/app-assets/index.js";
 import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
-import { TeamModule } from "./modules/team/index.js";
+import { TeamModule, type StaffActivitySink } from "./modules/team/index.js";
 import { AccountsModule } from "./modules/accounts/index.js";
 import { LeadListModule, LeadsModule } from "./modules/leads/index.js";
 import { GuestRequestsModule } from "./modules/guest-requests/index.js";
@@ -154,6 +154,8 @@ export class Container {
     const appAssets = new AppAssetsModule({ config: config.aws, logger: this.logger });
     // the alert recipients come from the admin module, built further down; read only when an alert is due
     let superAdmins: () => Promise<string[]> = async () => [];
+    // set once the admin module exists; until then (and in a failed boot) staff lines are dropped
+    let staffActivity: StaffActivitySink = async () => undefined;
     const aiCredits = new AiCreditsModule({
       logger: this.logger,
       mailer,
@@ -332,6 +334,8 @@ export class Container {
       endSessions: auth.endAllSessions,
       // the dashboard may add only as many users as the plan pays for
       seats: (ndid) => billing.port.seats.forNdid(ndid),
+      // staff working inside a client's dashboard: to the admin audit log (admin is built below)
+      staffActivity: (staff, account, lines) => staffActivity(staff, account, lines),
     });
     const viewers = new ViewersModule({
       config: config.viewers,
@@ -442,6 +446,7 @@ export class Container {
       guestRequests: guestRequests.port,
     });
     superAdmins = () => admin.superAdminEmails();
+    staffActivity = admin.dashboardActivity;
 
     this.modules = [
       health,

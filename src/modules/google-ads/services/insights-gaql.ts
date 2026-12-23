@@ -38,11 +38,12 @@ export class InsightsGaql {
             `${BASE_METRICS} FROM search_term_view WHERE ${dates} AND metrics.impressions > 0 AND ${live}${campaign}`,
         ];
       case "location":
-        // the city people were in; if Google won't give cities here, the country only
+        // the city people were in; if Google won't give cities here, the country only. This view
+        // wants every field it is filtered on in the SELECT too (campaign.status), unlike the others.
         return [
-          "SELECT user_location_view.country_criterion_id, segments.geo_target_city, segments.date, campaign.id, " +
+          "SELECT user_location_view.country_criterion_id, segments.geo_target_city, segments.date, campaign.id, campaign.status, " +
             `${BASE_METRICS} FROM user_location_view WHERE ${dates} AND metrics.impressions > 0 AND ${live}${campaign}`,
-          "SELECT user_location_view.country_criterion_id, segments.date, campaign.id, " +
+          "SELECT user_location_view.country_criterion_id, segments.date, campaign.id, campaign.status, " +
             `${BASE_METRICS} FROM user_location_view WHERE ${dates} AND metrics.impressions > 0 AND ${live}${campaign}`,
         ];
       case "age":
