@@ -86,3 +86,8 @@ export interface HotelLinks {
 export interface HotelLinksPort {
   findByNdid(ndid: string): Promise<HotelLinks | null>;
 }
+
+/** Each property's logo (its website's footer logo), by hid. Properties without one are left out. */
+export interface HotelLogosPort {
+  findByNdid(ndid: string): Promise<Record<string, string>>;
+}

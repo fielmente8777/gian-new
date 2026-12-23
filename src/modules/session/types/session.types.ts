@@ -1,4 +1,4 @@
-import type { HotelLinksPort, ProfilesPort } from "../../profiles/index.js";
+import type { HotelLinksPort, HotelLogosPort, ProfilesPort } from "../../profiles/index.js";
 import type { SubscriptionsPort, SubscriptionState } from "../../subscriptions/index.js";
 import type { UsersPort } from "../../users/index.js";
 
@@ -7,6 +7,8 @@ export interface SessionSources {
   users: Pick<UsersPort, "findById">;
   profiles: Pick<ProfilesPort, "findByNdid">;
   links: HotelLinksPort;
+  /** optional: without it no property has a logo (older tests) */
+  logos?: HotelLogosPort;
   subscriptions: Pick<SubscriptionsPort, "findByNdid">;
 }
 
@@ -29,6 +31,8 @@ export interface SessionProperty {
   state: string | null;
   country: string | null;
   pinCode: string | null;
+  /** the property's logo (its website's footer logo), or null: the dashboard then shows the initial */
+  logoUrl: string | null;
   /** access-scope flags that are on for this person here, e.g. "bookingEngine" */
   perms: string[];
 }

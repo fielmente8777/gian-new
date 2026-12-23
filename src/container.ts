@@ -109,6 +109,7 @@ export class Container {
       users: users.port,
       profiles: profiles.port,
       links: profiles.links,
+      logos: profiles.logos,
       subscriptions: subscriptions.port,
     });
     // the dashboard's numbers: lead counts, call analytics
