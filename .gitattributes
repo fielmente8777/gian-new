@@ -5,3 +5,5 @@
 *.png binary
 *.jpg binary
 *.ico binary
+.githooks/* text eol=lf
+.husky/* text eol=lf

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Team rule: commit messages carry no AI tool attribution.
+# Removes "Co-authored-by" lines for AI tools and "Generated with ..." lines, whatever tool wrote them.
+msg="$1"
+[ -f "$msg" ] || exit 0
+tmp="$msg.clean"
+sed -E \
+  -e '/^[[:space:]]*co-authored-by:.*(claude|anthropic|copilot|cursor|openai|chatgpt|codex|gemini|aider|windsurf|devin|codeium)/Id' \
+  -e '/generated (with|by) .*(claude|copilot|cursor|chatgpt|codex|gemini|aider|windsurf|devin)/Id' \
+  -e '/^[[:space:]]*claude-session:/Id' \
+  "$msg" |
+awk '{ l[NR]=$0 } END { n=NR; while (n>0 && l[n] ~ /^[[:space:]]*$/) n--; for (i=1;i<=n;i++) print l[i] }' > "$tmp" && mv "$tmp" "$msg"
+exit 0
