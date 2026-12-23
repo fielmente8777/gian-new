@@ -20,6 +20,8 @@ export const ADMIN_ADVANCED_PERMISSIONS = [
   "subscriptions.manage",
   "credits.manage",
   "credits.pricing",
+  // add to or take from a client's WhatsApp balance (console, or the hotel dashboard while switched in)
+  "whatsapp.wallet",
   "clients.open_account",
   // revenue and payments
   "billing.view",
@@ -100,7 +102,7 @@ export const ADMIN_ROLE_INFO: Record<AdminRoleName, AdminRoleInfo> = {
     description: "Money: billing, Zoho Books, payments and webhooks, subscriptions and credits. Every client.",
     allPermissions: false,
     allClients: true,
-    preset: ["billing.view", "billing.manage", "subscriptions.manage", "credits.manage", "credits.pricing"],
+    preset: ["billing.view", "billing.manage", "subscriptions.manage", "credits.manage", "credits.pricing", "whatsapp.wallet"],
   },
   manager: {
     label: "Manager",
@@ -114,6 +116,7 @@ export const ADMIN_ROLE_INFO: Record<AdminRoleName, AdminRoleInfo> = {
       "clients.trash",
       "subscriptions.manage",
       "credits.manage",
+      "whatsapp.wallet",
       "billing.view",
       "meta_pages.manage",
       "google_ads.manage",
@@ -146,6 +149,7 @@ export const ADMIN_PERMISSION_TEXT: Record<AdminPermission, string> = {
   "subscriptions.manage": "Pause, renew, expire and change a client's plan and apps",
   "credits.manage": "Give and take AI credits",
   "credits.pricing": "Set AI credit packages and prices",
+  "whatsapp.wallet": "Add or take a client's WhatsApp balance",
   "clients.open_account": "Open a client's dashboard as them",
   "billing.view": "See revenue, payments, invoices and Zoho Books",
   "billing.manage": "Plans, prices, offers, GST, Zoho Books actions and where hotels pay",

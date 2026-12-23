@@ -18,6 +18,8 @@ const OTHER_CLIENT_ACTIONS: ReadonlySet<AdminAuditAction> = new Set<AdminAuditAc
   "credits.deducted",
   "credits.wallet_suspended",
   "credits.wallet_resumed",
+  "whatsapp.wallet_added",
+  "whatsapp.wallet_removed",
   "trade_directory.access_decided",
   "trade_directory.access_categories_changed",
   "trade_directory.outreach_cancelled",

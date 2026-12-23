@@ -139,6 +139,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "credits.wallet_suspended",
   "credits.wallet_resumed",
   "credits.bulk_granted",
+  "whatsapp.wallet_added",
+  "whatsapp.wallet_removed",
   "credits.pricing_changed",
   "credits.package_changed",
   "credits.settings_changed",

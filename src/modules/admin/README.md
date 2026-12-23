@@ -267,6 +267,27 @@ Dashboards the team makes for testing are kept out of the client and subscriptio
 
 Audit actions: `credits.granted`, `credits.deducted`, `credits.wallet_suspended`, `credits.wallet_resumed`, `credits.bulk_granted`, `credits.pricing_changed`, `credits.package_changed`, `credits.settings_changed`, `credits.openai_topup_added`, `credits.openai_topup_edited`. A replayed adjust (same key) is not logged twice. Price changes reach gian's AI requests within 30 s (gian's cache), shown as `appliesWithinSeconds`.
 
+## WhatsApp balance (2026-12-23)
+
+Staff add to or take from a client's WhatsApp balance instead of editing the database. The wallet
+is gian's (`hotelwhatsappaccounts.wallet`, rupees, one per WhatsApp number); gian takes from it for
+each billable message and stops sending when it can't pay.
+
+- Console: `GET /admin/whatsapp-wallet/accounts` (every number, lowest balance first),
+  `GET /admin/whatsapp-wallet/clients/:ndid` (numbers + history), `POST .../clients/:ndid/adjust`.
+- Hotel dashboard, while staff are switched into the client: `GET|POST
+  /admin/dashboard-switch/clients/:ndid/whatsapp-wallet[/adjust]`, called with the staff member's
+  own dashboard sign-in (like the account switcher), so the record names the person.
+- Permission `whatsapp.wallet` (advanced): tech and super admins always; preset for accounts and
+  managers. Seeing balances needs only `clients.view`. Assigned-only admins see and change only
+  their clients.
+- A change: `{ accountId, direction: add|remove, amount (₹, 2 decimals, ≤ 1,00,000), reason,
+  idempotencyKey }`. The key is claimed in `whatsapp_wallet_adjustments` (unique), then one
+  guarded pipeline update (rounded to paise, never below zero, fills in a missing wallet with
+  gian's defaults). The same key again answers with the first result. Activity log:
+  `whatsapp.wallet_added` / `whatsapp.wallet_removed` with the balance before and after.
+- History merges these changes with gian's paid online recharges (`whatsapppayments`), 30 lines.
+
 ## Products record and hotel search (2026-12-08)
 
 - **Products** (`GET /admin/client-products?kind=`, `PUT /admin/client-products/:ndid`): which

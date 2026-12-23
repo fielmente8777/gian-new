@@ -83,6 +83,11 @@ import { EmailCheckSettingsRepository } from "./repositories/email-check-setting
 import { AdminLoginChallengeRepository } from "./repositories/admin-login-challenge.repository.js";
 import { AdminUserRepository } from "./repositories/admin-user.repository.js";
 import { AdminAiCreditsRoutes } from "./routes/admin-ai-credits.routes.js";
+import { AdminDashboardWalletRoutes, AdminWhatsappWalletRoutes } from "./routes/admin-whatsapp-wallet.routes.js";
+import { AdminWhatsappWalletController } from "./controllers/admin-whatsapp-wallet.controller.js";
+import { AdminWhatsappWalletService } from "./services/admin-whatsapp-wallet.service.js";
+import { WhatsappWalletRepository } from "./repositories/whatsapp-wallet.repository.js";
+import type { WhatsappWalletStore } from "./types/whatsapp-wallet.types.js";
 import { AdminAuditRoutes } from "./routes/admin-audit.routes.js";
 import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.routes.js";
 import { AdminBillingRoutes } from "./routes/admin-billing.routes.js";
@@ -214,6 +219,8 @@ export interface AdminModuleDeps {
     refreshTokens?: RefreshTokenStore;
     google?: GoogleIdentityVerifier | null;
     clientProducts?: ClientProductsStore;
+    /** gian's WhatsApp wallets and the record of staff changes */
+    whatsappWallet?: WhatsappWalletStore;
     /** 0 in tests: re-read the test accounts and subscription states on every list */
     testAccountsCacheMs?: number;
   };
@@ -228,7 +235,13 @@ export class AdminModule implements AppModule {
   readonly router: Router;
   readonly authenticate: AdminAuthenticateMiddleware;
 
-  private readonly stores: { admins: AdminUserStore; challenges: OtpChallengeStore; auditLog: AdminAuditStore; clientProducts: ClientProductsStore };
+  private readonly stores: {
+    admins: AdminUserStore;
+    challenges: OtpChallengeStore;
+    auditLog: AdminAuditStore;
+    clientProducts: ClientProductsStore;
+    whatsappWallet: WhatsappWalletStore;
+  };
 
   constructor(deps: AdminModuleDeps) {
     const {
@@ -271,6 +284,7 @@ export class AdminModule implements AppModule {
       challenges: overrides.challenges ?? new AdminLoginChallengeRepository(),
       auditLog: overrides.auditLog ?? new AdminAuditLogRepository(),
       clientProducts: overrides.clientProducts ?? new ClientProductsRepository(),
+      whatsappWallet: overrides.whatsappWallet ?? new WhatsappWalletRepository(),
     };
     const google =
       overrides.google !== undefined
@@ -292,6 +306,7 @@ export class AdminModule implements AppModule {
     this.authenticate = new AdminAuthenticateMiddleware(tokens, this.stores.admins);
 
     const audit = new AdminAuditService(this.stores.auditLog, logger);
+    const whatsappWallet = new AdminWhatsappWalletService(this.stores.whatsappWallet, profiles, audit);
     const invites = new AdminInviteMailer(mailer, config.ADMIN_CONSOLE_URL, logger);
     const zohoBooks = new AdminZohoBooksService(billing, profiles, audit);
     const team = new AdminTeamService(this.stores.admins, audit, refreshTokens, invites);
@@ -464,6 +479,10 @@ export class AdminModule implements AppModule {
         new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids(), clientStates)),
         this.authenticate,
       ),
+      new AdminWhatsappWalletRoutes(new AdminWhatsappWalletController(whatsappWallet, "console"), this.authenticate),
+      ...(hotelAuth
+        ? [new AdminDashboardWalletRoutes(new AdminWhatsappWalletController(whatsappWallet, "dashboard"), hotelAuth, this.authenticate)]
+        : []),
       new AdminEmailChecksRoutes(
         new AdminEmailChecksController(new AdminEmailChecksService(new EmailCheckSettingsRepository(), profiles, audit)),
         this.authenticate,
@@ -498,10 +517,11 @@ export class AdminModule implements AppModule {
   }
 
   async init(): Promise<void> {
-    const { admins, challenges, auditLog, clientProducts } = this.stores;
+    const { admins, challenges, auditLog, clientProducts, whatsappWallet } = this.stores;
     if (admins instanceof AdminUserRepository) await admins.ensureIndexes();
     if (challenges instanceof AdminLoginChallengeRepository) await challenges.ensureIndexes();
     if (auditLog instanceof AdminAuditLogRepository) await auditLog.ensureIndexes();
     if (clientProducts instanceof ClientProductsRepository) await clientProducts.ensureIndexes();
+    if (whatsappWallet instanceof WhatsappWalletRepository) await whatsappWallet.ensureIndexes();
   }
 }
