@@ -4,6 +4,7 @@ export type {
   EditableProfileField,
   HotelLinks,
   HotelLinksPort,
+  HotelLogosPort,
   EditablePropertyField,
   ProfileChanges,
   ProfilePage,

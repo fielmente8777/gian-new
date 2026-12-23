@@ -27,16 +27,18 @@ export class SessionViewService {
   ) {}
 
   async load(auth: AuthContext): Promise<SessionView> {
-    const [user, profile, links, subscription] = await Promise.all([
+    const [user, profile, links, subscription, logos] = await Promise.all([
       this.sources.users.findById(auth.userId),
       this.sources.profiles.findByNdid(auth.ndid),
       this.sources.links.findByNdid(auth.ndid),
       this.sources.subscriptions.findByNdid(auth.ndid),
+      // a missing logo never stops the dashboard from opening
+      this.sources.logos?.findByNdid(auth.ndid).catch(() => ({})) ?? Promise.resolve({}),
     ]);
     // removed or switched off since the token was issued; a moved user must sign in again
     if (!user || !user.isActive || user.ndid !== auth.ndid) throw new UnauthorizedError();
 
-    const properties = SessionViewService.properties(user, profile);
+    const properties = SessionViewService.properties(user, profile, logos as Record<string, string>);
     const account: SessionAccount | null = profile
       ? {
           ndid: profile.ndid,
@@ -72,7 +74,7 @@ export class SessionViewService {
    * flags when assigned to it, else the account flags); a member only the assigned ones.
    * An assigned hid the profile no longer has is left out.
    */
-  private static properties(user: UserRecord, profile: ProfileRecord | null): SessionProperty[] {
+  private static properties(user: UserRecord, profile: ProfileRecord | null, logos: Record<string, string> = {}): SessionProperty[] {
     if (!profile) return [];
     const assigned = new Map(user.locations.map((l) => [l.hid, l.scopes]));
     return profile.properties
@@ -84,6 +86,7 @@ export class SessionViewService {
         state: p.state,
         country: p.country,
         pinCode: p.pinCode,
+        logoUrl: logos[p.hid] ?? null,
         perms: [...(assigned.get(p.hid) ?? user.scopes)],
       }));
   }

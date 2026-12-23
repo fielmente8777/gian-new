@@ -34,6 +34,7 @@ export const sessionViewSchema = z.object({
         state: text,
         country: text,
         pinCode: text,
+        logoUrl: text.meta({ description: "the property's logo (its website footer logo), null: show the initial" }),
         perms,
       }),
     )

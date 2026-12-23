@@ -156,6 +156,7 @@ describe("GET /api/v1/session", () => {
         state: null,
         country: null,
         pinCode: null,
+        logoUrl: null,
         perms: ["enquiriesManagement"],
       },
     ]);
