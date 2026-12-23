@@ -23,7 +23,8 @@
     "owners:backfill-phones": "tsx scripts/backfill-owner-phones.ts",
     "newsletter:migrate": "tsx scripts/migrate-newsletters.ts",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "prepare": "node -e \"try{require('child_process').execSync('git config core.hooksPath .githooks',{stdio:'ignore'})}catch(e){}\""
   },
   "dependencies": {
     "@langchain/core": "^1.5.3",
