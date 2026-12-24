@@ -49,10 +49,12 @@ export class HotelLogosRepository implements HotelLogosPort {
     return logos;
   }
 
-  /** an http(s) image link, or null ("None", blanks and other junk are not logos) */
+  /** an http(s) image link, or null ("None", blanks, the stock placeholders and other junk are not logos) */
   static url(value: unknown): string | null {
     if (typeof value !== "string") return null;
     const text = value.trim();
+    // the stock logo new websites start with is not the hotel's: show its initial instead
+    if (/pngtree|nicepng/i.test(text)) return null;
     return /^https?:\/\/\S+$/i.test(text) ? text : null;
   }
 }

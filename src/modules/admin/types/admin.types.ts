@@ -94,6 +94,8 @@ export const ADMIN_AUDIT_ACTIONS = [
   "client.campaign_sender_changed",
   "client.meta_sign_in_link",
   "client.business_category_changed",
+  "client.business_category_from_google",
+  "client.logo_from_website",
   "business_category.created",
   "business_category.updated",
   "meta_page.unlinked",

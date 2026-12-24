@@ -1,5 +1,6 @@
 import type { AuthContext } from "../../auth/index.js";
 import type { Logger } from "../../../shared/logger/logger.js";
+import type { HotelLogoPort } from "../../hotel-logo/index.js";
 import type { AccountsConfig } from "../config/accounts.config.js";
 import { AccountOwnerOnlyError } from "../errors/accounts.errors.js";
 import type { AccountResult, AccountStore, NewAccountInput, ProvisioningStepName } from "../types/accounts.types.js";
@@ -43,6 +44,8 @@ export class AccountProvisioningService {
     private readonly config: AccountsConfig,
     private readonly logger: Logger,
     private readonly now: () => Date = () => new Date(),
+    /** looks for the logo on the hotel's own website when the form sent none (after the reply) */
+    private readonly logos: HotelLogoPort | null = null,
   ) {}
 
   async create(ctx: AuthContext, input: NewAccountInput): Promise<AccountResult> {
@@ -77,6 +80,9 @@ export class AccountProvisioningService {
     const links = await this.store.links(ndid);
     const created = ran.some((step) => step !== "owner");
     if (created) this.logger.info({ ndid, hid: plan.hid, steps: ran }, "account set up");
+    // the hotel's website as Google lists it (the onboarding finder): its logo replaces the
+    // stock one. In the background, so sign-up never waits; a logo already set is never replaced.
+    if (ran.includes("website") && !input.logo && input.website) this.logos?.fillInBackground(ndid, plan.hid, input.website);
     return {
       ndid,
       hid: plan.hid,

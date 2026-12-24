@@ -40,6 +40,7 @@ import { MediaUrls } from "./integrations/aws/media-urls.js";
 import { SubscriptionRule, SubscriptionsModule } from "./modules/subscriptions/index.js";
 import { TeamModule, type StaffActivitySink } from "./modules/team/index.js";
 import { AccountsModule } from "./modules/accounts/index.js";
+import { HotelLogoModule } from "./modules/hotel-logo/index.js";
 import { LeadListModule, LeadsModule } from "./modules/leads/index.js";
 import { GuestRequestsModule } from "./modules/guest-requests/index.js";
 import { UsersModule } from "./modules/users/index.js";
@@ -317,7 +318,9 @@ export class Container {
         },
       },
     });
-    const accounts = new AccountsModule({ config: config.accounts, logger: this.logger, auth: auth.authenticate });
+    // a new account's logo, taken from the website on its Google listing
+    const hotelLogo = new HotelLogoModule({ config: config.aws, logger: this.logger });
+    const accounts = new AccountsModule({ config: config.accounts, logger: this.logger, auth: auth.authenticate, logos: hotelLogo.port });
     const leads = new LeadsModule({ config: config.leads, logger: this.logger, auth: auth.authenticate, mailer });
     const guestRequests = new GuestRequestsModule({ config: config.guestRequests, logger: this.logger, auth: auth.authenticate });
     const team = new TeamModule({
