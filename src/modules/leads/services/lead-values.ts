@@ -32,7 +32,8 @@ export class LeadValues {
   static phone(raw: string | null | undefined): string | null {
     if (!raw) return null;
     const digits = raw.replace(/\D/g, "");
-    if (digits.length === 10) return `+91${digits}`;
+    // "+65 8123 4567" is 10 digits with its country code: only a number without "+" is taken as Indian
+    if (digits.length === 10 && !raw.trim().startsWith("+")) return `+91${digits}`;
     if (digits.length === 12 && digits.startsWith("91")) return `+${digits}`;
     if (digits.length >= 8 && digits.length <= 15 && (raw.trim().startsWith("+") || digits.length >= 11)) return `+${digits}`;
     return null;
