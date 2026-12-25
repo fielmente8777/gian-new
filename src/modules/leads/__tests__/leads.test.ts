@@ -223,6 +223,8 @@ describe("lead values (nexon's rules)", () => {
     assert.equal(LeadValues.phone("98765 43210"), "+919876543210");
     assert.equal(LeadValues.phone("919876543210"), "+919876543210");
     assert.equal(LeadValues.phone("+44 20 7946 0958"), "+442079460958");
+    assert.equal(LeadValues.phone("+65 8123 4567"), "+6581234567"); // 10 digits with the country code
+    assert.equal(LeadValues.phone("+4741234567"), "+4741234567");
     assert.equal(LeadValues.phone("12345"), null);
     assert.equal(LeadValues.timestamp(NOW), "2026-12-16T10:00:00.000+00:00");
   });
