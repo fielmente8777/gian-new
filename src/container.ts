@@ -21,6 +21,7 @@ import { GianAiClient } from "./integrations/gian/gian-ai.client.js";
 import { MetaPagesModule } from "./modules/meta-pages/index.js";
 import { IntegrationsModule } from "./modules/integrations/index.js";
 import { BusinessCategoriesModule } from "./modules/business-categories/index.js";
+import { MetaGraphClient } from "./integrations/meta/meta-graph.client.js";
 import { MetaOAuthClient } from "./integrations/meta/meta-oauth.client.js";
 import { NewsletterModule } from "./modules/newsletter/index.js";
 import { RenewalRemindersModule } from "./modules/renewal-reminders/index.js";
@@ -83,7 +84,7 @@ export class Container {
       META_APP_ID && META_APP_SECRET
         ? new MetaOAuthClient({ appId: META_APP_ID, appSecret: META_APP_SECRET, version: META_GRAPH_VERSION })
         : null;
-    const metaPages = new MetaPagesModule({ unsubscriber: metaLogin });
+    const metaPages = new MetaPagesModule({ graph: new MetaGraphClient(META_APP_ID ?? null), unsubscriber: metaLogin });
     const mailer = MailerFactory.create(config.mail, config.app.APP_ENV, this.logger);
     const clientServices = new ClientServicesModule({
       config: config.clientServices,
