@@ -16,6 +16,8 @@ export interface MetaConnectSettings {
   /** the hotel dashboard's origin */
   dashboardUrl: string;
   stateSecret: string;
+  /** accounts asked for the permissions still in Meta's App Review; "*" = everyone */
+  reviewNdids?: readonly string[];
 }
 
 interface StateClaims {
@@ -55,7 +57,12 @@ export class MetaConnectService {
       .setIssuedAt()
       .setExpirationTime(link ? LINK_STATE_TTL : HOTEL_STATE_TTL)
       .sign(this.key);
-    return this.login.authUrl(this.settings.redirectUri, state);
+    return this.login.authUrl(this.settings.redirectUri, state, this.inReview(property.ndid));
+  }
+
+  private inReview(ndid: string): boolean {
+    const accounts = this.settings.reviewNdids ?? [];
+    return accounts.includes("*") || accounts.includes(ndid);
   }
 
   /** Meta sends the browser here. Always answers a dashboard URL to redirect to, never an error page. */
