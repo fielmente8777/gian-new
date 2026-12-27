@@ -4,17 +4,25 @@ import { MetaGraphError, type GraphPage } from "./meta-graph.client.js";
 
 const TIMEOUT_MS = 15_000;
 
-/** What the hotel is asked to allow, the same list gian asks for. */
+/** What the hotel is asked to allow, the same list gian asks for (gian src/constants/metaScopes.ts). */
 export const META_LOGIN_SCOPES = [
   "pages_show_list",
   "instagram_basic",
   "instagram_manage_messages",
+  // subscribing a page to `messages` (Instagram DMs); Meta refuses it without this
+  "pages_messaging",
   "pages_manage_ads",
   "pages_manage_metadata",
   "pages_read_engagement",
   "leads_retrieval",
   "ads_read",
 ] as const;
+
+/**
+ * Still waiting for Meta's App Review: asked only from the accounts in META_REVIEW_NDIDS (the
+ * reviewer's test hotel), "*" for everyone once Meta approves them.
+ */
+export const META_REVIEW_SCOPES = ["read_insights", "instagram_manage_insights", "business_management"] as const;
 
 const tokenSchema = z.object({ access_token: z.string() });
 const meSchema = z.object({ id: z.string(), name: z.string().optional(), email: z.string().optional() });
@@ -57,8 +65,8 @@ export interface MetaUser {
 
 /** Meta's side of "Sign in with Meta" and of disconnecting. Tests use a fake. */
 export interface MetaLogin {
-  /** Meta's consent page for this app */
-  authUrl(redirectUri: string, state: string): string;
+  /** Meta's consent page for this app; `inReview` also asks for META_REVIEW_SCOPES */
+  authUrl(redirectUri: string, state: string, inReview?: boolean): string;
   /** code → long-lived user token (about 60 days) */
   exchangeCode(code: string, redirectUri: string): Promise<string>;
   me(userToken: string): Promise<MetaUser>;
@@ -82,11 +90,11 @@ export class MetaOAuthClient implements MetaLogin {
     return `https://graph.facebook.com/${this.app.version}`;
   }
 
-  authUrl(redirectUri: string, state: string): string {
+  authUrl(redirectUri: string, state: string, inReview = false): string {
     const query = new URLSearchParams({
       client_id: this.app.appId,
       redirect_uri: redirectUri,
-      scope: META_LOGIN_SCOPES.join(","),
+      scope: [...META_LOGIN_SCOPES, ...(inReview ? META_REVIEW_SCOPES : [])].join(","),
       response_type: "code",
       state,
       // shows the page picker again, so a hotel can add or remove pages

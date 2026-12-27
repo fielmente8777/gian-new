@@ -72,6 +72,7 @@ export class IntegrationsModule implements AppModule {
               redirectUri: `${deps.publicUrl.replace(/\/+$/, "")}/api/v1/meta/oauth/callback`,
               dashboardUrl: config.META_DASHBOARD_URL,
               stateSecret: config.META_OAUTH_STATE_SECRET,
+              reviewNdids: config.META_REVIEW_NDIDS,
             },
             logger,
           )

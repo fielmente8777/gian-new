@@ -18,6 +18,12 @@ const schema = z.object({
   META_LOGIN_HERE: z.stringbool().default(false),
   // Signs the short-lived `state` of a sign-in. 32+ random characters.
   META_OAUTH_STATE_SECRET: z.string().min(32, "use at least 32 random characters").optional(),
+  // Accounts (ndid, comma-separated) asked for the permissions still in Meta's App Review: the
+  // reviewer's test hotel. "*" for everyone once Meta approves them. Same value as gian's.
+  META_REVIEW_NDIDS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)),
   // The hotel dashboard: hotels come back to <this>/integration/meta-lead-ads after signing in.
   META_DASHBOARD_URL: z.url().default("https://dashboard.eazotel.com"),
 
