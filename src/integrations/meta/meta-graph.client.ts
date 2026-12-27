@@ -24,6 +24,9 @@ const accountsSchema = z.object({
   data: z.array(pageSchema),
   paging: z.object({ next: z.string().optional() }).optional(),
 });
+const subscribedAppsSchema = z.object({
+  data: z.array(z.object({ id: z.string().optional(), subscribed_fields: z.array(z.string()).optional() })),
+});
 const errorSchema = z.object({ error: z.object({ message: z.string().optional() }).optional() });
 
 /** A page as Meta returns it from /me/accounts. */
@@ -60,6 +63,9 @@ export class MetaGraphError extends Error {
  * is checked with zod before it is used. Tokens go in the query string, as Meta expects.
  */
 export class MetaGraphClient implements MetaGraph {
+  /** `appId`: our Meta app, to tell our subscription on a page from another app's */
+  constructor(private readonly appId: string | null = null) {}
+
   async pages(userToken: string): Promise<GraphPage[]> {
     const fields =
       "id,name,access_token,category,picture,instagram_business_account{id,username,profile_picture_url,followers_count}";
@@ -91,18 +97,33 @@ export class MetaGraphClient implements MetaGraph {
     return pages;
   }
 
+  /**
+   * Meta REPLACES the page's list on every call, so what is already on (gian's Instagram DM
+   * fields) is sent again with `leadgen`. Already on: nothing is written.
+   */
   async subscribeLeadgen(pageId: string, pageToken: string): Promise<{ ok: true } | { ok: false; reason: string }> {
     try {
+      const current = await this.subscribedFields(pageId, pageToken);
+      if (current.includes("leadgen")) return { ok: true };
       const body = await this.request(`${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${pageToken}` },
-        body: JSON.stringify({ subscribed_fields: "leadgen" }),
+        body: JSON.stringify({ subscribed_fields: [...current, "leadgen"].join(",") }),
       });
       const success = z.object({ success: z.boolean() }).safeParse(body);
       return success.success && success.data.success ? { ok: true } : { ok: false, reason: "Meta did not confirm" };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  private async subscribedFields(pageId: string, pageToken: string): Promise<string[]> {
+    const body = await this.request(`${GRAPH}/${encodeURIComponent(pageId)}/subscribed_apps`, {
+      headers: { authorization: `Bearer ${pageToken}` },
+    });
+    const apps = subscribedAppsSchema.parse(body).data;
+    const ours = this.appId ? apps.filter((a) => a.id === this.appId) : apps.length === 1 ? apps : [];
+    return [...new Set(ours.flatMap((a) => a.subscribed_fields ?? []))];
   }
 
   private async request(url: string, init: RequestInit): Promise<unknown> {

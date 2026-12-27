@@ -4,8 +4,8 @@ import { beforeEach, describe, it } from "node:test";
 
 import { pino } from "pino";
 
-import type { GraphPage } from "../../../integrations/meta/meta-graph.client.js";
-import type { MetaLogin } from "../../../integrations/meta/meta-oauth.client.js";
+import { MetaGraphClient, type GraphPage } from "../../../integrations/meta/meta-graph.client.js";
+import { MetaOAuthClient, type MetaLogin } from "../../../integrations/meta/meta-oauth.client.js";
 import { WhatsAppBusinessError } from "../../../integrations/meta/whatsapp-business.client.js";
 import { AppError } from "../../../shared/errors/app-error.js";
 import { InMemoryPageConnections, TestMetaPages } from "../../meta-pages/__tests__/fakes.js";
@@ -305,6 +305,54 @@ describe("MetaConnectService (sign-in here)", () => {
 
     assert.match(await service.callback({ error: "access_denied", state }), /meta=cancelled/);
     assert.match(await service.callback({ code: "c", state: `${state}x` }), /^https:\/\/dashboard\.test\/\?meta=expired$/);
+  });
+});
+
+describe("What the Meta sign-in asks for", () => {
+  const app = { appId: "1", appSecret: "s", version: "v24.0" };
+  const settings = { redirectUri: "https://api.test/cb", dashboardUrl: "https://d.test", stateSecret: "a-very-long-random-state-secret-for-tests" };
+  const scopesFor = async (reviewNdids: string[]) => {
+    const service = new MetaConnectService(new MetaOAuthClient(app), TestMetaPages.create().port as MetaPagesPort, new InMemoryIntegrationRecords(), { ...settings, reviewNdids }, logger);
+    return new URL(await service.start(HOTEL, "owner@hotel.test")).searchParams.get("scope")!.split(",");
+  };
+
+  it("asks every hotel for messages, and only review accounts for permissions Meta hasn't approved", async () => {
+    const normal = await scopesFor(["someone-else"]);
+    assert.ok(normal.includes("pages_messaging"));
+    assert.ok(!normal.includes("read_insights"));
+    for (const accounts of [[HOTEL.ndid], ["*"]]) {
+      const review = await scopesFor(accounts);
+      for (const scope of ["read_insights", "instagram_manage_insights", "business_management"]) assert.ok(review.includes(scope));
+    }
+  });
+});
+
+describe("Subscribing a page to lead forms", () => {
+  const run = async (apps: unknown[]) => {
+    const calls: { method: string; body: unknown }[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit = {}) => {
+      calls.push({ method: init.method ?? "GET", body: init.body ? JSON.parse(String(init.body)) : null });
+      return new Response(JSON.stringify(init.method === "POST" ? { success: true } : { data: apps }));
+    }) as typeof fetch;
+    try {
+      return { result: await new MetaGraphClient("1").subscribeLeadgen("p1", "t"), posts: calls.filter((c) => c.method === "POST") };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  it("keeps the Instagram DM fields gian added, and ignores other apps' fields", async () => {
+    const { result, posts } = await run([{ id: "1", subscribed_fields: ["messages"] }, { id: "2", subscribed_fields: ["leadgen", "feed"] }]);
+    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(posts.map((p) => p.body), [{ subscribed_fields: "messages,leadgen" }]);
+  });
+  it("writes nothing when lead forms are already on", async () => {
+    const { result, posts } = await run([{ id: "1", subscribed_fields: ["leadgen", "messages"] }]);
+    assert.deepEqual([result.ok, posts.length], [true, 0]);
+  });
+  it("a page with no subscription yet gets lead forms", async () => {
+    assert.deepEqual((await run([])).posts.map((p) => p.body), [{ subscribed_fields: "leadgen" }]);
   });
 });
 
