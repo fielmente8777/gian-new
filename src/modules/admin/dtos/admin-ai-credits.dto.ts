@@ -57,7 +57,7 @@ export type LedgerQuery = z.infer<typeof LedgerQueryDto.schema>;
 export class ChatUsageQueryDto extends BaseDto {
   static override readonly schema = z.object({
     days: z.coerce.number().int().min(1).max(366).default(30),
-    app: z.enum(["whatsapp", "instagram", "website_chatbot"]).optional(),
+    app: z.enum(["whatsapp", "instagram", "messenger", "website_chatbot"]).optional(),
     search: optionalSearch.meta({ description: "part of the guest's name or number" }),
     sort: z.enum(["credits", "replies", "recent"]).default("credits"),
     page: z.coerce.number().int().min(1).max(10_000).default(1),

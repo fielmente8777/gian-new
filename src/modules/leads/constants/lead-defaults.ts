@@ -102,7 +102,7 @@ export const EAZBOT_DEFAULTS = {
 /** The lead sources the dashboard's Add lead form offers; kept as chosen. */
 export const DASHBOARD_LEAD_SOURCES = [
   "eazbot", "webform", "whatsapp", "facebook", "google", "visitors", "exotel", "insta_ad_dm",
-  "instagram", "front_desk", "booking_engine", "email", "other",
+  "instagram", "messenger", "front_desk", "booking_engine", "email", "other",
 ] as const;
 
 /** The dashboard's lead stages (ContactUs.status); a new lead is "Open". */
