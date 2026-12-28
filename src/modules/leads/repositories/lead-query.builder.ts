@@ -7,6 +7,8 @@ type Stage = Record<string, unknown>;
 export const NO_ASSIGNEE = "__none";
 
 const EMPTY = ["", "undefined", null];
+/** guests who wrote on Instagram or Messenger: leads with no phone or email (gian DM_LEAD_SOURCES) */
+const DM_SOURCES = ["instagram", "messenger"];
 const SEARCH_FIELDS = [
   "meta.campaign_name",
   "meta.campaign_id",
@@ -15,6 +17,7 @@ const SEARCH_FIELDS = [
   "Email",
   "Contact",
   "instagram.username",
+  "messenger.name",
   "created_from",
   "meta.form_id",
   "meta.ad_id",
@@ -50,14 +53,13 @@ export class LeadQueryBuilder {
       return {
         ...base,
         ...(f.sources?.length ? { created_from: LeadQueryBuilder.oneOrMany(f.sources) } : {}),
-        // Instagram DM leads have no phone or email (only the @username)
-        $or: [...hasContact, { created_from: "instagram" }],
+        $or: [...hasContact, { created_from: { $in: DM_SOURCES } }],
       };
     }
     if (f.page === "visitors") {
       return {
         ...base,
-        created_from: { $ne: "instagram" },
+        created_from: { $nin: DM_SOURCES },
         $and: [
           { $or: [{ Email: { $in: EMPTY } }, { Email: { $exists: false } }] },
           { $or: [{ Contact: { $in: EMPTY } }, { Contact: { $exists: false } }] },

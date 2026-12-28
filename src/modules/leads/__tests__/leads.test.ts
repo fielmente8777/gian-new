@@ -214,6 +214,7 @@ describe("lead values (nexon's rules)", () => {
     assert.equal(LeadValues.source("landing page"), "webform");
     assert.equal(LeadValues.source("FB lead"), "facebook");
     assert.equal(LeadValues.source("Direct Call"), "phone_call");
+    assert.equal(LeadValues.source("Facebook Messenger"), "messenger");
     assert.equal(LeadValues.dashboardSource("front_desk"), "front_desk");
     assert.equal(LeadValues.dashboardSource("WhatsApp"), "whatsapp");
     assert.equal(LeadValues.dashboardSource("Insta story"), "instagram");
