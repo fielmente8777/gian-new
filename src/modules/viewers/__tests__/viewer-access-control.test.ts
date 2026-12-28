@@ -103,6 +103,8 @@ describe("view-only gateway policy: access", () => {
     assert.deepEqual(decide("node", "/api/v1/whatsapp/conversations", leadsOnly), { allowed: false, reason: "area" });
     assert.deepEqual(decide("node", "/api/v1/call/getall", leadsOnly), { allowed: false, reason: "area" });
     assert.deepEqual(decide("core", "/razorpay/v1/payments", leadsOnly), { allowed: false, reason: "area" });
+    assert.deepEqual(decide("node", "/api/v1/shop-sales/summary", leadsOnly), { allowed: false, reason: "area" });
+    assert.equal(decide("node", "/api/v1/shop-sales/summary", { hids: null, areas: ["analytics" as const] }).allowed, true);
     // the account itself is open to every login
     assert.equal(decide("core", "/eazotel/getuser/tok", leadsOnly).allowed, true);
     assert.equal(decide("core", "/user/user-details", leadsOnly).allowed, true);

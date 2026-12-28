@@ -30,7 +30,8 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
     [/^\/api\/v1\/call(\/|$)/, "calls"],
     [/^\/api\/v1\/(email-marketing|newsletter)(\/|$)/, "email_marketing"],
     [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
-    [/^\/api\/v1\/(meta-report|gmb)(\/|$)/, "analytics"],
+    // shop-sales: a WooCommerce shop's sales next to ad spend
+    [/^\/api\/v1\/(meta-report|gmb|shop-sales)(\/|$)/, "analytics"],
     [/^\/api\/v1\/booking-engine(\/|$)/, "booking_engine"],
     [/^\/api\/v1\/reservation(\/|$)/, "reservations"],
     [/^\/api\/v1\/payment(\/|$)/, "payments"],
