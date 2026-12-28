@@ -12,16 +12,17 @@ describe("LeadQueryBuilder (same rules as gian's leads list)", () => {
     assert.deepEqual(stages.at(-1), { $sort: { sortDate: -1, _id: -1 } });
   });
 
-  it("every lead = a phone or an email, or an Instagram DM", () => {
+  it("every lead = a phone or an email, or an Instagram DM or Messenger chat", () => {
     const match = LeadQueryBuilder.match(base);
     assert.equal(match.ndid, "lake");
     assert.equal(match.hId, "11111111");
     assert.equal((match.$or as unknown[]).length, 3);
+    assert.deepEqual((match.$or as unknown[])[2], { created_from: { $in: ["instagram", "messenger"] } });
   });
 
-  it("visitors = no phone and no email, never Instagram", () => {
+  it("visitors = no phone and no email, never Instagram or Messenger", () => {
     const match = LeadQueryBuilder.match({ ...base, page: "visitors" });
-    assert.deepEqual(match.created_from, { $ne: "instagram" });
+    assert.deepEqual(match.created_from, { $nin: ["instagram", "messenger"] });
     assert.equal((match.$and as unknown[]).length, 2);
   });
 

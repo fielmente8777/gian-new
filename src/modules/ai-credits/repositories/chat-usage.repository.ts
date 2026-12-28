@@ -7,6 +7,7 @@ import type { ChatApp, ChatLead, ChatUsagePage, ChatUsageQuery, ChatUsageRow, Ch
 const CHAT_APPS: Record<ChatApp, string[]> = {
   whatsapp: ["whatsapp_ai", "whatsapp_ai_agent", "whatsapp_voice"],
   instagram: ["instagram_ai"],
+  messenger: ["messenger_ai"],
   website_chatbot: ["website_chatbot"],
 };
 const APPS = Object.keys(CHAT_APPS) as ChatApp[];
