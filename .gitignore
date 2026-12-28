@@ -11,3 +11,7 @@ logs/
 *.log
 *.zip
 .DS_Store
+
+# AI agent guidance — kept local only, not committed
+AGENTS.md
+CLAUDE.md
