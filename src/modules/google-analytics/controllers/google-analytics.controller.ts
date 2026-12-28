@@ -65,7 +65,8 @@ export class GoogleAnalyticsController extends BaseController {
   async overview(req: Request, res: Response): Promise<void> {
     const { hid, ...range } = req.validated?.query as ReportQuery;
     const { connection, result } = await this.analytics.report(AuthContext.of(req), hid, "overview", range);
-    this.ok(res, { ...result, email: connection.email, activePropertyId: connection.propertyId });
+    const website = await this.search.website(connection);
+    this.ok(res, { ...result, email: connection.email, activePropertyId: connection.propertyId, website });
   }
 
   /** The handler of one of the other reports. */

@@ -3,6 +3,7 @@ import { AppUsageClient } from "./integrations/google-analytics/app-usage.client
 import { MailerFactory } from "./integrations/mail/mailer.js";
 import { AdminModule } from "./modules/admin/index.js";
 import { AnalyticsModule } from "./modules/analytics/index.js";
+import { HomeLayoutModule } from "./modules/home-layout/index.js";
 import { AiAccessModule } from "./modules/ai-access/index.js";
 import { CallingModule } from "./modules/calling/index.js";
 import { NotificationsModule } from "./modules/notifications/index.js";
@@ -116,6 +117,8 @@ export class Container {
     });
     // the dashboard's numbers: lead counts, call analytics
     const analytics = new AnalyticsModule({ auth: auth.authenticate });
+    // which blocks the home page shows, per property (Settings > Home page)
+    const homeLayout = new HomeLayoutModule({ logger: this.logger, auth: auth.authenticate });
     // the dashboard's paged lead list (GET /api/v1/leads)
     const leadList = new LeadListModule({ auth: auth.authenticate });
     // the booking engine's room types (phase 1: nexon's Rooms)
@@ -465,6 +468,7 @@ export class Container {
       auth,
       session,
       analytics,
+      homeLayout,
       leadList,
       rooms,
       bookingEngine,

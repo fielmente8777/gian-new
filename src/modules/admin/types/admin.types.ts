@@ -145,6 +145,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "credits.bulk_granted",
   "whatsapp.wallet_added",
   "whatsapp.wallet_removed",
+  "whatsapp.prices_changed",
   "credits.pricing_changed",
   "credits.package_changed",
   "credits.settings_changed",

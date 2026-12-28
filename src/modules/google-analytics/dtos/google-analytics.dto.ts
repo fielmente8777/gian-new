@@ -76,6 +76,10 @@ export const propertiesSchema = z.object({
 export const overviewSchema = z.object({
   email: z.string(),
   activePropertyId: z.string(),
+  website: z
+    .string()
+    .nullable()
+    .meta({ description: "the site this property is about (Search Console site, else the busiest address)", example: "yourhotel.com" }),
   chartData: z.array(
     z.object({
       date: z.string().meta({ example: "2026-12-10" }),

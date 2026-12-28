@@ -111,6 +111,22 @@ export class SearchConsoleService {
     return site;
   }
 
+  /**
+   * The website this Analytics property is about, for a title ("villaantilla.com"): the Search
+   * Console site linked to it, else the address Analytics saw most (cached report). Null when
+   * neither is known or Google does not answer; never throws.
+   */
+  async website(connection: AnalyticsConnection): Promise<string | null> {
+    try {
+      const site = await this.sites.find(connection.propertyId);
+      if (site?.domain) return SearchConsoleService.bare(site.domain);
+      const [host] = await this.measuredHosts(connection);
+      return host ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private async profileDomain({ ndid }: PropertyKey): Promise<string> {
     return SearchConsoleService.bare((await this.access.domain(ndid)) ?? "");
   }
