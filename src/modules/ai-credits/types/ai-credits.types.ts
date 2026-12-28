@@ -421,7 +421,7 @@ export interface SyncStatus {
 }
 
 /** Where a guest chats with the AI. */
-export type ChatApp = "whatsapp" | "instagram" | "website_chatbot";
+export type ChatApp = "whatsapp" | "instagram" | "messenger" | "website_chatbot";
 
 export interface ChatUsageQuery {
   from: Date;

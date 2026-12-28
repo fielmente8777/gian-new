@@ -26,7 +26,7 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
   // gian
   node: [
     [/^\/api\/v1\/(leads|leads-import|lead-webhook|gmail-leads|meta|contacts|analytics)(\/|$)/, "leads"],
-    [/^\/api\/v1\/(whatsapp|broadcast|quick-reply|instagram|widget)(\/|$)/, "whatsapp"],
+    [/^\/api\/v1\/(whatsapp|broadcast|quick-reply|instagram|messenger|widget)(\/|$)/, "whatsapp"],
     [/^\/api\/v1\/call(\/|$)/, "calls"],
     [/^\/api\/v1\/(email-marketing|newsletter)(\/|$)/, "email_marketing"],
     [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],

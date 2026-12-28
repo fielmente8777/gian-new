@@ -13,6 +13,7 @@ export class LeadValues {
     if (has(["eazobot", "eazbot", "chatbot", "bot"])) return "eazbot";
     if (has(["google_ads", "google ads", "adwords"])) return "google_ads";
     if (has(["instagram", "insta"])) return "instagram";
+    if (has(["messenger"])) return "messenger";
     if (has(["facebook", "fb"])) return "facebook";
     if (has(["phone", "phone call", "call", "direct call"])) return "phone_call";
     return "webform";
