@@ -87,6 +87,11 @@ import { AdminDashboardWalletRoutes, AdminWhatsappWalletRoutes } from "./routes/
 import { AdminWhatsappWalletController } from "./controllers/admin-whatsapp-wallet.controller.js";
 import { AdminWhatsappWalletService } from "./services/admin-whatsapp-wallet.service.js";
 import { WhatsappWalletRepository } from "./repositories/whatsapp-wallet.repository.js";
+import { AdminWhatsappPricesRoutes } from "./routes/admin-whatsapp-prices.routes.js";
+import { AdminWhatsappPricesController } from "./controllers/admin-whatsapp-prices.controller.js";
+import { AdminWhatsappPricesService } from "./services/admin-whatsapp-prices.service.js";
+import { WhatsappPricesRepository } from "./repositories/whatsapp-prices.repository.js";
+import type { WhatsappPricesStore } from "./types/whatsapp-prices.types.js";
 import type { WhatsappWalletStore } from "./types/whatsapp-wallet.types.js";
 import { AdminAuditRoutes } from "./routes/admin-audit.routes.js";
 import { AdminClientDeletionsRoutes } from "./routes/admin-client-deletions.routes.js";
@@ -223,6 +228,7 @@ export interface AdminModuleDeps {
     clientProducts?: ClientProductsStore;
     /** gian's WhatsApp wallets and the record of staff changes */
     whatsappWallet?: WhatsappWalletStore;
+    whatsappPrices?: WhatsappPricesStore;
     /** 0 in tests: re-read the test accounts and subscription states on every list */
     testAccountsCacheMs?: number;
   };
@@ -245,6 +251,7 @@ export class AdminModule implements AppModule {
     auditLog: AdminAuditStore;
     clientProducts: ClientProductsStore;
     whatsappWallet: WhatsappWalletStore;
+    whatsappPrices: WhatsappPricesStore;
   };
 
   constructor(deps: AdminModuleDeps) {
@@ -289,6 +296,7 @@ export class AdminModule implements AppModule {
       auditLog: overrides.auditLog ?? new AdminAuditLogRepository(),
       clientProducts: overrides.clientProducts ?? new ClientProductsRepository(),
       whatsappWallet: overrides.whatsappWallet ?? new WhatsappWalletRepository(),
+      whatsappPrices: overrides.whatsappPrices ?? new WhatsappPricesRepository(),
     };
     const google =
       overrides.google !== undefined
@@ -313,6 +321,7 @@ export class AdminModule implements AppModule {
     const dashboardActivity = new AdminDashboardActivityService(audit, profiles);
     this.dashboardActivity = (staff, account, lines) => dashboardActivity.record(staff, account, lines);
     const whatsappWallet = new AdminWhatsappWalletService(this.stores.whatsappWallet, profiles, audit);
+    const whatsappPrices = new AdminWhatsappPricesService(this.stores.whatsappPrices, profiles, audit);
     const invites = new AdminInviteMailer(mailer, config.ADMIN_CONSOLE_URL, logger);
     const zohoBooks = new AdminZohoBooksService(billing, profiles, audit);
     const team = new AdminTeamService(this.stores.admins, audit, refreshTokens, invites);
@@ -486,6 +495,7 @@ export class AdminModule implements AppModule {
         this.authenticate,
       ),
       new AdminWhatsappWalletRoutes(new AdminWhatsappWalletController(whatsappWallet, "console"), this.authenticate),
+      new AdminWhatsappPricesRoutes(new AdminWhatsappPricesController(whatsappPrices), this.authenticate),
       ...(hotelAuth
         ? [new AdminDashboardWalletRoutes(new AdminWhatsappWalletController(whatsappWallet, "dashboard"), hotelAuth, this.authenticate)]
         : []),

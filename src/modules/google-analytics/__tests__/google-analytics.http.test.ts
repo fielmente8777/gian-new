@@ -225,6 +225,8 @@ describe("/api/v1/google (Google Analytics and Search Console)", () => {
     const { data } = await json(res);
     assert.equal(data.email, AGENCY);
     assert.equal(data.activePropertyId, "100");
+    // the address Analytics saw most, short (no www.), for the card's title
+    assert.equal(data.website, "lake.test");
     assert.deepEqual(data.chartData, [
       { date: "2026-12-10", users: 1, newUsers: 2, sessions: 3, pageViews: 4, eventCount: 5, avgSessionDuration: 6, bounceRate: 7 },
     ]);
