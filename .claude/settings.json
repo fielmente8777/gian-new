@@ -1,5 +1,27 @@
 {
   "permissions": {
-    "deny": ["Read(./**)", "Edit(./**)"]
+    "deny": [
+      "Read(./**)",
+      "Edit(./**)",
+      "Read(./src/services/**)",
+      "Edit(./src/services/**)",
+      "Read(./src/controllers/**)",
+      "Edit(./src/controllers/**)",
+      "Read(./src/modules/**)",
+      "Edit(./src/modules/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/block-backend.cjs\""
+          }
+        ]
+      }
+    ]
   }
 }
