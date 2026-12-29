@@ -149,9 +149,11 @@ export class MetaPageOwnership {
     docs: PageConnectionDocumentView[],
     signer: PageLink,
     granted: GraphPage[],
+    accountId?: string,
   ): MetaSignInPlan {
     const agencies = MetaPageOwnership.agencies(docs);
-    const signerIsAgency = agencies.has(signer.ndid);
+    const sharedLogin = MetaPageOwnership.isSharedLogin(docs, signer, accountId);
+    const signerIsAgency = agencies.has(signer.ndid) || sharedLogin;
     const links = MetaPageOwnership.effectiveLinks(docs);
     const own = docs.find((d) => d.ndid === signer.ndid) ?? null;
     const before = new Map((own?.pages ?? []).map((p) => [p.id, p]));
@@ -162,7 +164,7 @@ export class MetaPageOwnership {
       const current = links.get(g.id) ?? null;
       let link: PageLink | null;
       if (current && MetaPageOwnership.same(current, signer)) link = signer;
-      else if (current && !agencies.has(current.ndid)) {
+      else if (current && (sharedLogin || !agencies.has(current.ndid))) {
         link = current;
         keptWithOthers.push({ pageId: g.id, name: g.name, link: current });
       } else if (signerIsAgency) link = current;
@@ -184,6 +186,14 @@ export class MetaPageOwnership {
       }
     }
     return { pages, linkToSigner, keptWithOthers, keptNotGranted, signerIsAgency };
+  }
+
+  /**
+   * This Facebook person has also signed in from another client account: a shared (agency) login that
+   * can open many clients' pages. It links nothing new and never takes a page from another client.
+   */
+  static isSharedLogin(docs: PageConnectionDocumentView[], signer: PageLink, accountId?: string): boolean {
+    return Boolean(accountId) && docs.some((d) => d.ndid !== signer.ndid && d.accountId === accountId);
   }
 
   /** The fields Meta owns, in gian's stored shape; anything else on the page stays. */
