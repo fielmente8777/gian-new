@@ -138,6 +138,21 @@ describe("integrations", () => {
       assert.deepEqual(result.unlinked.map((p) => p.pageId).sort(), ["p2", "p5"]);
       assert.deepEqual(linksOf(meta.store, "p1"), ["hotel/h1", "hotel/h1"]);
     });
+
+    it("a login shared between client accounts links nothing new and takes no page from another client", async () => {
+      const shared = { id: "fb-shared", name: "Agency Person", email: null };
+      // the hotel also holds a page of another client, so it counts as an "agency" itself
+      meta.store.docs.find((d) => d.ndid === "hotel")!.pages.push(page("p9", OTHER));
+      meta.store.docs.find((d) => d.ndid === "hotel")!.accountId = shared.id;
+      const result = await meta.port.saveSignIn(OTHER, {
+        account: shared,
+        userToken: "shared-token",
+        pages: [graphPage("p1"), graphPage("p7"), graphPage("p9")],
+      });
+      assert.deepEqual(result.linked.map((p) => p.pageId), ["p9"]); // already its own
+      assert.deepEqual(result.unlinked.map((p) => p.pageId), ["p7"]);
+      assert.deepEqual([...new Set(linksOf(meta.store, "p1"))], ["hotel/h1"]);
+    });
   });
 
   describe("Exotel", () => {

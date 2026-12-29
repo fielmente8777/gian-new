@@ -37,4 +37,11 @@ ignores repeats). Meta's errors (an expired or revoked token) come back as `META
 a document without a token as `META_TOKEN_MISSING`. A new sign-in still has to happen from the
 hotel dashboard (gian's `/api/v1/auth/meta/start`), because Meta's sign-in redirects there.
 
+## Sign-in rules
+
+A client's own login links the pages it grants, except pages another client already has. A login that
+is also used from another client account (agency staff) links nothing new and takes no page from
+another client: staff link its pages in the admin console. gian has the same rules in
+`src/services/metaSignInPages.ts`; change both.
+
 Tokens never leave this module.

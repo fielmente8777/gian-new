@@ -71,7 +71,7 @@ export class MetaPagesService implements MetaPagesPort {
 
   async saveSignIn(property: PageLink, signIn: MetaSignIn): Promise<MetaSignInResult> {
     const docs = await this.store.all();
-    const plan = MetaPageOwnership.signInPlan(docs, property, signIn.pages);
+    const plan = MetaPageOwnership.signInPlan(docs, property, signIn.pages, signIn.account.id);
     const connectionId = await this.store.saveSignIn(
       property.ndid,
       property.hid,
