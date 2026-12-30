@@ -25,6 +25,7 @@ const date = (value: unknown): Date | null => (value instanceof Date ? value : n
  *   gmailconnections      gian: the Gmail mailbox of a property (status "connected")
  *   google_analytics      nexon: the Analytics property of a hid (property_id)
  *   google_ads_links      gian-new: Google Ads accounts linked to a property
+ *   chatgpt_ads_links     gian-new: ChatGPT Ads accounts connected to a property
  *   gbplocations          gian: Google Business Profile listings of a client
  *   sender_mailboxes, ses_senders  gian: the property's own sending address
  */
@@ -34,7 +35,7 @@ export class IntegrationRecordsRepository implements IntegrationRecordsStore {
   }
 
   async forClient(ndid: string, hids: string[]): Promise<ClientIntegrationRecords> {
-    const [whatsapp, exotel, exotelOn, gmail, googleAnalytics, googleAds, googleBusinessLocations, mailboxes, ses] =
+    const [whatsapp, exotel, exotelOn, gmail, googleAnalytics, googleAds, chatgptAds, googleBusinessLocations, mailboxes, ses] =
       await Promise.all([
         this.collection("hotelwhatsappaccounts")
           .find(
@@ -49,6 +50,9 @@ export class IntegrationRecordsRepository implements IntegrationRecordsStore {
           .toArray(),
         this.collection("google_analytics").find({ hid: { $in: hids } }).toArray(),
         this.collection("google_ads_links").find({ ndid, hid: { $in: hids } }).toArray(),
+        this.collection("chatgpt_ads_links")
+          .find({ ndid, hid: { $in: hids } }, { projection: { accountId: 1, name: 1, hid: 1, status: 1, linkedAt: 1 } })
+          .toArray(),
         this.collection("gbplocations").countDocuments({ ndid }, { limit: 1000 }),
         this.collection("sender_mailboxes")
           .find({ ndid, hid: { $in: hids } }, { projection: { email: 1, status: 1, hid: 1 } })
@@ -80,6 +84,13 @@ export class IntegrationRecordsRepository implements IntegrationRecordsStore {
         ndid,
         hid: String(l.hid),
         source: text(l.source),
+        linkedAt: date(l.linkedAt),
+      })),
+      chatgptAds: chatgptAds.map((l) => ({
+        accountId: String(l.accountId),
+        name: text(l.name),
+        hid: String(l.hid),
+        broken: l.status === "broken",
         linkedAt: date(l.linkedAt),
       })),
       googleBusinessLocations,

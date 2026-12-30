@@ -60,11 +60,12 @@ export const DENIED: Readonly<Record<ViewerService, readonly RegExp[]>> = {
     /\/sync$/, // Google Ads / Analytics sync
     /^\/api\/v1\/email-marketing\/sender-mailbox\/detect$/,
   ],
-  // gian-new: only the Google reads and the booking pages moved from nexon (rooms, prices and
+  // gian-new: only the Google and ChatGPT Ads reads and the booking pages moved from nexon (rooms, prices and
   // inventory, packages, bookings, payments, front desk); its other routes take the view-only token's own checks
   app: [
-    /^(?!\/api\/v1\/(google(-ads)?|booking-desk|rooms|front-desk)(\/|$))/, // anything else
+    /^(?!\/api\/v1\/(google(-ads)?|chatgpt-ads|booking-desk|rooms|front-desk)(\/|$))/, // anything else
     /^\/api\/v1\/google-ads\/(oauth|connect|connections|sync|manage\/locations)(\/|$)/, // sign-ins, account picking, syncs
+    /^\/api\/v1\/chatgpt-ads\/(connect|sync)(\/|$)/, // saving a key, syncs
     /^\/api\/v1\/google\/(oauth|analytics\/(connect|properties))(\/|$)/, // Google sign-in, picking a property
   ],
 };

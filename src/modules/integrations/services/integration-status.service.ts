@@ -22,6 +22,7 @@ const off = (): Partial => ({ connected: false, summary: null, since: null, mana
  *   exotel            the client's exotels keys and the property's flag
  *   gmail             gmailconnections, status "connected"
  *   google_ads        google_ads_links of the property
+ *   chatgpt_ads       chatgpt_ads_links of the property
  *   google_analytics  nexon's google_analytics row of the hid
  *   google_business   gbplocations of the client (one listing set per account)
  *   sender_email      the property's own sending mailbox or verified SES address
@@ -54,6 +55,7 @@ export class IntegrationStatusService {
       exotel: IntegrationStatusService.exotel(hid, r),
       gmail: IntegrationStatusService.gmail(hid, r),
       google_ads: IntegrationStatusService.googleAds(hid, r),
+      chatgpt_ads: IntegrationStatusService.chatgptAds(hid, r),
       google_analytics: IntegrationStatusService.googleAnalytics(hid, r),
       google_business: IntegrationStatusService.googleBusiness(r),
       sender_email: IntegrationStatusService.sender(hid, r),
@@ -147,6 +149,21 @@ export class IntegrationStatusService {
       managedBy: links.every((l) => l.source === "agency") ? "eazotel" : "hotel",
       warnings: [],
       details: { accounts: links.map((l) => ({ customerId: l.customerId, name: l.name, source: l.source })) },
+    };
+  }
+
+  private static chatgptAds(hid: string, r: ClientIntegrationRecords): Partial {
+    const links = r.chatgptAds.filter((l) => l.hid === hid);
+    if (!links.length) return off();
+    return {
+      connected: true,
+      summary: links.map((l) => l.name ?? l.accountId).join(", "),
+      since: links.map((l) => l.linkedAt).find(Boolean) ?? null,
+      managedBy: "hotel",
+      warnings: links.some((l) => l.broken)
+        ? [{ code: "KEY_BROKEN", message: "OpenAI no longer accepts the saved key. Paste a new one." }]
+        : [],
+      details: { accounts: links.map((l) => ({ accountId: l.accountId, name: l.name })) },
     };
   }
 
