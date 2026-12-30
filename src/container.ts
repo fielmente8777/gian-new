@@ -44,6 +44,7 @@ import { TeamModule, type StaffActivitySink } from "./modules/team/index.js";
 import { AccountsModule } from "./modules/accounts/index.js";
 import { HotelLogoModule } from "./modules/hotel-logo/index.js";
 import { LeadListModule, LeadsModule } from "./modules/leads/index.js";
+import { LiveChatModule } from "./modules/live-chat/index.js";
 import { GuestRequestsModule } from "./modules/guest-requests/index.js";
 import { UsersModule } from "./modules/users/index.js";
 import { ViewersModule } from "./modules/viewers/index.js";
@@ -150,6 +151,16 @@ export class Container {
       engine: bookingEngine.port,
       // staff switch a client's chatbots off from the admin console (client-services)
       chatbotEnabled: async (ndid) => (await clientServices.port.get(ndid)).chatbot.enabled,
+    });
+    // "Speak to our executive" on the website chatbot, answered from the dashboard
+    const liveChat = new LiveChatModule({
+      logger: this.logger,
+      auth: auth.authenticate,
+      hotels: {
+        chatbotEnabled: async (ndid) => (await clientServices.port.get(ndid)).chatbot.enabled,
+        hasProperty: async (ndid, hid) =>
+          (await profiles.port.findByNdid(ndid))?.properties.some((p) => p.hid === hid) ?? false,
+      },
     });
     // the front desk's room calendar (nexon Rooms + Bookings)
     // the front desk re-prices a stay whose nights change with the booking engine's own prices
@@ -473,6 +484,7 @@ export class Container {
       rooms,
       bookingEngine,
       hotelBooking,
+      liveChat,
       frontDesk,
       website,
       media,

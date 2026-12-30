@@ -11,5 +11,7 @@ export interface AppModule {
   readonly legacyRouter?: Router;
   /** Runs once before the server listens, e.g. to build the indexes of the module's own collections. */
   init?(): Promise<void>;
+  /** Runs first when the server stops: end long-lived connections, or it waits for them. */
+  stopping?(): void;
   shutdown?(): Promise<void>;
 }

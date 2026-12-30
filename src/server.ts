@@ -7,7 +7,7 @@ import type { Container } from "./container.js";
 /**
  * Process lifecycle.
  * start: MongoDB → modules.init() → HTTP.
- * stop (SIGTERM from Docker / Ctrl+C): stop accepting, finish in-flight requests, modules, MongoDB.
+ * stop (SIGTERM from Docker / Ctrl+C): stop accepting, end open streams, finish in-flight requests, modules, MongoDB.
  */
 export class Server {
   private http?: HttpServer;
@@ -46,6 +46,7 @@ export class Server {
     const http = this.http;
     if (http?.listening) {
       const closed = new Promise<void>((resolve) => http.close(() => resolve()));
+      for (const module of modules) module.stopping?.();
       http.closeIdleConnections();
       await closed;
     }
