@@ -6,6 +6,9 @@ import { LegacyPasswordHash } from "../services/legacy-password-hash.js";
 import { PasswordService } from "../services/password.service.js";
 import { InMemoryCredentials, InMemoryUsers } from "./fakes.js";
 
+/** What Google sign-ups used to start with: public, and refused everywhere now. */
+const RETIRED = ["Eazotel", "123"].join("@");
+
 describe("CredentialService (password checks while nexon and gian-new both run)", () => {
   let users: InMemoryUsers;
   let credentials: InMemoryCredentials;
@@ -41,12 +44,29 @@ describe("CredentialService (password checks while nexon and gian-new both run)"
     assert.equal(await service.verify(user.id, "new-pass"), true);
   });
 
-  it('accepts the Google sign-up default password "Eazotel@123", until the hotel changes it', async () => {
-    const user = users.add({ email: "g@hotel.test" }, LegacyPasswordHash.googleDefault);
-    assert.equal(await service.verify(user.id, "wrong"), false);
-    assert.equal(await service.verify(user.id, "Eazotel@123"), true);
+  it("never accepts the retired starting password, however it was stored", async () => {
+    const fresh = users.add({ email: "g@hotel.test" }, LegacyPasswordHash.of(RETIRED));
+    assert.equal(await service.verify(fresh.id, RETIRED), false, "an account that never changed it");
+    assert.equal(credentials.rows.size, 0);
+
+    const upgraded = users.add({ email: "u@hotel.test" }, LegacyPasswordHash.of(RETIRED));
+    await credentials.upsert({
+      userId: upgraded.id,
+      passwordHash: await passwords.hash(RETIRED),
+      legacyHash: LegacyPasswordHash.of(RETIRED),
+    });
+    assert.equal(await service.verify(upgraded.id, RETIRED), false, "an account already upgraded to bcrypt");
+
+    await service.setPassword(fresh.id, "hotels-own-password"); // what "Forgot password" does
+    assert.equal(await service.verify(fresh.id, "hotels-own-password"), true);
+    assert.equal(await service.verify(fresh.id, RETIRED), false);
+  });
+
+  it("an account made with Google has no password until one is set", async () => {
+    const user = users.add({ email: "n@hotel.test" }, LegacyPasswordHash.unusable());
+    assert.equal(await service.verify(user.id, RETIRED), false);
+    assert.equal(await service.verify(user.id, users.legacyHashes.get(user.id)!), false);
     await service.setPassword(user.id, "hotels-own-password");
-    assert.equal(await service.verify(user.id, "Eazotel@123"), false);
     assert.equal(await service.verify(user.id, "hotels-own-password"), true);
   });
 

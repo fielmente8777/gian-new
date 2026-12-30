@@ -187,6 +187,22 @@ describe("login flows over HTTP", () => {
       assert.equal(app.users.legacyHashes.get(user!.id), LegacyPasswordHash.of("new-password-2"), "nexon too");
     });
 
+    it("a hotel that signed up with Google sets its own password with the emailed code", async () => {
+      const google = (await readJson(app.post("/api/v1/auth/google", { idToken: "google:gp@hotel.test:sub-gp" }))).data;
+      assert.equal((await app.verify(google.challengeId, "gp@hotel.test")).status, 201);
+
+      const forgot = (await readJson(app.post("/api/v1/auth/password/forgot", { email: "gp@hotel.test" }))).data;
+      const reset = (newPassword: string) =>
+        app.post("/api/v1/auth/password/reset", {
+          challengeId: forgot.challengeId,
+          code: app.mailbox.codeFor("gp@hotel.test"),
+          newPassword,
+        });
+      assert.equal((await reset(["Eazotel", "123"].join("@"))).status, 400, "not the old shared password");
+      assert.equal((await reset("our-own-password-1")).status, 204);
+      await app.signIn("gp@hotel.test", "our-own-password-1");
+    });
+
     it("an unknown email gets the same answer and nothing is sent", async () => {
       const mails = app.mailbox.sent.length;
       const res = await app.post("/api/v1/auth/password/forgot", { email: "ghost@hotel.test" });
