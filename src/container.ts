@@ -162,6 +162,11 @@ export class Container {
     let superAdmins: () => Promise<string[]> = async () => [];
     // set once the admin module exists; until then (and in a failed boot) staff lines are dropped
     let staffActivity: StaffActivitySink = async () => undefined;
+    // Eazotel's own WhatsApp: through gian (every WhatsApp goes out from gian until it is
+    // retired); our own number only when gian's internal link is not set up
+    const eazotelWhatsapp =
+      GianWhatsappClient.from(config.gianInternal.GIAN_INTERNAL_URL, config.gianInternal.GIAN_INTERNAL_TOKEN) ??
+      WhatsappCloudClient.fromConfig(config.whatsapp);
     const aiCredits = new AiCreditsModule({
       logger: this.logger,
       mailer,
@@ -170,11 +175,7 @@ export class Container {
       consoleUrl: config.admin.ADMIN_CONSOLE_URL,
       schedule: Container.schedules(config),
       supportEmail: config.mail.MAIL_SUPPORT_EMAIL,
-      // through gian (every WhatsApp goes out from gian until it is retired); our own number only
-      // when gian's internal link is not set up
-      whatsapp:
-        GianWhatsappClient.from(config.gianInternal.GIAN_INTERNAL_URL, config.gianInternal.GIAN_INTERNAL_TOKEN) ??
-        WhatsappCloudClient.fromConfig(config.whatsapp),
+      whatsapp: eazotelWhatsapp,
     });
     const billing = new BillingModule({
       logger: this.logger,
@@ -201,6 +202,17 @@ export class Container {
         packages: () => aiCredits.port.catalogue.listPackages(),
         display: async () => {
           const s = await aiCredits.port.catalogue.getSettings();
+          // cost + margin: a reply costs what it really cost us × the margin, so the packages
+          // show replies and tokens from the last 30 days' real cost (kept 10 minutes)
+          if (s.pricingMode === "cost_plus") {
+            const real = await aiCredits.port.insights.replyCost(new Date()).catch(() => null);
+            if (real) {
+              return {
+                tokensPerRupee: Math.max(1, Math.round(real.tokensPerCostRupee / s.marginMultiplier)),
+                replyPrice: Number((real.costPerReply * s.marginMultiplier).toFixed(2)) || 0.01,
+              };
+            }
+          }
           // ₹0.50 = gian's default WhatsApp reply price (services/aiCredits/pricing.ts)
           return { tokensPerRupee: s.tokensPerRupee, replyPrice: s.servicePrices.whatsapp_ai ?? 0.5 };
         },
@@ -213,6 +225,8 @@ export class Container {
           return { balanceAfter: done.balanceAfter, replayed: done.replayed };
         },
       },
+      // AI wallet payment links staff send on WhatsApp (template ai_credit_payment_link)
+      whatsapp: eazotelWhatsapp,
       // name, emails and the first property's address, for checkout and invoices
       hotel: async (ndid) => {
         const [profile, owner] = await Promise.all([profiles.port.findByNdid(ndid), users.port.findOwnerByNdid(ndid)]);

@@ -15,6 +15,9 @@ import {
   TopUpRepository,
 } from "./repositories/openai-pool.repositories.js";
 import { WalletLedgerRepository } from "./repositories/wallet-ledger.repository.js";
+import { AiInsightsRepository } from "./repositories/ai-insights.repository.js";
+import { AiInsightsService } from "./services/ai-insights.service.js";
+import type { AiInsightsStore } from "./types/ai-insights.types.js";
 import { AiPoolService } from "./services/ai-pool.service.js";
 import { CostSyncScheduler } from "./services/cost-sync.scheduler.js";
 import { CostSyncService } from "./services/cost-sync.service.js";
@@ -51,6 +54,8 @@ export interface AiCreditsPort {
   usage: OpenAiUsageService;
   /** sends the OpenAI alerts that are due now (also runs every 15 minutes) */
   alerts: Pick<PoolAlertService, "check" | "sendTest">;
+  /** profit, adoption and real model prices over every client */
+  insights: AiInsightsService;
   /** a price change reaches gian's AI requests within this many seconds */
   pricingCacheSeconds: number;
 }
@@ -82,6 +87,7 @@ export interface AiCreditsModuleDeps {
     client?: OpenAiCosts | null;
     /** null = OpenAI's usage and keys not read */
     usageApi?: OpenAiUsageApi | null;
+    insights?: AiInsightsStore;
   };
 }
 
@@ -154,6 +160,7 @@ export class AiCreditsModule implements AppModule {
         deps.logger,
       ),
       alerts,
+      insights: new AiInsightsService(overrides.insights ?? new AiInsightsRepository(), catalogue, state),
       pricingCacheSeconds: GIAN_PRICING_CACHE_SECONDS,
     };
   }

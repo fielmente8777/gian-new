@@ -51,6 +51,13 @@ export class InvalidThresholdsError extends BadRequestError {
   }
 }
 
+/** Cost + margin needs ₹ per $ to charge USD model prices in ₹. */
+export class UsdRateRequiredError extends BadRequestError {
+  constructor() {
+    super("Set ₹ per US dollar before charging by cost + margin", { code: "AI_USD_RATE_REQUIRED" });
+  }
+}
+
 /** OPENAI_ADMIN_KEY is not set, so OpenAI's cost data can't be read. */
 export class OpenAiNotConfiguredError extends ConflictError {
   constructor() {

@@ -1,5 +1,6 @@
 import {
   InvalidThresholdsError,
+  UsdRateRequiredError,
   PackageNotFoundError,
   PricingNotFoundError,
   TopUpNotFoundError,
@@ -18,6 +19,10 @@ import {
   type TopUp,
   type UsageSummary,
   type WalletView,
+  type AdoptionView,
+  type ClientInsight,
+  type ModelRate,
+  type ProfitView,
 } from "../../ai-credits/index.js";
 import type { ProfileRecord, ProfilesPort } from "../../profiles/index.js";
 import { AdminClientStates, type ClientState, type ClientStateCounts } from "./admin-client-states.service.js";
@@ -120,8 +125,56 @@ export class AdminAiCreditsService {
     return this.credits.pool.reconcile(days, this.now());
   }
 
-  openaiUsage(days: number) {
-    return this.credits.usage.view(days, this.now());
+  /**
+   * OpenAI's usage screen. "Where Eazotel uses AI" gets each row's real cost (its share of
+   * OpenAI's bill, in $ and ₹) instead of gian's price table, which has no price for most models.
+   * If that part fails the screen still shows, without it.
+   */
+  async openaiUsage(days: number) {
+    const now = this.now();
+    const [view, real] = await Promise.all([
+      this.credits.usage.view(days, now),
+      this.credits.insights.featureCosts(days, now).catch(() => null),
+    ]);
+    if (!real) return { ...view, rates: null };
+    const byKey = new Map(real.models.map((m) => [`${m.service}|${m.provider}|${m.model}`, m]));
+    const { models: _models, ...rates } = real;
+    return {
+      ...view,
+      rates,
+      services: view.services.map((s) => {
+        const m = byKey.get(`${s.service}|${s.provider}|${s.model}`);
+        return {
+          ...s,
+          realCostUsd: m?.costUsd ?? 0,
+          realCostInr: m?.cost ?? 0,
+          costSource: m?.source ?? "none",
+          estimated: m?.estimated ?? false,
+        };
+      }),
+    };
+  }
+
+  /** Money in, AI cost and profit over every client, with hotel names. */
+  async profit(days: number): Promise<ProfitView> {
+    const view = await this.credits.insights.profit(days, this.now());
+    const names = await this.names(view.clients.map((c) => c.ndid));
+    return { ...view, clients: view.clients.map((c) => ({ ...c, hotelName: names.get(c.ndid)?.hotelName ?? null })) };
+  }
+
+  /** One client's AI use: what it cost us, what it was charged, free trial apart, per feature, model, day and month. */
+  async clientInsight(ndid: string, days: number): Promise<ClientInsight> {
+    const [view, names] = await Promise.all([this.credits.insights.client(ndid, days, this.now()), this.names([ndid])]);
+    return { ...view, hotelName: names.get(ndid)?.hotelName ?? null };
+  }
+
+  /** How many clients use AI, which features, and who; out of every client not in the trash. */
+  async adoption(days: number): Promise<AdoptionView> {
+    const hidden = await this.trashed();
+    const total = await this.profiles.count(hidden.length ? { excludeNdids: hidden } : {});
+    const view = await this.credits.insights.adoption(days, this.now(), total);
+    const names = await this.names(view.clients.map((c) => c.ndid));
+    return { ...view, clients: view.clients.map((c) => ({ ...c, hotelName: names.get(c.ndid)?.hotelName ?? null })) };
   }
 
   /** A test of the WhatsApp alert to one number, now; logged in Activity. */
@@ -169,12 +222,15 @@ export class AdminAiCreditsService {
   async pricing(): Promise<{
     items: PricingView[];
     salePerCreditInr: { min: number; max: number } | null;
+    /** what OpenAI really charged per model over the last 30 days (bill ÷ tokens) */
+    realRates: ModelRate[];
     appliesWithinSeconds: number;
   }> {
-    const [rows, packages, pool] = await Promise.all([
+    const [rows, packages, pool, realRates] = await Promise.all([
       this.credits.catalogue.listPricing(),
       this.credits.catalogue.listPackages(),
       this.credits.poolState.getSettings(),
+      this.credits.insights.modelRates(30, this.now()).catch(() => [] as ModelRate[]),
     ]);
     const perCredit = packages
       .filter((p) => p.status === "active" && p.currency === "INR" && p.credits > 0)
@@ -183,6 +239,7 @@ export class AdminAiCreditsService {
     return {
       items: rows.map((row) => AdminAiCreditsService.pricingView(row, pool, sale?.min ?? null)),
       salePerCreditInr: sale ? { min: Number(sale.min.toFixed(4)), max: Number(sale.max.toFixed(4)) } : null,
+      realRates,
       appliesWithinSeconds: this.credits.pricingCacheSeconds,
     };
   }
@@ -252,6 +309,8 @@ export class AdminAiCreditsService {
       const current = await this.credits.catalogue.getSettings();
       const next = { ...current, ...body.credits };
       if (next.criticalThreshold >= next.lowThreshold) throw new InvalidThresholdsError();
+      // cost + margin turns USD model prices into ₹: it can't run without the rate
+      if (next.pricingMode === "cost_plus" && !next.usdInrRate) throw new UsdRateRequiredError();
       const changed = await this.credits.catalogue.updateSettings(body.credits, AdminAiCreditsService.actor(admin, ip));
       Object.assign(
         changes,

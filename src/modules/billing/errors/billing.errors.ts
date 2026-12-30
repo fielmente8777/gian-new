@@ -214,3 +214,31 @@ export class AiWalletSuspendedError extends ForbiddenError {
     });
   }
 }
+
+export class PaymentLinkNotFoundError extends NotFoundError {
+  constructor() {
+    super("Payment link not found", { code: "PAYMENT_LINK_NOT_FOUND" });
+  }
+}
+
+export class PaymentLinkClosedError extends ConflictError {
+  constructor(status: string) {
+    super(`This payment link is ${status}: make a new one.`, { code: "PAYMENT_LINK_CLOSED" });
+  }
+}
+
+export class PaymentLinksNotConfiguredError extends ServiceUnavailableError {
+  constructor() {
+    super("Razorpay is not set up on this server, so payment links can't be made.", {
+      code: "PAYMENT_LINKS_NOT_CONFIGURED",
+    });
+  }
+}
+
+export class PaymentLinkWhatsappOffError extends ConflictError {
+  constructor() {
+    super("WhatsApp from the Eazotel number is not set up on this server. Send by email or use Share on WhatsApp.", {
+      code: "WHATSAPP_NOT_CONFIGURED",
+    });
+  }
+}

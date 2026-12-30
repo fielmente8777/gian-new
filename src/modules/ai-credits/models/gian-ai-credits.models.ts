@@ -367,6 +367,13 @@ export interface IAiCreditSettings {
   servicePrices?: Record<string, number> | null;
   // display only: tokens shown per Rs of wallet balance on the recharge packages
   tokensPerRupee?: number;
+  // how hotels are charged (gian pricing.ts chargeRates): 'flat' (missing) = servicePrices;
+  // 'cost_plus' = what the provider charged us x marginMultiplier, in Rs
+  pricingMode?: "flat" | "cost_plus";
+  // Rs the hotel pays per Rs of provider cost (1.5: we pay Rs 100, the hotel pays Rs 150); never below 1
+  marginMultiplier?: number;
+  // Rs per US dollar, to turn USD model prices into Rs; null = not set
+  usdInrRate?: number | null;
   updatedBy?: string | null;
 }
 
@@ -397,6 +404,9 @@ const aiCreditSettingsSchema = new Schema<IAiCreditSettings>(
       },
     },
     tokensPerRupee: { type: Number, default: 100_000, min: 1, max: 100_000_000, validate: wholeCredits },
+    pricingMode: { type: String, enum: ["flat", "cost_plus"], default: "flat" },
+    marginMultiplier: { type: Number, default: 1.5, min: 1, max: 100 },
+    usdInrRate: { type: Number, default: null, min: 1, max: 1000 },
     updatedBy: { type: String, default: null },
   },
   { timestamps: true, versionKey: false },

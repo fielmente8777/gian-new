@@ -194,7 +194,18 @@ export interface CreditSettings {
    * (₹499 ≈ 49.9M tokens). The wallet and every charge stay in ₹.
    */
   tokensPerRupee: number;
+  /**
+   * How hotels are charged. flat: servicePrices per use. cost_plus: every use at what the
+   * provider charged us, in ₹, × marginMultiplier (owner 2026-12-29: we pay ₹100, the hotel ₹150).
+   */
+  pricingMode: PricingMode;
+  /** ₹ the hotel pays per ₹ of provider cost; 1.5 = 50% on top. Never below 1. */
+  marginMultiplier: number;
+  /** ₹ per US dollar for charging in cost_plus mode; null = not set (USD prices can't be converted) */
+  usdInrRate: number | null;
 }
+
+export type PricingMode = "flat" | "cost_plus";
 
 export interface Changed<T> {
   before: T;
@@ -380,6 +391,11 @@ export interface PoolSettings {
   /** for showing ₹ next to USD; null = not set, nothing converted */
   usdInrRate: number | null;
   usdInrRateUpdatedAt: Date | null;
+  /**
+   * the UTC day (YYYY-MM-DD) hotels started paying for AI. The profit screens count AI cost before
+   * it as the free trial, apart from the profit of paid use. null = AI is still free.
+   */
+  chargingFrom: string | null;
   updatedBy: string | null;
 }
 export type PoolSettingsInput = Partial<
@@ -392,6 +408,7 @@ export type PoolSettingsInput = Partial<
     | "alertWhatsappNumbers"
     | "alertWhatsappTemplate"
     | "alertMaxReminders"
+    | "chargingFrom"
   >
 >;
 
@@ -404,6 +421,7 @@ export const DEFAULT_POOL_SETTINGS: PoolSettings = {
   alertMaxReminders: 3,
   usdInrRate: null,
   usdInrRateUpdatedAt: null,
+  chargingFrom: null,
   updatedBy: null,
 };
 

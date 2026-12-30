@@ -204,6 +204,9 @@ export class CreditCatalogueRepository implements CreditCatalogueStore {
       fallbackCreditsPerRequest: s.fallbackCreditsPerRequest ?? 1,
       servicePrices: { ...(s.servicePrices ?? {}) },
       tokensPerRupee: s.tokensPerRupee ?? 100_000,
+      pricingMode: s.pricingMode === "cost_plus" ? "cost_plus" : "flat",
+      marginMultiplier: s.marginMultiplier ?? 1.5,
+      usdInrRate: s.usdInrRate ?? null,
     };
   }
 }

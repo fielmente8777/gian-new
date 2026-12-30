@@ -21,14 +21,69 @@ import type {
   UpdatePricingBody,
   UpdateTopUpBody,
   WalletStatusBody,
+  InsightsQuery,
+  PaymentLinkListQuery,
+  CreatePaymentLinkBody,
+  SendPaymentLinkBody,
 } from "../dtos/admin-ai-credits.dto.js";
 import { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 import type { AdminAiCreditsService } from "../services/admin-ai-credits.service.js";
+import type { AdminAiPaymentLinksService } from "../services/admin-ai-payment-links.service.js";
 
 /** /api/v1/admin/ai-credits: the admin console's AI credits screens. */
 export class AdminAiCreditsController extends BaseController {
-  constructor(private readonly credits: AdminAiCreditsService) {
+  constructor(
+    private readonly credits: AdminAiCreditsService,
+    private readonly links: AdminAiPaymentLinksService,
+  ) {
     super();
+  }
+
+  async profit(req: Request, res: Response): Promise<void> {
+    const { days } = req.validated?.query as InsightsQuery;
+    this.ok(res, await this.credits.profit(days));
+  }
+
+  async clientInsight(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as AiClientParams;
+    const { days } = req.validated?.query as InsightsQuery;
+    this.ok(res, await this.credits.clientInsight(ndid, days));
+  }
+
+  async adoption(req: Request, res: Response): Promise<void> {
+    const { days } = req.validated?.query as InsightsQuery;
+    this.ok(res, await this.credits.adoption(days));
+  }
+
+  async paymentLinks(req: Request, res: Response): Promise<void> {
+    const query = req.validated?.query as PaymentLinkListQuery;
+    this.ok(res, await this.links.list(AdminAuthenticateMiddleware.of(req), query));
+  }
+
+  async linkContacts(req: Request, res: Response): Promise<void> {
+    const { ndid } = req.validated?.params as AiClientParams;
+    this.ok(res, await this.links.contacts(AdminAuthenticateMiddleware.of(req), ndid));
+  }
+
+  async createPaymentLink(req: Request, res: Response): Promise<void> {
+    const body = req.body as CreatePaymentLinkBody;
+    this.created(res, await this.links.create(AdminAuthenticateMiddleware.of(req), body, req.ip));
+  }
+
+  async sendPaymentLink(req: Request, res: Response): Promise<void> {
+    const { id } = req.validated?.params as IdParams;
+    const body = req.body as SendPaymentLinkBody;
+    this.ok(res, await this.links.send(AdminAuthenticateMiddleware.of(req), id, body, req.ip));
+  }
+
+  async refreshPaymentLink(req: Request, res: Response): Promise<void> {
+    const { id } = req.validated?.params as IdParams;
+    this.ok(res, await this.links.refresh(AdminAuthenticateMiddleware.of(req), id));
+  }
+
+  async cancelPaymentLink(req: Request, res: Response): Promise<void> {
+    const { id } = req.validated?.params as IdParams;
+    this.ok(res, await this.links.cancel(AdminAuthenticateMiddleware.of(req), id, req.ip));
   }
 
   async overview(_req: Request, res: Response): Promise<void> {

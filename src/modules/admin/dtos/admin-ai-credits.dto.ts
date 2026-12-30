@@ -206,6 +206,21 @@ export class AiSettingsDto extends BaseDto {
               description:
                 "Price per use in ₹ by service, above 0 (replaces the whole list). A service left out costs gian's default price",
             }),
+          pricingMode: z.enum(["flat", "cost_plus"]).meta({
+            description: "flat: the price per use above. cost_plus: what the AI cost us × marginMultiplier (needs usdInrRate)",
+          }),
+          marginMultiplier: z
+            .number()
+            .min(1, "The hotel can't pay less than the AI costs us")
+            .max(100)
+            .refine((n) => Math.abs(n * 1000 - Math.round(n * 1000)) < 1e-6, "At most 3 decimals")
+            .meta({ description: "₹ the hotel pays per ₹ the AI costs us: 1.5 = we pay ₹100, the hotel pays ₹150" }),
+          usdInrRate: z
+            .number()
+            .min(1)
+            .max(1000)
+            .nullable()
+            .meta({ description: "₹ per US dollar, to charge USD model prices in ₹ (also used for display)" }),
         })
         .partial()
         .optional()
@@ -216,6 +231,12 @@ export class AiSettingsDto extends BaseDto {
           lowRunwayDays: z.number().min(0).max(365),
           alertEmails: z.array(z.string().trim().toLowerCase().pipe(z.email())).max(20),
           usdInrRate: z.number().positive().max(1000).nullable(),
+          chargingFrom: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a day like 2027-01-01")
+            .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Not a real day")
+            .nullable()
+            .meta({ description: "UTC day hotels started paying for AI; before it is the free trial. null = still free" }),
           alertWhatsappNumbers: z
             .array(
               z
@@ -302,6 +323,67 @@ export class UsageQueryDto extends BaseDto {
 }
 export type UsageQuery = z.infer<typeof UsageQueryDto.schema>;
 
+export class InsightsQueryDto extends BaseDto {
+  static override readonly schema = z.object({ days: z.coerce.number().int().min(1).max(732).default(30) });
+}
+export type InsightsQuery = z.infer<typeof InsightsQueryDto.schema>;
+
+// ── payment links ───────────────────────────────────────────────────────────────────────
+
+const phoneOrEmail = z.string().trim().min(3).max(200);
+
+export class PaymentLinkListQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    before: objectId.optional().meta({ description: "`nextCursor` from the previous page" }),
+    ndid: ndid.optional().meta({ description: "only this client's links" }),
+    status: z.enum(["created", "paid", "expired", "cancelled"]).optional(),
+  });
+}
+export type PaymentLinkListQuery = z.infer<typeof PaymentLinkListQueryDto.schema>;
+
+export class CreatePaymentLinkDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      ndid,
+      packageId: objectId.optional().meta({ description: "a package from Pricing & packages" }),
+      amount: z
+        .number()
+        .int("Use whole rupees")
+        .min(1)
+        .max(10_000_000)
+        .optional()
+        .meta({ description: "or any amount in ₹ before GST, added to the wallet ₹ for ₹" }),
+      expiresInDays: z.number().int().min(1).max(90).default(7),
+      note: z.string().trim().max(500).optional().meta({ description: "added to the email" }),
+    })
+    .refine((v) => Boolean(v.packageId) !== (v.amount !== undefined), "Pick a package or type an amount (one of them)");
+}
+export type CreatePaymentLinkBody = z.infer<typeof CreatePaymentLinkDto.schema>;
+
+export class SendPaymentLinkDto extends BaseDto {
+  static override readonly schema = z
+    .object({
+      channel: z.enum(["email", "whatsapp"]),
+      to: z.array(phoneOrEmail).min(1).max(10),
+    })
+    .superRefine((v, ctx) => {
+      for (const to of v.to) {
+        const ok =
+          v.channel === "email"
+            ? z.email().safeParse(to.toLowerCase()).success
+            : /^\+?[\d\s-]{10,20}$/.test(to);
+        if (!ok)
+          ctx.addIssue({
+            code: "custom",
+            message:
+              v.channel === "email" ? `${to} is not an email address` : `${to}: use a phone number with its country code`,
+          });
+      }
+    });
+}
+export type SendPaymentLinkBody = z.infer<typeof SendPaymentLinkDto.schema>;
+
 export class CostsQueryDto extends BaseDto {
   static override readonly schema = z.object({ days: z.coerce.number().int().min(7).max(180).default(30) });
 }
@@ -346,3 +428,14 @@ export const topUpSchema = loose("the top-up");
 export const reconciliationSchema = loose("days (openaiUsd, trackedUsd, billedUsd, gapUsd), totals, lineItems");
 export const syncStatusSchema = loose("at, ok, from, to, rows, error");
 export const aiAuditPageSchema = loose("items from gian's aiadminauditlogs, nextCursor");
+export const aiProfitSchema = loose(
+  "rates (usdInrRate, rateAssumed, marginMultiplier, chargingFrom), totals (charged, cost, costUsd, profit, atMargin, paid, gstCollected, billed, billedUsd, unattributed), phases (free, charging), clients, services, packages, daily, monthly",
+);
+export const aiClientInsightSchema = loose(
+  "rates, totals (cost, costUsd, charged, profit, atMargin, tokens, paid), phases (free, charging), services, models, daily, monthly",
+);
+export const aiAdoptionSchema = loose("totals (clients, usingAi, adoptionPct, active7, newInPeriod, paying), features, clients, daily");
+export const paymentLinkSchema = loose("the payment link (linkId, url, status, package, credits, amounts, sends)");
+export const paymentLinkPageSchema = loose("items, nextCursor, configured, whatsappReady");
+export const paymentLinkSendSchema = loose("results per address (ok, error), link");
+export const linkContactsSchema = loose("hotelName, emails, phones");

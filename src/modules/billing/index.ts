@@ -48,3 +48,15 @@ export type {
   SettingsInput,
   SupportLevel,
 } from "./types/billing.types.js";
+export {
+  AiPaymentLinkService,
+  CUSTOM_PACKAGE_ID,
+  type CreatePaymentLinkInput,
+  type LinkContacts,
+  type SendResult,
+} from "./services/ai-payment-link.service.js";
+export type {
+  PaymentLinkChannel,
+  PaymentLinkRecord,
+  PaymentLinkStatus,
+} from "./types/ai-payment-link.types.js";

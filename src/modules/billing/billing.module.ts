@@ -2,7 +2,7 @@ import type { Router } from "express";
 
 import type { Mailer } from "../../integrations/mail/mailer.js";
 import type { RazorpayConfig } from "../../integrations/razorpay/razorpay.config.js";
-import { RazorpayClient, type PaymentGateway } from "../../integrations/razorpay/razorpay.client.js";
+import { RazorpayClient, type PaymentGateway, type PaymentLinkGateway } from "../../integrations/razorpay/razorpay.client.js";
 import { ZohoBooksClient, type ZohoBooksApi, type ZohoLedgerApi } from "../../integrations/zoho/zoho-books.client.js";
 import type { ZohoConfig } from "../../integrations/zoho/zoho.config.js";
 import type { Logger } from "../../shared/logger/logger.js";
@@ -17,6 +17,10 @@ import { OfferRepository } from "./repositories/offer.repository.js";
 import { PaymentRepository } from "./repositories/payment.repository.js";
 import { BillingRoutes } from "./routes/billing.routes.js";
 import { AiCreditCheckoutService, type AiCreditWallets } from "./services/ai-credit-checkout.service.js";
+import { AiPaymentLinkService } from "./services/ai-payment-link.service.js";
+import { AiPaymentLinkRepository } from "./repositories/ai-payment-link.repository.js";
+import type { PaymentLinkStore } from "./types/ai-payment-link.types.js";
+import type { WhatsappSender } from "../../integrations/whatsapp/whatsapp-cloud.client.js";
 import { AutoRenewService } from "./services/auto-renew.service.js";
 import { SeatAllowanceService } from "./services/seat-allowance.service.js";
 import { BillingCatalogueService } from "./services/billing-catalogue.service.js";
@@ -71,6 +75,8 @@ export interface BillingModuleDeps {
   aiCredits?: AiCreditWallets;
   /** the hotel's name, emails and address (profiles + users), for checkout and invoices */
   hotel: HotelLookup;
+  /** Eazotel's WhatsApp (through gian), for AI wallet payment links; null/left out = email only */
+  whatsapp?: WhatsappSender | null;
   /** Tests replace the Mongo stores and Razorpay. */
   overrides?: {
     catalogue?: CatalogueStore;
@@ -86,6 +92,9 @@ export interface BillingModuleDeps {
     /** the copy of credit notes, recurring invoices and expenses */
     zohoBooksExtrasStore?: ZohoBooksExtrasStore;
     zohoLedgerApi?: ZohoLedgerApi | null;
+    paymentLinks?: PaymentLinkStore;
+    /** Razorpay payment links; left out = the Razorpay client, when it is one */
+    linkGateway?: PaymentLinkGateway | null;
     /** base64 32-byte key for the stored Zoho refresh token */
     zohoTokenKey?: string;
     now?: () => Date;
@@ -112,6 +121,8 @@ export interface BillingPort {
   seats: SeatAllowanceService;
   /** AI credit recharges, paid like plans */
   aiCredits: AiCreditCheckoutService;
+  /** AI wallet payment links staff make and send from the console */
+  paymentLinks: AiPaymentLinkService;
 }
 
 /**
@@ -131,6 +142,7 @@ export class BillingModule implements AppModule {
     zoho: ZohoStore;
     zohoBooks: ZohoBooksStore;
     zohoBooksExtras: ZohoBooksExtrasStore;
+    paymentLinks: PaymentLinkStore;
   };
   private readonly zohoPoller: ZohoPoller | null;
 
@@ -146,6 +158,7 @@ export class BillingModule implements AppModule {
       zoho: overrides.zohoStore ?? new ZohoRepository(),
       zohoBooks: overrides.zohoBooksStore ?? new ZohoBooksRepository(),
       zohoBooksExtras: overrides.zohoBooksExtrasStore ?? new ZohoBooksExtrasRepository(),
+      paymentLinks: overrides.paymentLinks ?? new AiPaymentLinkRepository(),
     };
     const gateway = overrides.gateway !== undefined ? overrides.gateway : RazorpayClient.fromConfig(deps.razorpay);
     if (!gateway) logger.warn("RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET not set: online payments are off");
@@ -254,7 +267,31 @@ export class BillingModule implements AppModule {
       // the same Razorpay / Zoho Books switch as plans
       { provider, connected: zohoConnected, invoicing: zohoInvoicing },
     );
-    const webhook = new BillingWebhookService(gateway, checkout, autoRenew, logger, aiCreditCheckout, this.stores.payments);
+    const linkGateway =
+      overrides.linkGateway !== undefined ? overrides.linkGateway : gateway instanceof RazorpayClient ? gateway : null;
+    const paymentLinks = new AiPaymentLinkService(
+      this.stores.paymentLinks,
+      this.stores.payments,
+      deps.aiCredits ?? BillingModule.noAiCredits,
+      catalogue,
+      aiCreditCheckout,
+      linkGateway,
+      deps.hotel,
+      deps.mailer,
+      deps.whatsapp ?? null,
+      logger,
+      undefined,
+      now,
+    );
+    const webhook = new BillingWebhookService(
+      gateway,
+      checkout,
+      autoRenew,
+      logger,
+      aiCreditCheckout,
+      this.stores.payments,
+      paymentLinks,
+    );
     const zohoSync = new ZohoSyncService(
       this.stores.zoho,
       zohoConnection,
@@ -310,6 +347,7 @@ export class BillingModule implements AppModule {
       zoho: { connection: zohoConnection, customers: zohoCustomers, sync: zohoSync, books: zohoBooks, extras: zohoExtras },
       seats: new SeatAllowanceService(deps.subscriptions, catalogueStore, now),
       aiCredits: aiCreditCheckout,
+      paymentLinks,
     };
     this.router = new BillingRoutes(
       new BillingController(catalogue, checkout, autoRenew, webhook, invoices, zohoConnection, zohoSync, aiCreditCheckout),
@@ -333,6 +371,7 @@ export class BillingModule implements AppModule {
     if (details instanceof BillingDetailsRepository) await details.ensureIndexes();
     if (offers instanceof OfferRepository) await offers.ensureIndexes();
     if (payments instanceof PaymentRepository) await payments.ensureIndexes();
+    if (this.stores.paymentLinks instanceof AiPaymentLinkRepository) await this.stores.paymentLinks.ensureIndexes();
     if (this.stores.zoho instanceof ZohoRepository) await this.stores.zoho.ensureIndexes();
     if (this.stores.zohoBooks instanceof ZohoBooksRepository) await this.stores.zohoBooks.ensureIndexes();
     if (this.stores.zohoBooksExtras instanceof ZohoBooksExtrasRepository) await this.stores.zohoBooksExtras.ensureIndexes();

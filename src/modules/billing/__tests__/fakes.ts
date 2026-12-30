@@ -4,7 +4,16 @@ import { createHmac } from "node:crypto";
 import { pino } from "pino";
 
 import type { Mailer, MailMessage } from "../../../integrations/mail/mailer.js";
-import type { PaymentGateway } from "../../../integrations/razorpay/razorpay.client.js";
+import type { PaymentGateway, PaymentLink, PaymentLinkGateway } from "../../../integrations/razorpay/razorpay.client.js";
+import type { WhatsappSender } from "../../../integrations/whatsapp/whatsapp-cloud.client.js";
+import type {
+  NewPaymentLink,
+  PaymentLinkQuery,
+  PaymentLinkRecord,
+  PaymentLinkSend,
+  PaymentLinkStatus,
+  PaymentLinkStore,
+} from "../types/ai-payment-link.types.js";
 import type {
   ActivatePeriod,
   AutoRenewal,
@@ -600,5 +609,83 @@ export class TestBillingPort {
       activated,
       port: module.port,
     };
+  }
+}
+
+/** Razorpay payment links without the network: a test marks one paid with `pay()`. */
+export class FakeLinkGateway implements PaymentLinkGateway {
+  readonly links = new Map<string, PaymentLink & { referenceId: string; expiresAt: Date; notes: Record<string, string> }>();
+
+  async createPaymentLink(input: Parameters<PaymentLinkGateway["createPaymentLink"]>[0]): Promise<PaymentLink> {
+    const id = `plink_${this.links.size + 1}`;
+    const link = {
+      id,
+      url: `https://rzp.io/rzp/${id}`,
+      status: "created" as const,
+      amountPaise: input.amountPaise,
+      payments: [],
+      referenceId: input.referenceId,
+      expiresAt: input.expiresAt,
+      notes: input.notes,
+    };
+    this.links.set(id, link);
+    return { ...link };
+  }
+  async fetchPaymentLink(id: string): Promise<PaymentLink> {
+    return { ...this.links.get(id)! };
+  }
+  async cancelPaymentLink(id: string): Promise<PaymentLink> {
+    const link = this.links.get(id)!;
+    link.status = "cancelled";
+    return { ...link };
+  }
+  pay(id: string, paymentId = `pay_${id}`) {
+    const link = this.links.get(id)!;
+    link.status = "paid";
+    link.payments = [{ paymentId, method: "upi" }];
+  }
+}
+
+export class InMemoryPaymentLinks implements PaymentLinkStore {
+  readonly rows: PaymentLinkRecord[] = [];
+  async create(link: NewPaymentLink): Promise<PaymentLinkRecord> {
+    const row: PaymentLinkRecord = { ...link, id: String(this.rows.length + 1).padStart(24, "0"), paidAt: null, paymentId: null, sends: [] };
+    this.rows.push(row);
+    return { ...row };
+  }
+  async byId(id: string) {
+    const row = this.rows.find((r) => r.id === id);
+    return row ? { ...row, sends: [...row.sends] } : null;
+  }
+  async byLinkId(linkId: string) {
+    const row = this.rows.find((r) => r.linkId === linkId);
+    return row ? { ...row } : null;
+  }
+  async list(query: PaymentLinkQuery) {
+    const items = this.rows
+      .filter((r) => (!query.ndid || r.ndid === query.ndid) && (!query.status || r.status === query.status))
+      .reverse()
+      .slice(0, query.limit);
+    return { items, nextCursor: null };
+  }
+  async setStatus(linkId: string, status: Exclude<PaymentLinkStatus, "created">, paid?: { paymentId: string; at: Date }) {
+    const row = this.rows.find((r) => r.linkId === linkId && r.status === "created");
+    if (!row) return;
+    row.status = status;
+    if (paid) Object.assign(row, { paidAt: paid.at, paymentId: paid.paymentId });
+  }
+  async addSend(id: string, send: PaymentLinkSend) {
+    this.rows.find((r) => r.id === id)?.sends.push(send);
+  }
+}
+
+/** Records every WhatsApp template sent; `fail` makes the next sends throw. */
+export class RecordingLinkWhatsapp implements WhatsappSender {
+  readonly sent: { to: string; template: string; language: string; params: string[] }[] = [];
+  fail = false;
+  async sendTemplate(input: { to: string; template: string; language: string; params: string[] }) {
+    if (this.fail) throw new Error("(#132001) Template name does not exist in the translation");
+    this.sent.push(input);
+    return `wamid.${this.sent.length}`;
   }
 }

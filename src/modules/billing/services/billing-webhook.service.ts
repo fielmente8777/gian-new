@@ -3,6 +3,7 @@ import type { Logger } from "../../../shared/logger/logger.js";
 import { WebhookNotConfiguredError, WebhookSignatureInvalidError } from "../errors/billing.errors.js";
 import type { PaymentStore } from "../types/billing.types.js";
 import { AiCreditCheckoutService } from "./ai-credit-checkout.service.js";
+import type { AiPaymentLinkService } from "./ai-payment-link.service.js";
 import type { AutoRenewService } from "./auto-renew.service.js";
 import type { CheckoutService } from "./checkout.service.js";
 
@@ -18,6 +19,7 @@ interface WebhookBody {
   event?: string;
   payload?: {
     payment?: { entity?: PaymentEntity };
+    payment_link?: { entity?: { id?: string; status?: string } };
     subscription?: { entity?: { id?: string; notes?: { ndid?: string } | unknown[] } };
   };
 }
@@ -27,7 +29,8 @@ interface WebhookBody {
  * browser never came back (closed tab, lost network) and drives auto-renew. Events for orders
  * that are not ours (gian's old checkout uses the same Razorpay account) are ignored.
  *
- * Subscribe to: payment.captured, payment.failed, order.paid, subscription.authenticated,
+ * Subscribe to: payment.captured, payment.failed, order.paid, payment_link.paid,
+ * payment_link.expired, payment_link.cancelled, subscription.authenticated,
  * subscription.activated, subscription.charged, subscription.halted, subscription.paused,
  * subscription.resumed, subscription.cancelled, subscription.completed.
  */
@@ -39,6 +42,7 @@ export class BillingWebhookService {
     private readonly logger: Logger,
     private readonly aiCredits: AiCreditCheckoutService | null = null,
     private readonly payments: Pick<PaymentStore, "findByOrderId"> | null = null,
+    private readonly paymentLinks: Pick<AiPaymentLinkService, "onWebhook"> | null = null,
   ) {}
 
   async handle(rawBody: Buffer | undefined, signature: string | undefined): Promise<void> {
@@ -49,6 +53,13 @@ export class BillingWebhookService {
     const event = body.event ?? "";
     const payment = body.payload?.payment?.entity;
     this.logger.info({ event, paymentId: payment?.id, orderId: payment?.order_id }, "razorpay webhook");
+
+    // AI wallet payment links staff sent from the admin console
+    if (event.startsWith("payment_link.")) {
+      const link = body.payload?.payment_link?.entity;
+      if (link && this.paymentLinks) await this.paymentLinks.onWebhook(event, link, payment ?? null);
+      return;
+    }
 
     if (event.startsWith("subscription.")) {
       const entity = body.payload?.subscription?.entity;

@@ -329,7 +329,8 @@ export class AiCreditCheckoutService {
       credits: bought.credits,
       orderId,
       paymentId: paid.paymentId,
-      description: `${bought.packageName} package recharge`,
+      // a custom-amount payment link has no package
+      description: bought.packageId === "custom" ? "Recharge by payment link" : `${bought.packageName} package recharge`,
       amountPaise: payment.amount,
       currency: payment.currency,
     });

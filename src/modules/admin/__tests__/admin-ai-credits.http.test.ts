@@ -414,6 +414,37 @@ describe("admin AI credits", () => {
     });
   });
 
+  describe("profit and one client's AI", () => {
+    it("saves the day charging started, and splits the free trial from paid use", async () => {
+      const day = UtcDays.of(new Date());
+      const bad = await call("PUT", `${AI}/settings`, boss, { pool: { chargingFrom: "2027-13-45" } });
+      assert.equal(bad.status, 400);
+      const saved = await json(await call("PUT", `${AI}/settings`, boss, { pool: { chargingFrom: day, usdInrRate: 90 } }));
+      assert.equal(saved.data.pool.chargingFrom, day);
+
+      ai.insights.billed = [{ date: day, model: "gpt-6.1-terra", usd: 1 }];
+      ai.insights.callRows = [
+        {
+          date: day, tenantId: "corbett", service: "whatsapp_ai", provider: "openai", model: "gpt-6.1-terra", calls: 3,
+          failed: 0, tokens: 3000, inputTokens: 2900, outputTokens: 100, cost: 0, costCurrency: "UNKNOWN", lastAt: new Date(),
+        },
+      ];
+      ai.insights.chargeRows = [{ date: day, tenantId: "corbett", service: "whatsapp_ai", uses: 3, failed: 0, charged: 150 }];
+
+      const res = await json(await call("GET", `${AI}/clients/corbett/insight?days=30`, boss));
+      assert.equal(res.data.hotelName, "Corbett The Grand");
+      assert.equal(res.data.chargingFrom, day);
+      assert.equal(res.data.totals.cost, 90);
+      assert.equal(res.data.phases.charging.profit, 60);
+
+      const usage = await json(await call("GET", `${AI}/openai/usage?days=30`, boss));
+      assert.equal(usage.data.rates.usdInrRate, 90);
+
+      // a manager without credits.pricing can't see what clients cost
+      assert.equal((await call("GET", `${AI}/clients/corbett/insight`, manager)).status, 403);
+    });
+  });
+
   describe("the OpenAI account", () => {
     it("top-ups, sync and the overview add up", async () => {
       const today = UtcDays.of(new Date());

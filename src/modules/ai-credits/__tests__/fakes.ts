@@ -2,6 +2,14 @@ import { pino } from "pino";
 
 import type { Mailer, MailMessage } from "../../../integrations/mail/mailer.js";
 import { AiCreditsModule, type AiCreditsPort } from "../ai-credits.module.js";
+import type {
+  ActiveDay,
+  AiInsightsStore,
+  BilledDay,
+  CallDay,
+  ChargeDay,
+  PaidRecharge,
+} from "../types/ai-insights.types.js";
 import {
   DuplicatePricingError,
   IdempotencyKeyReusedError,
@@ -278,6 +286,9 @@ export const DEFAULT_CREDIT_SETTINGS: CreditSettings = {
   fallbackCreditsPerRequest: 1,
   servicePrices: {},
   tokensPerRupee: 100_000,
+  pricingMode: "flat",
+  marginMultiplier: 1.5,
+  usdInrRate: null,
 };
 
 export class InMemoryCatalogue implements CreditCatalogueStore {
@@ -564,6 +575,46 @@ export class FakeOpenAiUsage implements OpenAiUsageApi {
   }
 }
 
+/** Profit / adoption data set directly by a test; every query returns what was set. */
+export class InMemoryInsights implements AiInsightsStore {
+  callRows: CallDay[] = [];
+  chargeRows: ChargeDay[] = [];
+  billed: BilledDay[] = [];
+  paidRows: PaidRecharge[] = [];
+  free = new Map<string, number>();
+  days: ActiveDay[] = [];
+  first = new Map<string, Date>();
+
+  private static inside(date: string, from: Date, to: Date) {
+    return date >= from.toISOString().slice(0, 10) && date <= to.toISOString().slice(0, 10);
+  }
+
+  async callDays(from: Date, to: Date, tenantId?: string) {
+    return this.callRows.filter((c) => InMemoryInsights.inside(c.date, from, to) && (!tenantId || c.tenantId === tenantId));
+  }
+  async modelTokenDays(from: Date, to: Date) {
+    return (await this.callDays(from, to)).map((c) => ({ date: c.date, provider: c.provider, model: c.model, tokens: c.tokens }));
+  }
+  async chargeDays(from: Date, to: Date, tenantId?: string) {
+    return this.chargeRows.filter((c) => InMemoryInsights.inside(c.date, from, to) && (!tenantId || c.tenantId === tenantId));
+  }
+  async billedDays(fromDay: string, toDay: string) {
+    return this.billed.filter((b) => b.date >= fromDay && b.date <= toDay);
+  }
+  async paid(_from: Date, _to: Date, ndid?: string) {
+    return this.paidRows.filter((p) => !ndid || p.ndid === ndid);
+  }
+  async freeCredits() {
+    return this.free;
+  }
+  async activeDays() {
+    return this.days;
+  }
+  async firstCalls(ids: string[]) {
+    return new Map([...this.first].filter(([id]) => ids.includes(id)));
+  }
+}
+
 /** The real AiCreditsModule over in-memory stores, a fake OpenAI and a recording mailer. */
 export class TestAiCredits {
   private constructor(
@@ -580,6 +631,7 @@ export class TestAiCredits {
     readonly whatsapp: RecordingWhatsapp,
     readonly usageApi: FakeOpenAiUsage,
     readonly chats: InMemoryChatUsage,
+    readonly insights: InMemoryInsights,
   ) {}
 
   static create(options: { recipients?: string[]; openai?: boolean; supportEmail?: string } = {}): TestAiCredits {
@@ -595,6 +647,7 @@ export class TestAiCredits {
     const whatsapp = new RecordingWhatsapp();
     const usageApi = new FakeOpenAiUsage();
     const chats = new InMemoryChatUsage();
+    const insights = new InMemoryInsights();
     const module = new AiCreditsModule({
       logger: pino({ level: "silent" }),
       mailer,
@@ -615,6 +668,7 @@ export class TestAiCredits {
         state,
         client: options.openai === false ? null : openai,
         usageApi: options.openai === false ? null : usageApi,
+        insights,
       },
     });
     return new TestAiCredits(
@@ -631,6 +685,7 @@ export class TestAiCredits {
       whatsapp,
       usageApi,
       chats,
+      insights,
     );
   }
 }

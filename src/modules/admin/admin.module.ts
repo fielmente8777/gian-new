@@ -118,6 +118,7 @@ import { AdminTeamPhonesRoutes } from "./routes/admin-team-phones.routes.js";
 import { AdminEmailChecksRoutes } from "./routes/admin-email-checks.routes.js";
 import { AdminRoutes } from "./routes/admin.routes.js";
 import { AdminAiCreditsService } from "./services/admin-ai-credits.service.js";
+import { AdminAiPaymentLinksService } from "./services/admin-ai-payment-links.service.js";
 import { AdminAuditDetailService } from "./services/admin-audit-detail.service.js";
 import { AdminClientDeletionsService } from "./services/admin-client-deletions.service.js";
 import { AdminSubscriptionHistoryService } from "./services/admin-subscription-history.service.js";
@@ -491,7 +492,10 @@ export class AdminModule implements AppModule {
         this.authenticate,
       ),
       new AdminAiCreditsRoutes(
-        new AdminAiCreditsController(new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids(), clientStates)),
+        new AdminAiCreditsController(
+          new AdminAiCreditsService(aiCredits, profiles, audit, () => clientTrash.ndids(), clientStates),
+          new AdminAiPaymentLinksService(billing.paymentLinks, profiles, audit),
+        ),
         this.authenticate,
       ),
       new AdminWhatsappWalletRoutes(new AdminWhatsappWalletController(whatsappWallet, "console"), this.authenticate),

@@ -37,6 +37,17 @@ import {
   UpdatePricingDto,
   UpdateTopUpDto,
   WalletStatusDto,
+  InsightsQueryDto,
+  aiProfitSchema,
+  aiAdoptionSchema,
+  aiClientInsightSchema,
+  PaymentLinkListQueryDto,
+  paymentLinkPageSchema,
+  CreatePaymentLinkDto,
+  paymentLinkSchema,
+  SendPaymentLinkDto,
+  paymentLinkSendSchema,
+  linkContactsSchema,
 } from "../dtos/admin-ai-credits.dto.js";
 import type { AdminAuthenticateMiddleware } from "../middlewares/admin-authenticate.middleware.js";
 
@@ -68,6 +79,43 @@ export class AdminAiCreditsRoutes extends BaseRoutes {
       },
       pricing,
       c.overview,
+    );
+    this.get(
+      "/profit",
+      {
+        summary: "Money in, AI cost and profit: in total, per client, per feature, per package and per day",
+        description:
+          "charged = what hotels' wallets were charged; cost = OpenAI's real bill shared out over clients by tokens " +
+          "(other providers at gian's price); profit = charged - cost. paid = recharges paid, before GST.",
+        query: InsightsQueryDto,
+        response: { schema: aiProfitSchema },
+      },
+      pricing,
+      c.profit,
+    );
+    this.get(
+      "/clients/:ndid/insight",
+      {
+        summary: "One client's AI use: what it cost us ($ and ₹), what it was charged, free trial apart",
+        description:
+          "Cost = the client's share of each day's OpenAI bill by tokens (other providers at gian's price). " +
+          "Days before the console's chargingFrom are the free trial. Days are UTC.",
+        params: AiClientParamsDto,
+        query: InsightsQueryDto,
+        response: { schema: aiClientInsightSchema },
+      },
+      pricing,
+      c.clientInsight,
+    );
+    this.get(
+      "/adoption",
+      {
+        summary: "How many clients use AI, which features, and who (out of every client not in the trash)",
+        query: InsightsQueryDto,
+        response: { schema: aiAdoptionSchema },
+      },
+      pricing,
+      c.adoption,
     );
     this.get(
       "/openai/costs",
@@ -246,6 +294,83 @@ export class AdminAiCreditsRoutes extends BaseRoutes {
       },
       pricing,
       c.audit,
+    );
+
+    // ── payment links (credits.manage, scoped) ─────────────────────────────────────────────
+    const linkErrors = {
+      404: "PAYMENT_LINK_NOT_FOUND, CLIENT_NOT_FOUND",
+      409: "PAYMENT_LINK_CLOSED, WHATSAPP_NOT_CONFIGURED",
+      503: "PAYMENT_LINKS_NOT_CONFIGURED",
+    };
+    this.get(
+      "/payment-links",
+      {
+        summary: "AI wallet payment links, newest first",
+        query: PaymentLinkListQueryDto,
+        response: { schema: paymentLinkPageSchema },
+      },
+      manage,
+      c.paymentLinks,
+    );
+    this.post(
+      "/payment-links",
+      {
+        summary: "Make a Razorpay payment link for a package or any amount (+ GST)",
+        description:
+          "Paid (webhook payment_link.paid, or /refresh): the credits go into the wallet once, with a GST invoice and " +
+          "a receipt, like a dashboard recharge. A custom amount adds the same ₹ as credits.",
+        body: CreatePaymentLinkDto,
+        response: { status: 201, schema: paymentLinkSchema },
+        errors: { ...linkErrors, 400: "AI_CREDIT_PACKAGE_NOT_AVAILABLE", 403: "AI_WALLET_SUSPENDED" },
+      },
+      manage,
+      c.createPaymentLink,
+    );
+    this.post(
+      "/payment-links/:id/send",
+      {
+        summary: "Send a payment link by email, or on WhatsApp from Eazotel's number",
+        description: "WhatsApp uses the approved template ai_credit_payment_link. Each address is tried and recorded.",
+        params: IdParamsDto,
+        body: SendPaymentLinkDto,
+        response: { schema: paymentLinkSendSchema },
+        errors: linkErrors,
+      },
+      manage,
+      c.sendPaymentLink,
+    );
+    this.post(
+      "/payment-links/:id/refresh",
+      {
+        summary: "Ask Razorpay if the link was paid (adds the credits if the webhook was missed)",
+        params: IdParamsDto,
+        response: { schema: paymentLinkSchema },
+        errors: linkErrors,
+      },
+      manage,
+      c.refreshPaymentLink,
+    );
+    this.post(
+      "/payment-links/:id/cancel",
+      {
+        summary: "Cancel an open payment link (a link paid meanwhile is credited instead)",
+        params: IdParamsDto,
+        response: { schema: paymentLinkSchema },
+        errors: linkErrors,
+      },
+      manage,
+      c.cancelPaymentLink,
+    );
+    this.get(
+      "/clients/:ndid/link-contacts",
+      {
+        summary: "The client's emails and phone, to send a payment link to",
+        params: AiClientParamsDto,
+        response: { schema: linkContactsSchema },
+        errors: notFound,
+      },
+      manage,
+      c.linkContacts,
     );
 
     // ── per client ────────────────────────────────────────────────────────────────────────

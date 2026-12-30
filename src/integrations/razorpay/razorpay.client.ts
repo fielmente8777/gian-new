@@ -36,6 +36,47 @@ export interface PaymentGateway {
   readonly webhookEnabled: boolean;
 }
 
+/** A Razorpay payment link, as we use it. */
+export interface PaymentLink {
+  id: string;
+  /** the page the hotel pays on, e.g. https://rzp.io/rzp/abc123 */
+  url: string;
+  status: "created" | "partially_paid" | "paid" | "expired" | "cancelled";
+  amountPaise: number;
+  /** captured payments made on the link */
+  payments: { paymentId: string; method: string | null }[];
+}
+
+/**
+ * Razorpay Payment Links: a hosted pay page staff can send a hotel (no login). Razorpay sends
+ * nothing itself (notify off): we send the link by email and WhatsApp. Its webhook
+ * `payment_link.paid` (or a check with fetchPaymentLink) says it was paid.
+ */
+export interface PaymentLinkGateway {
+  createPaymentLink(input: {
+    amountPaise: number;
+    currency: string;
+    /** ours, unique per link (at most 40 characters) */
+    referenceId: string;
+    description: string;
+    customer: { name?: string; email?: string; contact?: string };
+    expiresAt: Date;
+    notes: Record<string, string>;
+  }): Promise<PaymentLink>;
+  fetchPaymentLink(id: string): Promise<PaymentLink>;
+  cancelPaymentLink(id: string): Promise<PaymentLink>;
+}
+
+const paymentLinkSchema = z.object({
+  id: z.string(),
+  short_url: z.string(),
+  status: z.enum(["created", "partially_paid", "paid", "expired", "cancelled"]),
+  amount: z.number(),
+  payments: z
+    .array(z.object({ payment_id: z.string(), status: z.string(), method: z.string().nullish() }))
+    .nullish(),
+});
+
 /** A Razorpay API error, with Razorpay's own description. */
 export class RazorpayError extends Error {
   constructor(
@@ -57,7 +98,7 @@ const errorSchema = z.object({ error: z.object({ description: z.string().optiona
  * subscriptions for auto-renew, and the three signature checks. Every response is checked
  * with zod before it is used.
  */
-export class RazorpayClient implements PaymentGateway {
+export class RazorpayClient implements PaymentGateway, PaymentLinkGateway {
   readonly keyId: string;
   private readonly authHeader: string;
 
@@ -116,6 +157,46 @@ export class RazorpayClient implements PaymentGateway {
 
   async cancelSubscription(id: string): Promise<void> {
     await this.call("POST", `/subscriptions/${encodeURIComponent(id)}/cancel`, { cancel_at_cycle_end: 0 });
+  }
+
+  async createPaymentLink(input: Parameters<PaymentLinkGateway["createPaymentLink"]>[0]): Promise<PaymentLink> {
+    const customer = Object.fromEntries(Object.entries(input.customer).filter(([, v]) => Boolean(v)));
+    return RazorpayClient.link(
+      await this.call("POST", "/payment_links", {
+        amount: input.amountPaise,
+        currency: input.currency,
+        accept_partial: false,
+        reference_id: input.referenceId.slice(0, 40),
+        description: input.description.slice(0, 2048),
+        ...(Object.keys(customer).length ? { customer } : {}),
+        expire_by: Math.floor(input.expiresAt.getTime() / 1000),
+        // we send the link ourselves (email and WhatsApp from Eazotel)
+        notify: { sms: false, email: false },
+        reminder_enable: false,
+        notes: input.notes,
+      }),
+    );
+  }
+
+  async fetchPaymentLink(id: string): Promise<PaymentLink> {
+    return RazorpayClient.link(await this.call("GET", `/payment_links/${encodeURIComponent(id)}`));
+  }
+
+  async cancelPaymentLink(id: string): Promise<PaymentLink> {
+    return RazorpayClient.link(await this.call("POST", `/payment_links/${encodeURIComponent(id)}/cancel`, {}));
+  }
+
+  private static link(data: unknown): PaymentLink {
+    const r = paymentLinkSchema.parse(data);
+    return {
+      id: r.id,
+      url: r.short_url,
+      status: r.status,
+      amountPaise: r.amount,
+      payments: (r.payments ?? [])
+        .filter((p) => p.status === "captured")
+        .map((p) => ({ paymentId: p.payment_id, method: p.method ?? null })),
+    };
   }
 
   verifyPayment(orderId: string, paymentId: string, signature: string): boolean {
