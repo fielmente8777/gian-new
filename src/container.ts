@@ -15,6 +15,7 @@ import { ClientArchiveModule } from "./modules/client-archive/index.js";
 import { ClientServicesModule } from "./modules/client-services/index.js";
 import { HotelNotificationsModule } from "./modules/hotel-notifications/index.js";
 import { GoogleAdsModule } from "./modules/google-ads/index.js";
+import { ChatGptAdsModule } from "./modules/chatgpt-ads/index.js";
 import { GoogleAnalyticsModule } from "./modules/google-analytics/index.js";
 import { GoogleAccountsModule } from "./modules/google-accounts/index.js";
 import { GoogleBusinessModule } from "./modules/google-business/index.js";
@@ -371,6 +372,13 @@ export class Container {
       properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
       schedule: Container.schedules(config),
     });
+    const chatgptAds = new ChatGptAdsModule({
+      config: config.chatgptAds,
+      logger: this.logger,
+      auth: auth.authenticate,
+      properties: async (ndid) => (await profiles.port.findByNdid(ndid))?.properties.map((p) => p.hid) ?? [],
+      schedule: Container.schedules(config),
+    });
     const integrations = new IntegrationsModule({
       config: config.integrations,
       logger: this.logger,
@@ -491,6 +499,7 @@ export class Container {
       guestRequests,
       viewers,
       googleAds,
+      chatgptAds,
       integrations,
       businessCategories,
       googleAnalytics,

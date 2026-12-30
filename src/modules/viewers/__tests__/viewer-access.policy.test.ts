@@ -73,6 +73,14 @@ describe("view-only access policy", () => {
       assert.equal(decide("app", "GET", path).allowed, false, path);
     }
     assert.equal(decide("app", "POST", "/api/v1/google-ads/sync").allowed, false);
+    // ChatGPT Ads: the numbers, never the key or a sync
+    for (const path of ["/api/v1/chatgpt-ads/status", "/api/v1/chatgpt-ads/accounts/adacct_1/report"]) {
+      assert.deepEqual(decide("app", "GET", path), { allowed: true }, path);
+    }
+    assert.equal(decide("app", "GET", "/api/v1/chatgpt-ads/sync/on-open").allowed, false);
+    for (const [method, path] of [["POST", "/connect"], ["POST", "/sync"], ["DELETE", "/accounts/adacct_1"]] as const) {
+      assert.equal(decide("app", method, `/api/v1/chatgpt-ads${path}`).allowed, false, path);
+    }
     // the booking pages moved from nexon: read, never changed
     for (const path of ["/api/v1/booking-desk/calendar", "/api/v1/booking-desk/bookings", "/api/v1/booking-desk/payments", "/api/v1/rooms", "/api/v1/front-desk/bookings"]) {
       assert.deepEqual(decide("app", "GET", path), { allowed: true }, path);

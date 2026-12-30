@@ -81,6 +81,16 @@ describe("integrations", () => {
     });
   });
 
+  it("ChatGPT Ads: the property's own account, with a warning when its key stopped working", async () => {
+    const none = (await status.forProperty(HOTEL.ndid, HOTEL.hid)).apps.chatgpt_ads;
+    assert.equal(none.connected, false);
+    records.chatgptAds.push({ accountId: "adacct_1", name: "Lake hotel", hid: HOTEL.hid, broken: true, linkedAt: null });
+    const [first, second] = await status.forClient(HOTEL.ndid, [HOTEL.hid, HOTEL_2ND.hid]);
+    assert.equal(first!.apps.chatgpt_ads.summary, "Lake hotel");
+    assert.equal(first!.apps.chatgpt_ads.warnings[0]?.code, "KEY_BROKEN");
+    assert.equal(second!.apps.chatgpt_ads.connected, false);
+  });
+
   describe("Meta leads disconnect", () => {
     it("unlinks every copy, drops the hotel's own sign-in and keeps other clients' links", async () => {
       const result = await disconnects.disconnect(HOTEL, "meta_leads", by);

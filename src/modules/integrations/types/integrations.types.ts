@@ -7,13 +7,14 @@ export const INTEGRATION_APPS = [
   "exotel",
   "gmail",
   "google_ads",
+  "chatgpt_ads",
   "google_analytics",
   "google_business",
   "sender_email",
 ] as const;
 export type IntegrationApp = (typeof INTEGRATION_APPS)[number];
 
-/** Apps a disconnect here can undo. Google Ads, Google Business and sender email have their own screens. */
+/** Apps a disconnect here can undo. Google Ads, ChatGPT Ads, Google Business and sender email have their own screens. */
 export const DISCONNECTABLE_APPS = ["whatsapp", "meta_leads", "exotel", "gmail", "google_analytics"] as const;
 export type DisconnectableApp = (typeof DISCONNECTABLE_APPS)[number];
 
@@ -103,6 +104,15 @@ export interface GoogleAdsLinkRow {
   linkedAt: Date | null;
 }
 
+export interface ChatGptAdsLinkRow {
+  accountId: string;
+  name: string | null;
+  hid: string;
+  /** OpenAI refuses the saved key */
+  broken: boolean;
+  linkedAt: Date | null;
+}
+
 export interface SenderRow {
   kind: "mailbox" | "ses";
   address: string | null;
@@ -127,6 +137,7 @@ export interface ClientIntegrationRecords {
   gmail: GmailRow[];
   googleAnalytics: GoogleAnalyticsRow[];
   googleAds: GoogleAdsLinkRow[];
+  chatgptAds: ChatGptAdsLinkRow[];
   /** Google Business Profile listings synced for the client */
   googleBusinessLocations: number;
   senders: (SenderRow & { hid: string })[];

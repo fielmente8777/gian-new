@@ -15,6 +15,7 @@ build the same `apps` object. gian's `integrations` flags are **not** the source
 | exotel | the client has `exotels` keys **and** the property's flag is on |
 | gmail | `gmailconnections` row with status `connected` |
 | google_ads | `google_ads_links` of the property |
+| chatgpt_ads | `chatgpt_ads_links` of the property (`KEY_BROKEN` warning when OpenAI refuses the saved key) |
 | google_analytics | nexon's `google_analytics` row of the hid with a property id |
 | google_business | `gbplocations` of the client (account level) |
 | sender_email | the property's own mailbox (`connected`) or a verified SES address |

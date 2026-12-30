@@ -55,6 +55,8 @@ export const AREA_PATHS: Readonly<Record<ViewerService, readonly [RegExp, Viewer
     [/^\/api\/v1\/(booking-desk|rooms)(\/|$)/, "booking_engine"],
     [/^\/api\/v1\/front-desk(\/|$)/, "front_desk"],
     [/^\/api\/v1\/google-ads(\/|$)/, "google_ads"],
+    // the same area and paid app as Google Ads
+    [/^\/api\/v1\/chatgpt-ads(\/|$)/, "google_ads"],
     [/^\/api\/v1\/google(\/|$)/, "analytics"],
     [/^\/api\/v1\/google-business(\/|$)/, "seo"],
     [/^\/api\/v1\/gmail(\/|$)/, "leads"],

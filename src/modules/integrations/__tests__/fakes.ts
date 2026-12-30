@@ -17,6 +17,7 @@ export class InMemoryIntegrationRecords implements IntegrationRecordsStore {
   whatsapp: (WhatsAppAccountRow & { disconnection?: { source: string; by: string | null } })[] = [];
   gmail: { ndid: string; hid: string; email: string; status: string }[] = [];
   analytics: { hid: string; email: string; propertyId: string }[] = [];
+  chatgptAds: ClientIntegrationRecords["chatgptAds"] = [];
 
   /** a row in gian's integrations, as gian's connect creates it */
   flag(property: PropertyRef, flags: IntegrationFlags) {
@@ -52,6 +53,7 @@ export class InMemoryIntegrationRecords implements IntegrationRecordsStore {
         .map((g) => ({ ...g, updatedAt: null })),
       googleAnalytics: this.analytics.filter((g) => hids.includes(g.hid)),
       googleAds: [],
+      chatgptAds: this.chatgptAds.filter((l) => hids.includes(l.hid)),
       googleBusinessLocations: 0,
       senders: [],
     };
