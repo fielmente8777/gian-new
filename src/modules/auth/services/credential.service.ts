@@ -27,6 +27,8 @@ export class CredentialService {
   ) {}
 
   async verify(userId: string, plain: string): Promise<boolean> {
+    if (LegacyPasswordHash.isRetired(plain)) return false;
+
     const [legacyHash, credential] = await Promise.all([
       this.users.getLegacyPasswordHash(userId),
       this.credentials.findByUserId(userId),

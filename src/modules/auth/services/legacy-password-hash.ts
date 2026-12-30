@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { GOOGLE_SIGNUP_DEFAULT_PASSWORD } from "../constants/auth.constants.js";
+import { RETIRED_STARTING_PASSWORD_SHA256 } from "../constants/auth.constants.js";
 
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 
@@ -10,11 +10,13 @@ const SHA256_HEX = /^[a-f0-9]{64}$/;
  * AUTH_LEGACY_PASSWORD_SYNC is on. Delete with nexon.
  */
 export class LegacyPasswordHash {
-  /** What an account created through Google sign-up starts with (password "Eazotel@123"). */
-  static readonly googleDefault = LegacyPasswordHash.of(GOOGLE_SIGNUP_DEFAULT_PASSWORD);
-
   static of(plain: string): string {
     return createHash("sha256").update(plain, "utf8").digest("hex");
+  }
+
+  /** Is this the password that Google sign-ups used to start with? */
+  static isRetired(plain: string): boolean {
+    return LegacyPasswordHash.of(plain) === RETIRED_STARTING_PASSWORD_SHA256;
   }
 
   /** Constant-time comparison of a password with a stored nexon hash. */
@@ -30,7 +32,7 @@ export class LegacyPasswordHash {
 
   /**
    * A value for `accesskey` that no password matches ("!" is never part of a SHA-256 hex).
-   * Used once nexon password sync is off.
+   * For accounts made with Google, and for all accounts once nexon password sync is off.
    */
   static unusable(): string {
     return `!disabled:${randomBytes(16).toString("hex")}`;

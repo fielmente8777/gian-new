@@ -26,8 +26,16 @@ export const MAX_LISTED_SESSIONS = 50;
 export const ACCESS_TOKEN_TYPE = "access";
 
 /**
- * The starting password of every account created through Google sign-up, same as nexon
- * (user_usecase.py). Hotels use it and can change it after logging in. Decided by the owner,
- * 2026-11-06: keep it. Don't remove it or refuse it at login.
+ * SHA-256 of the password that every account made through Google sign-up used to start with. It became
+ * public, so nobody can sign in with it or choose it any more, on any account (owner's decision,
+ * 2026-12-30; before that it was kept on purpose). These hotels sign in with Google or with an emailed
+ * code, or set their own password through "Forgot password". nexon refuses it too (user_usecase.py).
  */
-export const GOOGLE_SIGNUP_DEFAULT_PASSWORD = "Eazotel@123";
+export const RETIRED_STARTING_PASSWORD_SHA256 = "ff2bf8de8634636f31a0f31bb0e6ae860b4b1920c1645e330de1a24e3b270316";
+
+/** What somebody who types the retired password is told, whatever the email: it reveals nothing. */
+export const STARTING_PASSWORD_RETIRED =
+  'This starting password no longer works. Sign in with Google, or set your own with "Forgot password".';
+
+/** What somebody who chooses it as their new password is told. */
+export const PASSWORD_PUBLICLY_KNOWN = "This password is publicly known. Please choose another one";
