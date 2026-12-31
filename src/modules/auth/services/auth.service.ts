@@ -1,7 +1,6 @@
 import type { EventBus } from "../../../shared/events/event-bus.js";
 import { NotFoundError } from "../../../shared/errors/http-errors.js";
 import type { UserRecord, UsersPort } from "../../users/index.js";
-import { STARTING_PASSWORD_RETIRED } from "../constants/auth.constants.js";
 import { AccountInactiveError, EmailTakenError, InvalidCredentialsError } from "../errors/auth.errors.js";
 import "../events/auth.events.js";
 import type { GoogleLoginInput, GoogleStrategy } from "../strategies/google.strategy.js";
@@ -71,11 +70,7 @@ export class AuthService {
     keepSessionId: string | null,
   ): Promise<void> {
     if (!(await this.credentials.verify(userId, currentPassword))) {
-      const retired = LegacyPasswordHash.isRetired(currentPassword);
-      throw new InvalidCredentialsError(
-        "CURRENT_PASSWORD_INVALID",
-        retired ? STARTING_PASSWORD_RETIRED : "Current password is incorrect",
-      );
+      throw new InvalidCredentialsError("CURRENT_PASSWORD_INVALID", "Current password is incorrect");
     }
     await this.credentials.setPassword(userId, newPassword);
     await this.sessions.endOthers(userId, keepSessionId);

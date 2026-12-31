@@ -1,8 +1,6 @@
 import type { UsersPort } from "../../users/index.js";
-import { STARTING_PASSWORD_RETIRED } from "../constants/auth.constants.js";
 import { InvalidCredentialsError } from "../errors/auth.errors.js";
 import type { CredentialService } from "../services/credential.service.js";
-import { LegacyPasswordHash } from "../services/legacy-password-hash.js";
 import type { PasswordService } from "../services/password.service.js";
 import type { LoginResult, LoginStrategy } from "./login.strategy.js";
 
@@ -22,9 +20,6 @@ export class PasswordStrategy implements LoginStrategy<PasswordLoginInput> {
   ) {}
 
   async authenticate({ email, password }: PasswordLoginInput): Promise<LoginResult> {
-    if (LegacyPasswordHash.isRetired(password)) {
-      throw new InvalidCredentialsError("INVALID_CREDENTIALS", STARTING_PASSWORD_RETIRED);
-    }
     const user = await this.users.findByEmail(email);
     if (!user) {
       await this.passwords.burn(password);

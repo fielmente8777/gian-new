@@ -6,7 +6,6 @@ import { BaseController } from "../../../shared/http/base-controller.js";
 import { RequestClient } from "../../../shared/http/request-client.js";
 import type { Logger } from "../../../shared/logger/logger.js";
 import type { UsersPort } from "../../users/index.js";
-import { PASSWORD_PUBLICLY_KNOWN, STARTING_PASSWORD_RETIRED } from "../constants/auth.constants.js";
 import { LegacyCreateUserDto, LegacyEditPasswordDto, type LegacyCreateUserBody } from "../dtos/legacy.dtos.js";
 import {
   AccountInactiveError,
@@ -19,7 +18,6 @@ import {
 } from "../errors/auth.errors.js";
 import { AuthLegacyMapper } from "../mappers/auth.legacy.mapper.js";
 import type { AuthService } from "../services/auth.service.js";
-import { LegacyPasswordHash } from "../services/legacy-password-hash.js";
 import type { LegacyTokenService } from "../services/legacy-token.service.js";
 import { AuthContext } from "../types/auth-context.js";
 
@@ -49,12 +47,7 @@ export class AuthLegacyController extends BaseController {
       res.json(AuthLegacyMapper.failure());
       return;
     }
-    const retired = LegacyPasswordHash.isRetired(parsed.data.accesskey);
-    if (parsed.data.register === "true") {
-      if (!retired) return this.register(parsed.data, res);
-      res.json({ ...AuthLegacyMapper.loginFailed(), Message: PASSWORD_PUBLICLY_KNOWN });
-      return;
-    }
+    if (parsed.data.register === "true") return this.register(parsed.data, res);
 
     try {
       const { user } = await this.auth.loginWithPassword(
@@ -65,8 +58,7 @@ export class AuthLegacyController extends BaseController {
       res.json(AuthLegacyMapper.loginOk(await this.legacyTokens.sign(user.email)));
     } catch (error) {
       res.locals.rateLimitFailure = true;
-      if (retired) res.json({ ...AuthLegacyMapper.loginFailed(), Message: STARTING_PASSWORD_RETIRED });
-      else res.json(this.isLoginRejection(error) ? AuthLegacyMapper.loginFailed() : this.unexpected(error, req));
+      res.json(this.isLoginRejection(error) ? AuthLegacyMapper.loginFailed() : this.unexpected(error, req));
     }
   }
 
@@ -104,10 +96,6 @@ export class AuthLegacyController extends BaseController {
       const user = await this.users.findByEmail(email);
       if (!user) {
         res.json(AuthLegacyMapper.failure());
-        return;
-      }
-      if (LegacyPasswordHash.isRetired(parsed.data.newAccessId)) {
-        res.json({ ...AuthLegacyMapper.passwordNotChanged(), Message: PASSWORD_PUBLICLY_KNOWN });
         return;
       }
       await this.auth.changePassword(user.id, parsed.data.oldAccessId, parsed.data.newAccessId, null);

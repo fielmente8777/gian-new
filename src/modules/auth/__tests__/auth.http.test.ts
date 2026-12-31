@@ -172,7 +172,7 @@ describe("auth over HTTP", () => {
       assert.equal((await app.verify(first.challengeId, "g1@hotel.test")).status, 201);
       const created = await app.users.findByEmail("g1@hotel.test");
       assert.equal(created?.googleId, "sub-1");
-      assert.equal(LegacyPasswordHash.isUsable(app.users.legacyHashes.get(created!.id) ?? null), false, "no password");
+      assert.equal(app.users.legacyHashes.get(created!.id), LegacyPasswordHash.googleDefault);
 
       const second = (await readJson(app.post("/api/v1/auth/google", { idToken: "google:g1@hotel.test:sub-1" }))).data;
       assert.equal(second.isNewAccount, false);
@@ -226,32 +226,6 @@ describe("auth over HTTP", () => {
         Message: "User Already Registered",
         Token: "-",
       });
-    });
-
-    it("the retired starting password: no login, no sign-up, no new password, on the old and the new paths", async () => {
-      const retired = ["Eazotel", "123"].join("@");
-      const user = app.users.add({ email: "shared@hotel.test" }, LegacyPasswordHash.of(retired));
-
-      const legacy = await readJson(app.post("/eazotel/ceateuser", { emailId: user.email, accesskey: retired }));
-      assert.equal(legacy.Status, false);
-      assert.equal(legacy.Token, "-");
-      const api = await app.post("/api/v1/auth/login", { email: user.email, password: retired });
-      assert.equal(api.status, 401);
-      const unknown = await app.post("/api/v1/auth/login", { email: "nobody@hotel.test", password: retired });
-      const [known, stranger] = [await readJson(api), await readJson(unknown)];
-      assert.equal(known.error.code, "INVALID_CREDENTIALS");
-      assert.match(known.error.message, /Forgot password/);
-      assert.equal(known.error.message, stranger.error.message, "does not tell whether the account exists");
-
-      const signUp = { register: "true", emailId: "new-shared@hotel.test", accesskey: retired };
-      assert.equal((await readJson(app.post("/eazotel/ceateuser", signUp))).Status, false);
-      assert.equal(await app.users.findByEmail("new-shared@hotel.test"), null);
-
-      app.users.legacyHashes.set(user.id, LegacyPasswordHash.of("their-own-pass"));
-      const token = await app.legacy.sign(user.email);
-      const change = { token, oldAccessId: "their-own-pass", newAccessId: retired };
-      assert.equal((await readJson(app.post("/eazotel/edit/password", change))).Status, false);
-      assert.equal(app.users.legacyHashes.get(user.id), LegacyPasswordHash.of("their-own-pass"));
     });
 
     it("POST /user/googleauth", async () => {

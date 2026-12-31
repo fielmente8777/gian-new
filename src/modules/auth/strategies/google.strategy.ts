@@ -18,8 +18,8 @@ export interface GoogleIdentification {
 
 /**
  * "Sign in with Google" (dashboard button, Android/iOS sign-in). Like nexon: an unknown
- * email becomes a new account owner, with no password until the hotel sets one through "Forgot
- * password". Unlike nexon: the email must be verified by Google.
+ * email becomes a new account owner, starting with the default password "Eazotel@123", which
+ * the hotel can change after logging in. Unlike nexon: the email must be verified by Google.
  * A verified email on a staff domain (eazotel.com, fielmente.com) makes the session staff.
  *
  * The new API uses `identify` (then the emailed code; the account is created only after it).
@@ -62,7 +62,7 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
       email: identity.email,
       name: GoogleStrategy.displayName(identity),
       googleId: identity.sub,
-      legacyPasswordHash: LegacyPasswordHash.unusable(),
+      legacyPasswordHash: LegacyPasswordHash.googleDefault,
     });
     return { user, created: true, staff };
   }
@@ -77,10 +77,8 @@ export class GoogleStrategy implements LoginStrategy<GoogleLoginInput> {
     const text = error instanceof Error ? error.message : String(error);
     if (/too late|expired/i.test(text)) return "the Google token has expired, try again";
     if (/too early/i.test(text)) return "the Google token is not valid yet: check this computer's clock";
-    if (/recipient|audience/i.test(text))
-      return "the Google token was made for another app (client id not allowed on the server)";
-    if (/certificate|fetch|network|ENOTFOUND|ECONN|timeout/i.test(text))
-      return "Google's keys could not be fetched, try again";
+    if (/recipient|audience/i.test(text)) return "the Google token was made for another app (client id not allowed on the server)";
+    if (/certificate|fetch|network|ENOTFOUND|ECONN|timeout/i.test(text)) return "Google's keys could not be fetched, try again";
     return "the Google token could not be read";
   }
 }

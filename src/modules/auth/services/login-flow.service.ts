@@ -116,7 +116,7 @@ export class LoginFlowService {
         false,
       );
     }
-    // a new owner, created after the code: no password until they set one through "Forgot password"
+    // a new owner, created after the code: starts with the default password, like nexon
     return this.pending(
       await this.codes.issue({
         ...LoginFlowService.base(client),
@@ -129,7 +129,7 @@ export class LoginFlowService {
           name: GoogleStrategy.displayName(identity),
           phone: null,
           passwordHash: null,
-          legacyHash: LegacyPasswordHash.unusable(),
+          legacyHash: LegacyPasswordHash.googleDefault,
           googleSub: identity.sub,
         },
       }),
