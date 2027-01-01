@@ -9,6 +9,7 @@ import { App } from "../../../app.js";
 import { AuthContext, type AuthenticateMiddleware } from "../../auth/index.js";
 import { testConfig } from "../../auth/__tests__/fakes.js";
 import { LiveChatModule } from "../live-chat.module.js";
+import type { ChatRecord } from "../types/history.types.js";
 
 // token "<ndid>:<user>:<hids or *>"
 const auth = {
@@ -29,21 +30,33 @@ const OTHER = "b:owner:*";
 
 describe("live chat over HTTP", () => {
   const logger = pino({ level: "silent" });
+  const saved = new Map<string, ChatRecord>();
   const module = new LiveChatModule({
     logger,
     auth,
     hotels: { chatbotEnabled: async (ndid) => ndid !== "off", hasProperty: async (_ndid, hid) => hid.startsWith("h") },
+    overrides: {
+      saveEveryMs: 20,
+      store: {
+        save: async (records) => records.forEach((r) => saved.set(r.id, r)),
+        list: async (ndid, { hid }) =>
+          [...saved.values()].filter((r) => r.ndid === ndid && r.hid === hid).map(({ messages, ...r }) => ({ ...r, messageCount: messages.length })),
+        find: async (_ndid, id) => saved.get(id) ?? null,
+      },
+    },
   });
   const server = new App({ config: testConfig({}).app, logger, modules: [module] }).express.listen(0);
   let base = "";
 
   before(async () => {
+    await module.init();
     if (!server.listening) await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1`;
   });
   after(() => {
     module.stopping();
     server.close();
+    return module.shutdown();
   });
 
   const call = async (path: string, { token = "", body }: { token?: string; body?: unknown } = {}) => {
@@ -108,5 +121,15 @@ describe("live chat over HTTP", () => {
     assert.equal((await call(`/public/live-chat/${id}/leave`, { body: key })).status, 200);
     assert.equal((await call(`/live-chat/${id}`, { token: VILLA })).body.data.endedBy, "visitor");
     assert.equal((await call(`/live-chat/${id}/reply`, { token: VILLA, body: { text: "?", clientId: "d2" } })).status, 410);
+
+    // saved a moment later, and a colleague at the property can read it
+    await new Promise((r) => setTimeout(r, 80));
+    const history = (await call("/live-chat/history?hid=h1", { token: OWNER })).body.data;
+    assert.equal(history.items[0].status, "ended");
+    assert.equal(history.items[0].messageCount, 2);
+    assert.equal((await call(`/live-chat/history/${id}`, { token: OWNER })).body.data.messages[1].text, "Hi");
+    assert.equal((await call("/live-chat/history?hid=h1", { token: LODGE })).status, 404);
+    assert.equal((await call(`/live-chat/history/${id}`, { token: LODGE })).status, 404);
+    assert.equal((await call("/live-chat/history?hid=h1&before=nonsense", { token: OWNER })).status, 400);
   });
 });

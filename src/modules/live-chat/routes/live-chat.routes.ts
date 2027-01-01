@@ -2,7 +2,7 @@ import { BaseRoutes } from "../../../shared/http/base-routes.js";
 import { RateLimiter } from "../../../shared/middlewares/rate-limit.middleware.js";
 import type { AuthenticateMiddleware } from "../../auth/index.js";
 import type { LiveChatController } from "../controllers/live-chat.controller.js";
-import { AskDto, RequestIdDto, TeamMessageDto, VisitorKeyDto, VisitorMessageDto, VisitorReadDto } from "../dtos/live-chat.dto.js";
+import { AskDto, HistoryQueryDto, RequestIdDto, TeamMessageDto, VisitorKeyDto, VisitorMessageDto, VisitorReadDto } from "../dtos/live-chat.dto.js";
 
 const MINUTE = 60_000;
 const NO_CHAT = { 404: "CHAT_NOT_FOUND" };
@@ -77,6 +77,23 @@ export class LiveChatRoutes extends BaseRoutes {
     );
     this.get("/live-chat/ringing", { summary: "Visitors waiting now, at the properties the user can open" }, signedIn, c.ringing);
     this.get("/live-chat/chats", { summary: "The chats this user has open" }, signedIn, c.openChats);
+    this.get(
+      "/live-chat/history",
+      {
+        summary: "Saved chats and missed requests of one property, newest first",
+        description: "Kept 180 days. `next` is null on the last page.",
+        query: HistoryQueryDto,
+        errors: { 404: "PROPERTY_NOT_FOUND" },
+      },
+      signedIn,
+      c.history,
+    );
+    this.get(
+      "/live-chat/history/:id",
+      { summary: "One saved chat with its messages", params, errors: NO_CHAT },
+      signedIn,
+      c.historyChat,
+    );
     this.get("/live-chat/:id", { summary: "One chat this user accepted", params, errors: NO_CHAT }, signedIn, c.teamRead);
     this.post(
       "/live-chat/:id/accept",

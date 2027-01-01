@@ -32,6 +32,8 @@ export interface LiveChatRequest {
   expiresAt: number;
   /** the user who pressed Accept */
   acceptedBy?: string;
+  /** their email, for the saved chat */
+  acceptedByEmail?: string;
   /** only the visitor's widget has it: opens the chat from their side */
   visitorKey: string;
   messages: ChatMessage[];

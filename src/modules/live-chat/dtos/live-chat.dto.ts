@@ -50,3 +50,22 @@ export class VisitorMessageDto extends BaseDto {
 export class TeamMessageDto extends BaseDto {
   static override readonly schema = z.object(message);
 }
+
+/** The page after this row: "<created, ms>_<id>", as `next` gave it. */
+const cursor = z
+  .string()
+  .regex(/^\d{1,15}_[\w-]{1,64}$/)
+  .transform((value) => {
+    const cut = value.indexOf("_");
+    return { createdAt: new Date(Number(value.slice(0, cut))), id: value.slice(cut + 1) };
+  });
+
+export class HistoryQueryDto extends BaseDto {
+  static override readonly schema = z.object({
+    hid: id,
+    status: z.enum(["accepted", "missed"]).optional(),
+    before: cursor.optional().meta({ description: "`next` of the page before" }),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  });
+}
+export type HistoryQueryBody = z.infer<typeof HistoryQueryDto.schema>;

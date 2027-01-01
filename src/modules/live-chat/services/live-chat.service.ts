@@ -60,7 +60,7 @@ export class LiveChatService {
     if (!request || request.ndid !== auth.ndid || !auth.canOpenProperty(request.hid)) {
       throw LiveChatError.requestNotFound();
     }
-    const result = this.desk.accept(request, LiveChatService.person(auth));
+    const result = this.desk.accept(request, LiveChatService.person(auth), auth.actor?.email ?? auth.email);
     if (result === "taken") throw LiveChatError.taken();
     if (result === "missed") throw LiveChatError.missed();
     return this.forTeam(result);

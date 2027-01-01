@@ -22,14 +22,14 @@ export const VISITOR_AWAY_MS = 2 * 60_000;
 
 /**
  * Requests to speak to a person, and the chats after Accept. A request rings for RING_MS; the
- * first Accept takes it. Everything lives in this process's memory: one gian-new instance, and a
- * restart ends the open chats.
+ * first Accept takes it. Open chats live in this process's memory: one gian-new instance, and a
+ * restart ends them. (LiveChatSaver keeps a copy in MongoDB to read later.)
  */
 export class LiveChatDesk {
   private readonly requests = new Map<string, LiveChatRequest>();
 
   constructor(
-    private readonly emit: (event: LiveChatEvent) => void,
+    private readonly emit: (event: LiveChatEvent, request: LiveChatRequest) => void,
     private readonly ringMs = RING_MS,
     private readonly now: () => number = Date.now,
   ) {}
@@ -80,10 +80,11 @@ export class LiveChatDesk {
   }
 
   /** The first Accept wins. The same person again gets their chat (the first answer was lost). */
-  accept(request: LiveChatRequest, by: string): LiveChatRequest | "taken" | "missed" {
+  accept(request: LiveChatRequest, by: string, email?: string): LiveChatRequest | "taken" | "missed" {
     if (request.status === "accepted") return request.acceptedBy === by ? request : "taken";
     if (request.status === "missed") return "missed";
     request.acceptedBy = by;
+    if (email) request.acceptedByEmail = email;
     request.lastActivityAt = request.visitorSeenAt = this.now();
     this.close(request, "accepted");
     return request;
@@ -160,8 +161,9 @@ export class LiveChatDesk {
     if (this.now() - request.lastActivityAt >= CHAT_IDLE_MS) this.end(request, "idle");
   }
 
-  private tell(name: LiveChatEventName, { ndid, hid, id }: LiveChatRequest): void {
-    this.emit({ name, ndid, hid, requestId: id });
+  private tell(name: LiveChatEventName, request: LiveChatRequest): void {
+    const { ndid, hid, id } = request;
+    this.emit({ name, ndid, hid, requestId: id }, request);
   }
 
   /** forget requests nobody will read again: missed ones, and chats that ended */

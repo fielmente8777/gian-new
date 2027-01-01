@@ -32,6 +32,7 @@ const SEARCH_FIELDS = [
  * - held leads (`heldAt`, services stopped) are never shown;
  * - the "every lead" page shows leads with a phone or an email, plus Instagram DM leads;
  * - "visitors" are the website chats with neither;
+ * - "email" are the leads added as Email or sent from a page opened from an email (utm_medium=email);
  * - a lead's time is Meta's form time when it has one, else Created_at (text or Date).
  * Pure: no database, so it is unit tested.
  */
@@ -67,6 +68,10 @@ export class LeadQueryBuilder {
       };
     }
     if (f.page === "eazbot") return { ...base, created_from: "eazbot", $or: hasContact };
+    // website forms save "webform", so a lead from an email is known by its page address
+    if (f.page === "email") {
+      return { ...base, $and: [{ $or: [{ created_from: "email" }, { source_url: { $regex: "[?&]utm_medium=email(&|#|$)", $options: "i" } }] }, { $or: hasContact }] };
+    }
     return { ...base, created_from: f.page };
   }
 

@@ -26,6 +26,17 @@ describe("LeadQueryBuilder (same rules as gian's leads list)", () => {
     assert.equal((match.$and as unknown[]).length, 2);
   });
 
+  it("email = added as Email, or a page address with utm_medium=email; with a phone or an email", () => {
+    const match = LeadQueryBuilder.match({ ...base, page: "email" });
+    assert.equal(match.created_from, undefined);
+    const [from, contact] = match.$and as { $or: { created_from?: string; source_url?: { $regex: string } }[] }[];
+    assert.equal(from!.$or[0]!.created_from, "email");
+    const pattern = new RegExp(from!.$or[1]!.source_url!.$regex, "i");
+    assert.ok(pattern.test("https://h.test/?utm_source=eazotel&utm_medium=email&utm_campaign=1"));
+    assert.ok(!pattern.test("https://h.test/?utm_medium=emailer"));
+    assert.equal(contact!.$or.length, 2);
+  });
+
   it("stages and sources: one is equality, several is $in", () => {
     assert.equal(LeadQueryBuilder.match({ ...base, stages: ["Open"] }).status, "Open");
     assert.deepEqual(LeadQueryBuilder.match({ ...base, sources: ["website", "facebook"] }).created_from, {

@@ -2,8 +2,9 @@ import type { Request, Response } from "express";
 
 import { BaseController } from "../../../shared/http/base-controller.js";
 import { AuthContext } from "../../auth/index.js";
-import type { AskBody } from "../dtos/live-chat.dto.js";
+import type { AskBody, HistoryQueryBody } from "../dtos/live-chat.dto.js";
 import { LiveChatError } from "../errors/live-chat.errors.js";
+import type { LiveChatHistoryService } from "../services/live-chat-history.service.js";
 import type { LiveChatStreams } from "../services/live-chat-streams.js";
 import type { LiveChatService } from "../services/live-chat.service.js";
 
@@ -15,6 +16,7 @@ export class LiveChatController extends BaseController {
   constructor(
     private readonly chats: LiveChatService,
     private readonly streams: LiveChatStreams,
+    private readonly saved: LiveChatHistoryService,
   ) {
     super();
   }
@@ -72,6 +74,14 @@ export class LiveChatController extends BaseController {
 
   teamEnd(req: Request, res: Response): void {
     this.ok(res, this.chats.endAsTeam(AuthContext.of(req), LiveChatController.id(req)));
+  }
+
+  async history(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.saved.list(AuthContext.of(req), req.validated?.query as HistoryQueryBody));
+  }
+
+  async historyChat(req: Request, res: Response): Promise<void> {
+    this.ok(res, await this.saved.read(AuthContext.of(req), LiveChatController.id(req)));
   }
 
   private static id(req: Request): string {

@@ -114,7 +114,7 @@ The hotel's leads (gian's `ContactUs`). For now this is the read side dashboard 
 
 - Held leads (`heldAt`) are never listed.
 - **Every lead** (no `source`): leads with a phone or an email, plus Instagram DM leads (they only have the @username).
-- `source=visitors`: website chats with neither a phone nor an email. `source=eazbot`: Eazbot leads with a phone or email. Any other `source`: that source.
+- `source=visitors`: website chats with neither a phone nor an email. `source=eazbot`: Eazbot leads with a phone or email. `source=email`: added as Email, or the page address has `utm_medium=email`. Any other `source`: that source.
 - A lead's time is Meta's form time (`meta.created_time`) when it has one, else `Created_at`. `from`/`to` are whole India days.
 - `search` is typed text, not a pattern. It looks in name, email, phone, Instagram username, source, and the Meta campaign, ad, form and lead ids.
 - `assignees=__none` = nobody has picked it up yet (empty, missing, or the old "Select").
